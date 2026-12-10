@@ -64,6 +64,80 @@ function serve() {
   return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok(server)));
 }
 
+/**
+ * A stub Company API for the acquisition panel.
+ *
+ * The panel reads `GET /companies/:id/acquisitions`, and the three states it must distinguish —
+ * a live deal, a recorded completed deal, and no proposal at all — do not exist on Aevum yet
+ * because the live scenario has not run. The fixtures below are constructed from the event shape
+ * in `services/src/abi/events.ts`; they are labelled constructed in the PR, not captured.
+ * Everything else answers 404, which the console already reports as "no Company API used".
+ */
+const ACQUISITION_FIXTURES = {
+  live: {
+    live: {
+      proposalId: '1', companyId: '1', phase: 'approved', terminal: false,
+      proposer: '0xA7e2a4303BcA63eb1eD4098Ee2B1F0953b252051',
+      acquirer: '0x1111111111111111111111111111111111111111',
+      considerationAsset: '0x456569838f1d43009A91ebA4263147Afd7233483',
+      considerationAmount: '200000', considerationEscrowed: true,
+      termsHash: '0x' + 'ab'.repeat(32), expiresAt: '2026-12-12T09:00:00Z',
+      approver: '0xA7e2a4303BcA63eb1eD4098Ee2B1F0953b252051', approvalEpoch: '7',
+      previousController: null, transferEpoch: null, reconciliationHash: null,
+      openObligations: null, inheritedMandateId: null, inheritedAgentCount: null,
+      agentCount: null, rotationHash: null,
+      diligenceGrants: [{
+        grantee: '0x2222222222222222222222222222222222222222',
+        scope: '0x' + 'cd'.repeat(32), expiresAt: '2026-12-11T09:00:00Z', status: 'granted',
+      }],
+      updatedBlock: 5365500, transactionHash: '0x' + '11'.repeat(32),
+    },
+    acquisitions: [],
+    provenance: { source: 'projection', indexedThroughBlock: 5365500 },
+  },
+  completed: {
+    live: null,
+    acquisitions: [{
+      proposalId: '2', companyId: '1', phase: 'completed', terminal: true,
+      proposer: '0xA7e2a4303BcA63eb1eD4098Ee2B1F0953b252051',
+      acquirer: '0x1111111111111111111111111111111111111111',
+      considerationAsset: '0x456569838f1d43009A91ebA4263147Afd7233483',
+      considerationAmount: '200000', considerationEscrowed: true,
+      termsHash: '0x' + 'ab'.repeat(32), expiresAt: '2026-12-12T09:00:00Z',
+      approver: '0xA7e2a4303BcA63eb1eD4098Ee2B1F0953b252051', approvalEpoch: '7',
+      previousController: '0xA7e2a4303BcA63eb1eD4098Ee2B1F0953b252051',
+      transferEpoch: '8', reconciliationHash: '0x' + 'ef'.repeat(32),
+      openObligations: '0', inheritedMandateId: '3', inheritedAgentCount: '2',
+      agentCount: '2', rotationHash: '0x' + '12'.repeat(32),
+      diligenceGrants: [],
+      updatedBlock: 5365512, transactionHash: '0x' + '22'.repeat(32),
+    }],
+    provenance: { source: 'projection', indexedThroughBlock: 5365512 },
+  },
+  none: {
+    live: null,
+    acquisitions: [],
+    provenance: { source: 'projection', indexedThroughBlock: 5365500 },
+  },
+};
+
+function startStubApi() {
+  const server = createServer((req, res) => {
+    const path = new URL(req.url, 'http://x').pathname;
+    const match = /^\/(live|completed|none)\/companies\/(\d+)\/acquisitions$/.exec(path);
+    if (!match) {
+      res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"not_found"}');
+      return;
+    }
+    const body = { ...ACQUISITION_FIXTURES[match[1]], companyId: match[2] };
+    res.writeHead(200, {
+      'content-type': 'application/json',
+      'access-control-allow-origin': '*',
+    }).end(JSON.stringify(body));
+  });
+  return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok(server)));
+}
+
 function launchBrowser(port) {
   const profile = join(tmpdir(), 'fisc-render-check-profile');
   const child = spawn('chromium', [
@@ -121,6 +195,20 @@ class Session {
   }
 
   on(fn) { this.listeners.push(fn); }
+}
+
+/**
+ * A token figure is `0.1 tUSD8`, with the space. A number glued to the symbol (`0.1tUSD8`) is a
+ * formatter that concatenated a number element and a symbol element; the check fails on the shape
+ * because a reader should never have to re-parse a figure.
+ */
+function gluedFigures(text) {
+  const out = [];
+  for (const match of text.matchAll(/[\d.,]tUSD8/g)) {
+    const start = Math.max(0, match.index - 12);
+    out.push(text.slice(start, match.index + 5).replace(/\n/g, ' '));
+  }
+  return out;
 }
 
 async function openTarget(session, url) {
@@ -264,6 +352,9 @@ async function main() {
               failures.push(`${deployment} c${companyId}/${screen}: bare integer ${bare.join(', ')} beside tUSD8 — "${line.trim()}"`);
             }
           }
+          for (const glued of gluedFigures(body)) {
+            failures.push(`${deployment} c${companyId}/${screen}: token symbol glued to its number — "${glued}"`);
+          }
         }
         if (consoleErrors.length) {
           failures.push(`${deployment} c${companyId}: console errors — ${consoleErrors.join(' | ')}`);
@@ -271,6 +362,56 @@ async function main() {
         await target.close();
       }
     }
+    // The acquisition panel, exercised in each of its three real states against a stub API.
+    // Its four "nothing to show" cases are distinct on purpose; none is allowed to render blank.
+    const stub = await startStubApi();
+    const stubBase = `http://127.0.0.1:${stub.address().port}`;
+    let scenarioErrors = [];
+    session.on((msg) => {
+      if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
+        scenarioErrors.push(msg.params.args.map((a) => a.value ?? a.description ?? a.type).join(' '));
+      }
+      if (msg.method === 'Runtime.exceptionThrown') {
+        scenarioErrors.push(`uncaught: ${msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text}`);
+      }
+    });
+    const scenarios = [
+      { name: 'acquisition-live', path: 'live', expect: [/live · proposal #1/, /approved/, /0\.2 tUSD8/, /granted/] },
+      { name: 'acquisition-completed', path: 'completed', expect: [/recorded proposals/i, /completed/, /#2/] },
+      { name: 'acquisition-none', path: 'none', expect: [/No change of control has ever been proposed/] },
+    ];
+    for (const scenario of scenarios) {
+      const target = await openTarget(session, base);
+      scenarioErrors = [];
+      const api = encodeURIComponent(`${stubBase}/${scenario.path}`);
+      await target.call('Page.navigate', { url: `${base}?deployment=v4&company=1&api=${api}` });
+      await waitFor(target.call,
+        `/chain read at block|chain read failed/.test(document.getElementById('chainstate').textContent)`,
+        budget, `${scenario.name} to read chain state`);
+      await waitFor(target.call,
+        `document.getElementById('screen').getAttribute('aria-busy') === 'false' &&
+         !/Reading the acquisition record/.test((document.getElementById('acquisition') || {}).innerText || '')`,
+        budget, `${scenario.name} to finish the acquisition panel`);
+      const panel = await evaluate(target.call, `document.getElementById('acquisition').innerText`);
+      seen.push({ deployment: 'v4+stub', companyId: 1, screen: scenario.name, text: panel });
+      for (const pattern of scenario.expect) {
+        if (!pattern.test(panel)) failures.push(`${scenario.name}: the panel does not say ${pattern} — "${panel.split('\n').filter(Boolean).slice(0, 3).join(' | ')}"`);
+      }
+      if (/NaN/.test(panel)) failures.push(`${scenario.name}: the panel renders "NaN"`);
+      if (/undefined/.test(panel)) failures.push(`${scenario.name}: the panel renders "undefined"`);
+      for (const line of panel.split('\n')) {
+        if (!/tUSD8/.test(line)) continue;
+        if (/base units/.test(line)) continue;
+        const bare = [...line.matchAll(/(?<![\w.…])\d{6,}(?![\w.…])/g)].map((m) => m[0]);
+        if (bare.length) failures.push(`${scenario.name}: bare integer ${bare.join(', ')} beside tUSD8 — "${line.trim()}"`);
+      }
+      for (const glued of gluedFigures(panel)) {
+        failures.push(`${scenario.name}: token symbol glued to its number — "${glued}"`);
+      }
+      if (scenarioErrors.length) failures.push(`${scenario.name}: console errors — ${scenarioErrors.join(' | ')}`);
+      await target.close();
+    }
+    stub.close();
   } finally {
     try { session?.ws.close(); } catch { /* already closed */ }
     browser.kill('SIGKILL');

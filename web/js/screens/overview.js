@@ -21,6 +21,121 @@
     return state.agents.filter(function (a) { return a.appointment.active && a.appointment.companyId !== 0n; });
   }
 
+  /* ------------------------------------------------------------------ change of control
+   *
+   * The acquisition record comes from the Company API's projection of AcquisitionManager. The panel
+   * distinguishes the states that look alike but are not: no manager on this deployment, no API to
+   * ask, and a manager that has recorded nothing. Only the last is a fact about the company.
+   */
+  var PHASE_KIND = {
+    proposed: 'neutral', approved: 'warn', consideration: 'warn', reconciled: 'warn',
+    frozen: 'warn', completed: 'ok', rejected: 'bad', cancelled: 'neutral', expired: 'bad'
+  };
+
+  function stamp(iso) {
+    return iso ? U.escapeHtml(String(iso).replace('T', ' ').replace('Z', ' UTC')) : '—';
+  }
+
+  function consideration(a, state) {
+    if (!a.considerationAsset || a.considerationAmount === null) return '—';
+    if (String(a.considerationAsset).toLowerCase() === String(state.company.asset.address).toLowerCase()) {
+      return U.formatUnits(a.considerationAmount, state.company.asset.decimals) + ' ' + U.escapeHtml(state.company.asset.symbol);
+    }
+    return '<span class="mono">' + U.escapeHtml(a.considerationAmount) + '</span> base units of ' + U.addrLink(a.considerationAsset);
+  }
+
+  function grantsTable(grants) {
+    if (!grants || !grants.length) return U.row('Due diligence', 'no grant recorded');
+    var rows = grants.map(function (g) {
+      return '<tr><td>' + U.addrLink(g.grantee) + '</td>' +
+        '<td class="mono">' + U.escapeHtml(String(g.scope)) + '</td>' +
+        '<td>' + (g.status === 'granted' ? U.pill('granted', 'ok') : U.pill('revoked', 'bad')) + '</td>' +
+        '<td class="mono">' + stamp(g.expiresAt) + '</td></tr>';
+    }).join('');
+    return '<div class="tbl-wrap"><table><thead><tr><th>Grantee</th><th>Scope</th><th>Status</th><th>Expires</th></tr></thead><tbody>' +
+      rows + '</tbody></table></div>';
+  }
+
+  function acquisitionPanel(state) {
+    var a = state.acquisition || { status: 'loading' };
+    var html = '<div class="section-title">Change of control</div>';
+    html += '<div class="card" id="acquisition">';
+
+    if (a.status === 'loading') {
+      html += U.empty('Reading the acquisition record…');
+      return html + '</div>';
+    }
+    if (a.status === 'no-manager') {
+      html += U.note('This deployment has no <span class="mono">AcquisitionManager</span> bound — the module ' +
+        'arrived with v4. A change of control here would be a founder rotation with no acquisition record, ' +
+        'and this panel will not pretend otherwise.');
+      return html + '</div>';
+    }
+    if (a.status === 'no-api') {
+      html += U.note('The acquisition record is served by the Company API, which is not configured. ' +
+        'The chain read above cannot reconstruct a proposal from logs this console decodes, so this panel ' +
+        'stays empty rather than guessing. Start <span class="mono">services/</span> and open this page with ' +
+        '<span class="mono">?api=&lt;base&gt;</span>.');
+      return html + '</div>';
+    }
+    if (a.status === 'error') {
+      html += U.note('The Company API did not answer: ' + U.escapeHtml(String(a.reason)) + '. Nothing here is inferred.', 'bad');
+      return html + '</div>';
+    }
+
+    var data = a.data || {};
+    var live = data.live || null;
+    var history = Array.isArray(data.acquisitions) ? data.acquisitions : [];
+    var indexedAt = data.provenance && data.provenance.indexedThroughBlock;
+
+    html += '<p class="sub">From the Company API projection of <span class="mono">AcquisitionManager</span>' +
+      (indexedAt ? ', indexed through block <span class="mono">' + indexedAt + '</span>' : '') +
+      '. The manager is the authority on a phase; this is what it recorded.</p>';
+
+    if (!live && !history.length) {
+      html += U.empty('No change of control has ever been proposed for this company.');
+      return html + '</div>';
+    }
+
+    if (live) {
+      html += '<div style="margin:10px 0">' + U.pill(live.phase, PHASE_KIND[live.phase] || 'neutral') +
+        '<span class="sub" style="margin-left:8px">live · proposal #' + U.escapeHtml(String(live.proposalId)) +
+        (live.expiresAt ? ' · expires ' + stamp(live.expiresAt) : '') + '</span></div>';
+      html += '<div class="grid g2">';
+      html += '<div>' +
+        U.row('Proposer', live.proposer ? U.addrLink(live.proposer) : '—') +
+        U.row('Acquirer', live.acquirer ? U.addrLink(live.acquirer) : '—') +
+        U.row('Consideration', consideration(live, state)) +
+        U.row('Terms', live.termsHash ? '<span class="mono">' + U.shortHash(live.termsHash) + '</span>' : '—') +
+        '</div><div>' +
+        U.row('Approved by', live.approver ? U.addrLink(live.approver) : 'not approved') +
+        U.row('Approval epoch', live.approvalEpoch !== null ? '<span class="mono">' + U.escapeHtml(String(live.approvalEpoch)) + '</span>' : '—') +
+        U.row('Open obligations at reconciliation', live.openObligations !== null ? U.escapeHtml(String(live.openObligations)) : 'not reconciled yet') +
+        U.row('Frozen agents', live.agentCount !== null ? U.escapeHtml(String(live.agentCount)) : 'authorities not frozen yet') +
+        '</div></div>';
+      html += '<div class="section-title" style="margin-top:14px">Due diligence</div>';
+      html += grantsTable(live.diligenceGrants);
+    } else {
+      html += U.note('No acquisition is live. The company is not inside a proposed change of control.');
+    }
+
+    var past = history.filter(function (h) { return h.terminal; });
+    if (past.length) {
+      html += '<div class="section-title" style="margin-top:14px">Recorded proposals</div>';
+      html += '<div class="tbl-wrap"><table><thead><tr><th>Proposal</th><th>Outcome</th><th>Acquirer</th><th>Previous controller</th><th>Updated</th></tr></thead><tbody>';
+      past.slice().reverse().forEach(function (h) {
+        html += '<tr><td class="mono">#' + U.escapeHtml(String(h.proposalId)) + '</td>' +
+          '<td>' + U.pill(h.phase, PHASE_KIND[h.phase] || 'neutral') + '</td>' +
+          '<td>' + (h.acquirer ? U.addrLink(h.acquirer) : '—') + '</td>' +
+          '<td>' + (h.previousController ? U.addrLink(h.previousController) : '—') + '</td>' +
+          '<td class="mono">block ' + h.updatedBlock + '</td></tr>';
+      });
+      html += '</tbody></table></div>';
+    }
+
+    return html + '</div>';
+  }
+
   function render(state, ctx) {
     var co = state.company;
     var m = state.mandate;
@@ -65,7 +180,7 @@
       '</div></div>';
 
     html += '<div class="card"><h2>Treasury</h2>' +
-      '<div class="big">' + U.formatUnits(co.balance, co.asset.decimals) + '<small>' + U.escapeHtml(co.asset.symbol) + '</small></div>' +
+      '<div class="big">' + U.money(co.balance, co.asset.decimals, co.asset.symbol) + '</div>' +
       '<div class="sub">' + U.shortAddress(co.treasury) + ' · ' +
       (state.headroom
         ? 'daily headroom ' + U.units(state.headroom.dailyRemaining) + ' ' + U.escapeHtml(co.asset.symbol)
@@ -76,7 +191,7 @@
       '</div></div>';
 
     html += '<div class="card"><h2>Outstanding</h2>' +
-      '<div class="big">' + U.formatUnits(open.total, co.asset.decimals) + '<small>' + U.escapeHtml(co.asset.symbol) + '</small></div>' +
+      '<div class="big">' + U.money(open.total, co.asset.decimals, co.asset.symbol) + '</div>' +
       '<div class="sub">' + open.rows.length + ' obligation' + (open.rows.length === 1 ? '' : 's') + ' open and not settled</div>' +
       '<div style="margin-top:12px">' +
       U.row('Active agents', '<span class="mono">' + agents.length + '</span>') +
@@ -124,6 +239,8 @@
       html += '</tbody></table></div>';
     }
     html += '</div>';
+
+    html += acquisitionPanel(state);
 
     html += '<div class="section-title">Recent activity · <a href="#/activity">full timeline</a></div>';
     html += '<div class="card tight"><div class="timeline">';

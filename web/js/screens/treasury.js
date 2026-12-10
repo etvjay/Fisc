@@ -24,7 +24,7 @@
 
     html += '<div class="grid g3">';
     html += '<div class="card"><h2>Balance</h2>' +
-      '<div class="big">' + U.formatUnits(co.balance, co.asset.decimals) + '<small>' + sym + '</small></div>' +
+      '<div class="big">' + U.money(co.balance, co.asset.decimals, co.asset.symbol) + '</div>' +
       '<div class="sub mono">' + co.asset.address + '</div>' +
       '<div style="margin-top:12px">' +
       U.row('Treasury', U.addrLink(co.treasury)) +
@@ -32,7 +32,7 @@
       '</div></div>';
 
     html += '<div class="card"><h2>Settled out of this treasury</h2>' +
-      '<div class="big">' + U.formatUnits(settled.total, co.asset.decimals) + '<small>' + sym + '</small></div>' +
+      '<div class="big">' + U.money(settled.total, co.asset.decimals, co.asset.symbol) + '</div>' +
       '<div class="sub">' + settled.count + ' settlement' + (settled.count === 1 ? '' : 's') +
       ' read from <span class="mono">PaymentSettled</span> events for company ' + co.companyId + '</div>' +
       '<div style="margin-top:12px">' +
@@ -41,7 +41,7 @@
 
     html += '<div class="card"><h2>Spend this window</h2>';
     if (m) {
-      html += '<div class="big">' + U.formatUnits(m.spend.daySpent, co.asset.decimals) + '<small>' + sym + ' today</small></div>' +
+      html += '<div class="big">' + U.money(m.spend.daySpent, co.asset.decimals, co.asset.symbol, 'today') + '</div>' +
         '<div class="sub">UTC day ' + window_.day + ' · month ' + window_.month + '</div>' +
         '<div style="margin-top:12px">' +
         U.row('Month to date', '<span class="mono">' + U.units(m.spend.monthSpent) + ' ' + sym + '</span>') +
@@ -59,9 +59,9 @@
       var monthlyPct = m.monthlyCap > 0n ? Number(state.headroom.monthlyRemaining * 10000n / m.monthlyCap) / 100 : 0;
       html += '<div class="card">';
       html += '<div class="grid g3">';
-      html += bar('Per transaction', m.perTxCap, m.perTxCap, sym, 'a single payment is capped here, not drawn down');
-      html += bar('Daily · ' + window_.day, state.headroom.dailyRemaining, m.dailyCap, sym, dailyPct.toFixed(2) + '% of the daily cap remains');
-      html += bar('Monthly · ' + window_.month, state.headroom.monthlyRemaining, m.monthlyCap, sym, monthlyPct.toFixed(2) + '% of the monthly cap remains');
+      html += bar('Per transaction', m.perTxCap, m.perTxCap, co.asset.symbol, 'a single payment is capped here, not drawn down');
+      html += bar('Daily · ' + window_.day, state.headroom.dailyRemaining, m.dailyCap, co.asset.symbol, dailyPct.toFixed(2) + '% of the daily cap remains');
+      html += bar('Monthly · ' + window_.month, state.headroom.monthlyRemaining, m.monthlyCap, co.asset.symbol, monthlyPct.toFixed(2) + '% of the monthly cap remains');
       html += '</div>';
       if (m.autonomousLimit || m.conditionalLimit) {
         html += '<div class="note" style="margin-bottom:0"><b>Authority classes on this mandate:</b> up to ' +
@@ -116,7 +116,7 @@
     var pct = cap > 0n ? Number((value > cap ? cap : value) * 10000n / cap) / 100 : 0;
     return '<div><div style="color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.07em;font-weight:620">' +
       label + '</div>' +
-      '<div class="big" style="font-size:26px;margin-top:6px">' + U.units(value) + '<small>' + sym + '</small></div>' +
+      '<div class="big" style="font-size:26px;margin-top:6px">' + U.moneyText(U.units(value), sym) + '</div>' +
       '<div class="sub">' + caption + '</div>' +
       '<div style="height:5px;border-radius:3px;background:var(--line);margin-top:10px;overflow:hidden">' +
       '<div style="height:100%;width:' + pct + '%;background:var(--accent)"></div></div></div>';
