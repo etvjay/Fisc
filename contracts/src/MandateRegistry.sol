@@ -20,6 +20,15 @@ import {TimeLib} from "./libraries/TimeLib.sol";
 ///        ExecutionModule, so no other path can move the counters.
 ///      - Authority bands decide *who must authorise*, not just how large a payment may be. See
 ///        `authorityClass`.
+///      - A mandate may cover several assets. CAPS ARE PER ASSET: `perTxCap`, `dailyCap` and
+///        `monthlyCap` live in `assetPolicyOf(mandateId, asset)` for every covered asset, and the
+///        identically named fields on `Mandate` are the PRIMARY asset's policy, so a single-asset
+///        mandate issued through the v1/v2 signatures behaves exactly as it always did and reads the
+///        same through `mandateOf`. An asset the mandate does not cover is refused up front with
+///        `MandateAssetMismatch`, before any cap is consulted. The spend counters were already keyed
+///        by (companyId, asset), so nothing about window accounting changes; only the source of the
+///        cap does. Authority bands stay mandate-wide: the size of one payment decides who signs,
+///        whatever asset it is in.
 ///      - Every lifecycle change (create, revise, suspend, resume, revoke, cap change) advances the
 ///        company's control epoch, invalidating approvals signed under the previous epoch.
 contract MandateRegistry {
@@ -49,6 +58,9 @@ contract MandateRegistry {
     error InvalidAuthorityBands(uint256 autonomousLimit, uint256 conditionalLimit, uint256 perTxCap);
     error ZeroRecipient();
     error RecipientNotAllowed(address recipient);
+    error TooManyAssets(uint256 count, uint256 max);
+    error DuplicateAsset(address asset);
+    error InvalidAssetBands(uint256 autonomousLimit, uint256 conditionalLimit);
 
     enum Status {
         None,
@@ -98,6 +110,25 @@ contract MandateRegistry {
         uint256 timestamp;
     }
 
+    /// @notice The caps that apply to one asset a mandate covers.
+    /// @dev `covered` is the authority: a mandate can pay ONLY in an asset whose policy is set, which
+    ///      is what makes "an uncovered asset reverts" a structural property rather than a check
+    ///      against a list that could be forgotten.
+    struct AssetPolicy {
+        uint256 perTxCap;
+        uint256 dailyCap;
+        uint256 monthlyCap;
+        bool covered;
+    }
+
+    /// @notice One covered asset and its caps, used to create or extend a mandate.
+    struct AssetCaps {
+        address asset;
+        uint256 perTxCap;
+        uint256 dailyCap;
+        uint256 monthlyCap;
+    }
+
     struct WindowSpend {
         uint256 dayIndex;
         uint256 daySpent;
@@ -128,10 +159,17 @@ contract MandateRegistry {
     // Optional asset-specific cap: cumulative lifetime spend per (company, asset).
     mapping(uint256 companyId => mapping(address asset => uint256 cap)) private _assetCap;
     mapping(uint256 companyId => mapping(address asset => uint256 spent)) private _assetSpent;
+    // Per-asset caps, for every asset the mandate covers. The primary asset is always present.
+    mapping(uint256 mandateId => mapping(address asset => AssetPolicy)) private _assetPolicy;
+    mapping(uint256 mandateId => address[]) private _coveredAssets;
     // Optional allowed-recipient rules (SPEC 4.8). Presence of any entry makes the list governing.
     mapping(uint256 mandateId => mapping(address recipient => bool)) private _recipientAllowed;
     mapping(uint256 mandateId => uint256 count) private _allowlistCount;
     uint256 public mandateCount;
+
+    /// @notice How many assets one mandate may cover. A bound on `issueMulti`'s loop and on the size of
+    ///         `coveredAssets`, chosen so reading a mandate's whole policy fits in one eth_call.
+    uint256 public constant MAX_ASSETS = 8;
 
     event MandateIssued(
         uint256 indexed mandateId,
@@ -160,6 +198,11 @@ contract MandateRegistry {
     event RecipientCapSet(uint256 indexed mandateId, address indexed recipient, uint256 cap);
     event CategoryCapSet(uint256 indexed mandateId, bytes32 indexed category, uint256 cap);
     event AssetCapSet(uint256 indexed mandateId, address indexed asset, uint256 cap);
+    /// @dev A newly covered asset, with the caps that now govern it. Emitted for every asset beyond
+    ///      the primary at creation, and for every later `coverAsset`.
+    event MandateAssetCovered(
+        uint256 indexed mandateId, address indexed asset, uint256 perTxCap, uint256 dailyCap, uint256 monthlyCap
+    );
     event RecipientAllowedSet(uint256 indexed mandateId, address indexed recipient, bool allowed);
     event AppointmentsSet(address indexed appointments);
     event SpendConsumed(
@@ -241,6 +284,7 @@ contract MandateRegistry {
     ) external onlyController(companyId) returns (uint256 mandateId) {
         if (_halted[companyId]) revert CompanyHalted(companyId);
         if (_currentMandate[companyId] != 0) revert MandateNotActive(_currentMandate[companyId]);
+        _requireBandsInsidePerTxCap(autonomousLimit, conditionalLimit, perTxCap);
         (mandateId,) = _createMandate(
             companyId, asset, perTxCap, dailyCap, monthlyCap, autonomousLimit, conditionalLimit, validFrom, validUntil, 1
         );
@@ -266,6 +310,102 @@ contract MandateRegistry {
         );
     }
 
+    /// @notice Issue a mandate that covers several assets at once, each with its own caps.
+    /// @dev The first entry is the mandate's primary asset: it is what `Mandate.asset` reports and
+    ///      what a client that only understands single-asset mandates will pay in. Every later entry
+    ///      is recorded as covered and announced with `MandateAssetCovered`.
+    /// @param caps One entry per covered asset; the first is the primary. At most `MAX_ASSETS`.
+    /// @param autonomousLimit Mandate-wide, like `conditionalLimit`: the bands describe how large a
+    ///        single payment may be before more authority is required, whatever asset it is in. A
+    ///        band above one asset's per-tx cap is not a hole — that asset's cap is checked first,
+    ///        so no payment in it can ever reach the band.
+    function issueMulti(
+        uint256 companyId,
+        AssetCaps[] calldata caps,
+        uint256 autonomousLimit,
+        uint256 conditionalLimit,
+        uint64 validFrom,
+        uint64 validUntil
+    ) external onlyController(companyId) returns (uint256 mandateId) {
+        if (_halted[companyId]) revert CompanyHalted(companyId);
+        if (_currentMandate[companyId] != 0) revert MandateNotActive(_currentMandate[companyId]);
+        _requireValidAssets(caps);
+        if (autonomousLimit > conditionalLimit) revert InvalidAssetBands(autonomousLimit, conditionalLimit);
+
+        (mandateId,) = _createMandate(
+            companyId,
+            caps[0].asset,
+            caps[0].perTxCap,
+            caps[0].dailyCap,
+            caps[0].monthlyCap,
+            autonomousLimit,
+            conditionalLimit,
+            validFrom,
+            validUntil,
+            1
+        );
+
+        for (uint256 i = 1; i < caps.length; ++i) {
+            _cover(mandateId, caps[i]);
+        }
+    }
+
+    /// @notice Revise a mandate into a multi-asset one. Creates version+1 and supersedes the current.
+    /// @dev A revision RE-STATES the policy: the new mandate covers exactly the assets named here.
+    ///      Coverage is not inherited, because inheriting it would let a revision that meant to narrow
+    ///      the mandate keep paying in an asset the controller no longer wrote down. Spend counters
+    ///      are company-scoped and still carry over per asset (D1).
+    function reviseMulti(
+        uint256 companyId,
+        AssetCaps[] calldata caps,
+        uint256 autonomousLimit,
+        uint256 conditionalLimit,
+        uint64 validFrom,
+        uint64 validUntil
+    ) external onlyController(companyId) returns (uint256 newMandateId) {
+        if (_halted[companyId]) revert CompanyHalted(companyId);
+        uint256 oldId = _currentMandate[companyId];
+        if (oldId == 0) revert UnknownMandate(oldId);
+        _requireValidAssets(caps);
+        if (autonomousLimit > conditionalLimit) revert InvalidAssetBands(autonomousLimit, conditionalLimit);
+
+        uint256 version = _mandates[oldId].version + 1;
+        _mandates[oldId].status = Status.Superseded;
+
+        uint256 controlVersion;
+        (newMandateId, controlVersion) = _createMandate(
+            companyId,
+            caps[0].asset,
+            caps[0].perTxCap,
+            caps[0].dailyCap,
+            caps[0].monthlyCap,
+            autonomousLimit,
+            conditionalLimit,
+            validFrom,
+            validUntil,
+            version
+        );
+        for (uint256 i = 1; i < caps.length; ++i) {
+            _cover(newMandateId, caps[i]);
+        }
+
+        emit MandateRevised(newMandateId, companyId, version, oldId, controlVersion);
+    }
+
+    /// @notice Add an asset to an existing mandate, or restate an asset's caps. Controller only.
+    /// @dev Adds spending authority, so it advances the control epoch: an approval signed a moment
+    ///      earlier cannot silently become payable in a new asset.
+    function coverAsset(uint256 mandateId, AssetCaps calldata caps) external {
+        Mandate storage mandate = _require(mandateId);
+        if (msg.sender != registry.controllerOf(mandate.companyId)) revert NotController(mandate.companyId);
+        if (caps.asset == address(0)) revert ZeroAsset();
+        if (!_assetPolicy[mandateId][caps.asset].covered && _coveredAssets[mandateId].length >= MAX_ASSETS) {
+            revert TooManyAssets(_coveredAssets[mandateId].length + 1, MAX_ASSETS);
+        }
+        _cover(mandateId, caps);
+        registry.bumpControlVersion(mandate.companyId);
+    }
+
     /// @notice Revise the mandate. Creates a new mandate record at version+1 and supersedes the old.
     /// @dev Spend counters are company-scoped and carry over; a revision can never reset them.
     function revise(
@@ -279,6 +419,7 @@ contract MandateRegistry {
         uint64 validFrom,
         uint64 validUntil
     ) external onlyController(companyId) returns (uint256 newMandateId) {
+        _requireBandsInsidePerTxCap(autonomousLimit, conditionalLimit, perTxCap);
         return _revise(
             companyId, asset, perTxCap, dailyCap, monthlyCap, autonomousLimit, conditionalLimit, validFrom, validUntil
         );
@@ -363,7 +504,10 @@ contract MandateRegistry {
         if (mandate.status == Status.Suspended) revert MandateSuspended(s.mandateId);
         if (mandate.status != Status.Active) revert MandateNotActive(s.mandateId);
         if (mandate.version != s.expectedVersion) revert StaleMandateVersion(mandate.version, s.expectedVersion);
-        if (mandate.asset != s.asset) revert MandateAssetMismatch(s.mandateId, mandate.asset, s.asset);
+        AssetPolicy storage policy = _assetPolicy[s.mandateId][s.asset];
+        // An asset the mandate does not cover is refused here, before any cap: the mandate pays in
+        // exactly the money it names. `mandate.asset` is the primary, so the message names it.
+        if (!policy.covered) revert MandateAssetMismatch(s.mandateId, mandate.asset, s.asset);
         if (s.timestamp < mandate.validFrom) revert MandateNotYetValid(s.mandateId);
         if (s.timestamp > mandate.validUntil) revert MandateExpired(s.mandateId);
 
@@ -371,16 +515,16 @@ contract MandateRegistry {
             revert RecipientNotAllowed(s.recipient);
         }
 
-        if (s.amount > mandate.perTxCap) revert PerTxCapExceeded(s.amount, mandate.perTxCap);
+        if (s.amount > policy.perTxCap) revert PerTxCapExceeded(s.amount, policy.perTxCap);
 
         WindowSpend storage spend = _spend[s.companyId][s.asset];
         _rollWindows(spend, s.timestamp);
 
         uint256 projectedDay = spend.daySpent + s.amount;
-        if (projectedDay > mandate.dailyCap) revert DailyCapExceeded(projectedDay, mandate.dailyCap);
+        if (projectedDay > policy.dailyCap) revert DailyCapExceeded(projectedDay, policy.dailyCap);
 
         uint256 projectedMonth = spend.monthSpent + s.amount;
-        if (projectedMonth > mandate.monthlyCap) revert MonthlyCapExceeded(projectedMonth, mandate.monthlyCap);
+        if (projectedMonth > policy.monthlyCap) revert MonthlyCapExceeded(projectedMonth, policy.monthlyCap);
 
         uint256 projectedRecipient = _recipientSpent[s.companyId][s.recipient] + s.amount;
         uint256 recipientCap = _recipientCap[s.mandateId][s.recipient];
@@ -421,21 +565,22 @@ contract MandateRegistry {
         if (mandate.status == Status.Suspended) return (false, MandateSuspended.selector);
         if (mandate.status != Status.Active) return (false, MandateNotActive.selector);
         if (mandate.version != s.expectedVersion) return (false, StaleMandateVersion.selector);
-        if (mandate.asset != s.asset) return (false, MandateAssetMismatch.selector);
+        AssetPolicy storage policy = _assetPolicy[s.mandateId][s.asset];
+        if (!policy.covered) return (false, MandateAssetMismatch.selector);
         if (s.timestamp < mandate.validFrom) return (false, MandateNotYetValid.selector);
         if (s.timestamp > mandate.validUntil) return (false, MandateExpired.selector);
         if (_allowlistCount[s.mandateId] != 0 && !_recipientAllowed[s.mandateId][s.recipient]) {
             return (false, RecipientNotAllowed.selector);
         }
 
-        if (s.amount > mandate.perTxCap) return (false, PerTxCapExceeded.selector);
+        if (s.amount > policy.perTxCap) return (false, PerTxCapExceeded.selector);
 
         WindowSpend memory spend = _spend[s.companyId][s.asset];
         if (spend.dayIndex != TimeLib.dayIndex(s.timestamp)) spend.daySpent = 0;
         if (spend.monthIndex != TimeLib.monthIndex(s.timestamp)) spend.monthSpent = 0;
 
-        if (spend.daySpent + s.amount > mandate.dailyCap) return (false, DailyCapExceeded.selector);
-        if (spend.monthSpent + s.amount > mandate.monthlyCap) return (false, MonthlyCapExceeded.selector);
+        if (spend.daySpent + s.amount > policy.dailyCap) return (false, DailyCapExceeded.selector);
+        if (spend.monthSpent + s.amount > policy.monthlyCap) return (false, MonthlyCapExceeded.selector);
 
         uint256 recipientCap = _recipientCap[s.mandateId][s.recipient];
         if (recipientCap != 0 && _recipientSpent[s.companyId][s.recipient] + s.amount > recipientCap) {
@@ -494,6 +639,21 @@ contract MandateRegistry {
         return _mandates[mandateId];
     }
 
+    /// @notice The caps that govern `asset` under this mandate. `covered == false` means the mandate
+    ///         cannot pay in that asset at all.
+    function assetPolicyOf(uint256 mandateId, address asset) external view returns (AssetPolicy memory) {
+        return _assetPolicy[mandateId][asset];
+    }
+
+    function isAssetCovered(uint256 mandateId, address asset) external view returns (bool) {
+        return _assetPolicy[mandateId][asset].covered;
+    }
+
+    /// @notice Every asset this mandate covers, primary first.
+    function coveredAssets(uint256 mandateId) external view returns (address[] memory) {
+        return _coveredAssets[mandateId];
+    }
+
     /// @notice Every mandate id issued for a company, in order. First element is version 1.
     function revisionsOf(uint256 companyId) external view returns (uint256[] memory) {
         return _revisionHistory[companyId];
@@ -544,7 +704,8 @@ contract MandateRegistry {
         }
     }
 
-    /// @notice Remaining headroom today and this month for a company's asset.
+    /// @notice Remaining headroom today and this month for a company's PRIMARY asset under a mandate.
+    /// @dev Kept for single-asset clients. For any other asset, use `headroomFor`.
     function headroom(uint256 companyId, uint256 mandateId, uint256 timestamp)
         external
         view
@@ -553,11 +714,22 @@ contract MandateRegistry {
         Mandate memory mandate = _mandates[mandateId];
         if (mandate.mandateId == 0) revert UnknownMandate(mandateId);
         if (mandate.companyId != companyId) revert MandateCompanyMismatch(mandateId);
-        WindowSpend memory spend = _spend[companyId][mandate.asset];
-        uint256 daySpent = spend.dayIndex == TimeLib.dayIndex(timestamp) ? spend.daySpent : 0;
-        uint256 monthSpent = spend.monthIndex == TimeLib.monthIndex(timestamp) ? spend.monthSpent : 0;
-        dailyRemaining = mandate.dailyCap > daySpent ? mandate.dailyCap - daySpent : 0;
-        monthlyRemaining = mandate.monthlyCap > monthSpent ? mandate.monthlyCap - monthSpent : 0;
+        return _headroom(companyId, mandateId, mandate.asset, timestamp);
+    }
+
+    /// @notice Remaining headroom today and this month for a company in ONE covered asset.
+    /// @dev Reverts `MandateAssetMismatch` for an asset the mandate does not cover, so a caller cannot
+    ///      read a reassuring zero-for-zero from a mandate that cannot pay in that asset.
+    function headroomFor(uint256 companyId, uint256 mandateId, address asset, uint256 timestamp)
+        external
+        view
+        returns (uint256 dailyRemaining, uint256 monthlyRemaining)
+    {
+        Mandate memory mandate = _mandates[mandateId];
+        if (mandate.mandateId == 0) revert UnknownMandate(mandateId);
+        if (mandate.companyId != companyId) revert MandateCompanyMismatch(mandateId);
+        if (!_assetPolicy[mandateId][asset].covered) revert MandateAssetMismatch(mandateId, mandate.asset, asset);
+        return _headroom(companyId, mandateId, asset, timestamp);
     }
 
     // --------------------------------------------------------------------- internal
@@ -602,11 +774,6 @@ contract MandateRegistry {
     ) private returns (uint256 mandateId, uint256 controlVersion) {
         if (asset == address(0)) revert ZeroAsset();
         if (validUntil <= validFrom || validUntil <= block.timestamp) revert InvalidWindow();
-        // The bands must nest inside the per-tx cap. Without this a payment could be autonomous by
-        // one threshold and refused outright by another, which is a confusing way to lose a payment.
-        if (autonomousLimit > conditionalLimit || conditionalLimit > perTxCap) {
-            revert InvalidAuthorityBands(autonomousLimit, conditionalLimit, perTxCap);
-        }
 
         mandateId = ++mandateCount;
         // Bump first so the mandate records the epoch it was actually issued under.
@@ -630,6 +797,11 @@ contract MandateRegistry {
         });
         _currentMandate[companyId] = mandateId;
         _revisionHistory[companyId].push(mandateId);
+        // The primary asset's policy IS the mandate's cap fields. Writing both from one place is what
+        // keeps a single-asset mandate's behaviour byte-identical to the version before multi-asset.
+        _assetPolicy[mandateId][asset] =
+            AssetPolicy({perTxCap: perTxCap, dailyCap: dailyCap, monthlyCap: monthlyCap, covered: true});
+        _coveredAssets[mandateId].push(asset);
 
         // A company moves Created -> Active when its first mandate exists (SPEC 5.1), and every
         // appointment records the mandate now in force (SPEC 4.7).
@@ -652,6 +824,53 @@ contract MandateRegistry {
             validUntil,
             controlVersion
         );
+    }
+
+    function _headroom(uint256 companyId, uint256 mandateId, address asset, uint256 timestamp)
+        private
+        view
+        returns (uint256 dailyRemaining, uint256 monthlyRemaining)
+    {
+        AssetPolicy storage policy = _assetPolicy[mandateId][asset];
+        WindowSpend memory spend = _spend[companyId][asset];
+        uint256 daySpent = spend.dayIndex == TimeLib.dayIndex(timestamp) ? spend.daySpent : 0;
+        uint256 monthSpent = spend.monthIndex == TimeLib.monthIndex(timestamp) ? spend.monthSpent : 0;
+        dailyRemaining = policy.dailyCap > daySpent ? policy.dailyCap - daySpent : 0;
+        monthlyRemaining = policy.monthlyCap > monthSpent ? policy.monthlyCap - monthSpent : 0;
+    }
+
+    /// @dev Writes one asset's caps and announces it. Called at creation for the primary and for every
+    ///      later asset, so a covered asset always has caps from the moment it is covered.
+    function _cover(uint256 mandateId, AssetCaps calldata caps) private {
+        if (!_assetPolicy[mandateId][caps.asset].covered) _coveredAssets[mandateId].push(caps.asset);
+        _assetPolicy[mandateId][caps.asset] =
+            AssetPolicy({perTxCap: caps.perTxCap, dailyCap: caps.dailyCap, monthlyCap: caps.monthlyCap, covered: true});
+        emit MandateAssetCovered(mandateId, caps.asset, caps.perTxCap, caps.dailyCap, caps.monthlyCap);
+    }
+
+    /// @dev The v1/v2 nesting rule, unchanged and applied only by the single-asset entry points: the
+    ///      bands must fit inside the one per-tx cap, or a payment could be autonomous by one
+    ///      threshold and refused by another.
+    function _requireBandsInsidePerTxCap(uint256 autonomousLimit, uint256 conditionalLimit, uint256 perTxCap)
+        private
+        pure
+    {
+        if (autonomousLimit > conditionalLimit || conditionalLimit > perTxCap) {
+            revert InvalidAuthorityBands(autonomousLimit, conditionalLimit, perTxCap);
+        }
+    }
+
+    /// @dev Bounded and distinct, because the policy mapping is keyed by asset: a duplicate entry
+    ///      would silently restate the first one's caps while claiming to add an asset.
+    function _requireValidAssets(AssetCaps[] calldata caps) private pure {
+        if (caps.length == 0) revert ZeroAsset();
+        if (caps.length > MAX_ASSETS) revert TooManyAssets(caps.length, MAX_ASSETS);
+        for (uint256 i = 0; i < caps.length; ++i) {
+            if (caps[i].asset == address(0)) revert ZeroAsset();
+            for (uint256 j = i + 1; j < caps.length; ++j) {
+                if (caps[i].asset == caps[j].asset) revert DuplicateAsset(caps[i].asset);
+            }
+        }
     }
 
     /// @dev Kept out of `consume` so its frame stays within stack limits.

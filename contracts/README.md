@@ -25,8 +25,8 @@ src/
   ExecutionModule.sol      the single settlement chokepoint (one per company)
   AgentIdentity.sol        persistent agent id, rotatable operator
   AppointmentRegistry.sol  company-scoped appointment + dedicated execution key
-  MandateRegistry.sol      per-tx / daily / monthly caps, validity window, lifecycle, UTC counters
-  ObligationManager.sol    Proposed -> Approved -> Settled, settle-once
+  MandateRegistry.sol      per-asset per-tx / daily / monthly caps, validity window, lifecycle, UTC counters
+  ObligationManager.sol    obligations (partial settlement) and recurring schedules
   libraries/
     PaymentApprovalLib.sol the EIP-712 typehash and struct hash
     TimeLib.sol            UTC day and calendar-month indices
@@ -34,8 +34,11 @@ test/
   AcceptanceTest.t.sol     the nine-point bar, one test per requirement
   Modules.t.sol            unit coverage for registry / lifecycle guards
   CapFuzz.t.sol            property tests that no payment sequence beats the caps
+  PartialSettlement.t.sol  a settlement against the remainder, never past it
+  RecurringObligations.t.sol  schedules materialise obligations; payment still goes through the gate
+  MultiAssetMandate.t.sol  one mandate, several assets, caps per asset
   TimeLib.t.sol            window arithmetic against a real calendar
-  invariants/              stateful fuzz handler + the four invariants
+  invariants/              stateful fuzz handlers + 14 invariants across four suites
 script/
   DeployV3.s.sol           config-driven deploy: budget gate, resumable from chain state
   Northstar.s.sol          the demo walkthrough, broadcast to a local chain
@@ -84,7 +87,7 @@ forge test
 forge test --match-contract InvariantsTest -vv
 ```
 
-Expected: `72 tests passed, 0 failed` across 5 suites.
+Expected: `13 tests passed, 0 failed` across the 4 invariant suites (14 invariant properties).
 
 ### Demo against a local chain
 

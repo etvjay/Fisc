@@ -143,3 +143,100 @@ not new software.
 
 **Guard.** `test_the_controller_sets_the_agent_implementation_version` proves the operator of the
 agent cannot set it.
+
+## D10 — Partial settlement is an explicit `PartiallySettled` status, appended last
+
+**Why.** The brief offers a dispute state or an explicit partial representation. The dispute state was
+rejected: nothing in the settlement model needs one, and inventing a dispute workflow the money path
+does not consult would be a label. Between "infer partial from `settledAmount`" and "say it in the
+status", the status wins because a reader of `obligationOf` gets the truth from one field and
+`requireSettleable` checks one list of settleable states rather than a state plus a numeric range.
+
+**Compatibility.** The member is appended AFTER `Cancelled`, so every pre-existing ordinal —
+`Settled == 4`, `Cancelled == 5` — decodes exactly as before in the indexer and the runtime. Inserting
+it beside `Settled` would have silently renumbered `Cancelled`.
+
+**Evidence.** `test_settlement_accumulates_and_only_the_last_slice_is_terminal`,
+`test_over_settlement_reverts_and_moves_nothing`, `invariant_statusMatchesTheRemainder` (status equals
+the remainder on every state the fuzzer reaches), `invariant_settlementsNeverExceedTheTotal`.
+
+**Cost to reverse.** Two enum ordinals move if anyone reorders it; a client that hardcoded
+`status == 5` for Cancelled breaks. Local change otherwise.
+
+**Guard.** `invariant_statusMatchesTheRemainder` fails the moment the status and the arithmetic drift.
+
+**What this does not weaken.** `approval.amount` was already charged to every cap as its own payment
+(the per-tx cap applies per call), so paying a large obligation in slices is not a new bypass: it is
+the same per-call gate applied to a smaller amount, and the daily/monthly/recipient counters see every
+slice. The alternative — treating `approval.amount == totalAmount` as the only legal settlement — is
+what made an obligation larger than the per-tx cap unsettleable at all.
+
+## D11 — A schedule lives in `ObligationManager` and materialises obligations; it never pays
+
+**Why.** The brief's hard requirement is that a recurring payment goes through the SAME execution
+gate. The cheapest way to guarantee that is to give the schedule nothing to pay with: `runSchedule`
+writes an obligation and returns. Money moves only when someone calls `ExecutionModule.executePayment`
+for that obligation, which charges the mandate's per-tx/daily/monthly/recipient/category caps, checks
+the authority class of that amount, and consumes a nonce. A schedule held in its own contract would
+have needed either a factory/manifest change (new module per company, new wiring to keep honest) or a
+privileged path back into the module; both are more surface than this is worth.
+
+**Consequences accepted deliberately.**
+- `runSchedule` is permissionless. A run costs the caller gas and moves nothing, so the caller is not a
+  trust boundary — the same reasoning that lets anyone rotate a keeper. The controller may still cancel.
+- A run arrives `Approved` with `createdBy` = the schedule's creator. The controller authorised the
+  series when creating the schedule; recording the controller as the origin keeps the Human class's
+  "controller-originated obligation" test true when a keeper, not the controller, triggered the run.
+- A run that the mandate then refuses still counts. `runsDone` counts materialised obligations, not
+  paid ones, so a run refused by a category cap in March is still payable in April rather than being
+  silently skipped. `test_a_run_cannot_exceed_its_category_budget` pins that behaviour.
+- Run request ids are derived (`keccak256("fisc.schedule.run", scheduleId, runIndex)`). A company's own
+  controller or agent can pre-claim one and block that single run (`ScheduleRunBlocked`); the controller
+  clears it by cancelling. Accepted: the griefer is already inside the company's authority, and the
+  alternative — a mutable id — would let a run be replayed.
+
+**Evidence.** `test_run_pays_through_the_execution_gate`, `test_a_run_cannot_exceed_its_category_budget`,
+`test_the_run_cap_binds_and_completes_the_schedule`, `invariant_runsRespectTheCapAndTheWindow`,
+`invariant_cancelStopsFutureRunsAndKeepsPastOnes`, `invariant_oneObligationPerRun`.
+
+**Cost to reverse.** Local; schedules are additive state with no effect on existing obligations.
+
+**Guard.** The three invariants above fuzz cadence, window, cap and cancel against time travel; a
+second payment path would show up as `ghostScheduleObligations` diverging from the chain.
+
+## D12 — Per-asset caps live in a policy mapping; `Mandate.asset` stays the primary
+
+**Why.** The struct's three cap fields are read by every existing client through `mandateOf`, and the
+brief says an old-shaped mandate must behave exactly as now. Rather than add fields (which would change
+`mandateOf`'s decoding and the indexer with it), the caps are stored per `(mandateId, asset)` and the
+struct fields keep meaning "the primary asset's caps". `_createMandate` writes both from one place, so a
+single-asset mandate's two views of its own numbers cannot disagree — `test_a_single_asset_mandate_policy_mirrors_its_fields`
+pins that, and the whole v1/v2/v3 suite still passes unchanged against the rewritten `consume`.
+
+**Coverage is the gate.** `_assetPolicy[id][asset].covered` is checked in `consume` and
+`previewConsume` before any cap, so an uncovered asset is refused structurally rather than by comparing
+against a single field. The error is the existing `MandateAssetMismatch(mandateId, primary, actual)`:
+it is already typed, it already names the mandate and both assets, and keeping it means a client that
+handles v3's asset refusal needs no change. A new error would have been a second spelling of one
+condition.
+
+**Authority bands are mandate-wide, not per asset.** A band answers "how much may one payment be before
+more authority is required", which is a fact about the payment, not about the money. Caps are per asset
+because a cap is a quantity of a specific currency.
+
+**Revision re-states coverage.** `revise`/`reviseMulti` cover exactly the assets they name. Inheriting
+coverage would let a revision that meant to narrow a mandate keep paying in an asset the controller no
+longer wrote down; dropping it fails closed.
+
+**Covering an asset later bumps the control epoch**, like every other grant of authority, so an
+approval signed a moment before cannot silently become payable in a new asset.
+
+**Evidence.** `test_one_mandate_covers_several_assets`, `test_per_tx_cap_is_per_asset`,
+`test_daily_counters_are_independent_per_asset`, `test_an_uncovered_asset_is_refused`,
+`invariant_noUncoveredAssetIsEverCharged`, `invariant_perAssetCountersEqualTheirOwnCharges`,
+`invariant_eachAssetStaysInsideItsOwnCaps`.
+
+**Cost to reverse.** Local. The policy mapping is written only through `_createMandate` and `_cover`.
+
+**Guard.** `consume` reads caps only from `assetPolicyOf`; `_createMandate` is the only writer of the
+primary's policy, and the two invariants above fail if a counter or a coverage check drifts.

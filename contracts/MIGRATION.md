@@ -146,3 +146,82 @@ A company can now be owned by a contract. `controllerOf` returns that contract, 
 calls (`pause`, `appoint`, `issue`, `propose`) must be invoked by the contract itself, typically
 through its own proposal/execution path. On the payment path the contract answers EIP-1271; the module
 never asks `ecrecover` about an address with code, and never asks EIP-1271 about an address without.
+
+# v3 → v4 — settlement depth
+
+Partial settlement, recurring obligations, multi-asset mandates. The `PaymentApproval` EIP-712 struct
+is **unchanged**, so the domain version stays `("ProgrammableCompanyOS", "1")` and a v3 approval digest
+is still valid against a v4 module. Every change below is in the obligation record, the schedule
+surface, or the mandate's internal cap storage.
+
+## Breaking for a client that calls these directly
+
+| # | Contract | Change | What a client must do |
+|---|---|---|---|
+| 1 | `ObligationManager` | `markSettled(uint256)` → `markSettled(uint256 obligationId, uint256 amount)`. ExecutionModule only; `amount` is the size of this settlement. | Pass the settled amount. A caller that passed only the id will not compile. |
+| 2 | `ObligationManager` | `requireSettleable(..., uint256 totalAmount)` now reads its last argument as the **settlement amount** and checks it against the remaining balance, not the total. | Pass the amount being paid. Passing `totalAmount` after a partial settlement now reverts `SettlementExceedsRemainder`. |
+| 3 | `ObligationManager` | `Status` gains `PartiallySettled`, appended after `Cancelled`. Ordinals `None..Cancelled` are unchanged (`Settled == 4`, `Cancelled == 5`). | Decode the new ordinal or, better, compare against the enum. A status of `6` now exists. |
+| 4 | `MandateRegistry` | `Mandate.perTxCap/dailyCap/monthlyCap` describe the mandate's **primary** asset. Caps for every covered asset (including the primary) live in `assetPolicyOf(mandateId, asset)`. | Read per-asset caps from `assetPolicyOf`, not from `mandateOf`, when the mandate may span assets. `mandateOf` decoding is unchanged. |
+
+## Behaviour a client will notice even though no signature moved
+
+- A settlement smaller than the remainder now **succeeds** instead of reverting `SettlementTermMismatch`.
+  The refusal for an amount above the remainder is `SettlementExceedsRemainder(amount, remaining)`.
+- `ObligationSettled` fires once per settlement, not once per obligation. `settledAmount` in the event is
+  cumulative; `totalAmount` is the obligation's total.
+- `cancel` is now reachable from `PartiallySettled` as well as `Proposed/Approved/Funded`.
+- `requireSettleable` no longer rejects a settlement whose amount differs from the obligation total; it
+  still rejects a mismatched `beneficiary`, `asset` or `requestId` with `SettlementTermMismatch`.
+
+## Additive — recurring obligations
+
+`ObligationManager` gains a schedule. Nothing existing changes shape; a client that never creates a
+schedule is unaffected.
+
+```solidity
+function createSchedule(uint256 companyId, address beneficiary, address asset, uint256 amount,
+    bytes32 category, uint64 interval, uint64 start, uint64 end, uint32 maxRuns)
+    external returns (uint256 scheduleId);      // controller only
+function runSchedule(uint256 scheduleId) external returns (uint256 obligationId); // permissionless
+function cancelSchedule(uint256 scheduleId) external;                            // controller only
+
+function scheduleOf(uint256 scheduleId) external view returns (Schedule memory);
+function runsRemaining(uint256 scheduleId) external view returns (uint32);
+function nextRunAt(uint256 scheduleId) external view returns (uint64);
+
+enum ScheduleStatus { None, Active, Cancelled, Completed }
+```
+
+A run creates an ordinary `Approved` obligation with the schedule's category and `createdBy` = the
+schedule's creator, and emits `ObligationProposed`, `ObligationApproved` and `ScheduleRan`. It does not
+pay. The indexer should treat the following `PaymentSettled` as the payment of that obligation, exactly
+as for a hand-proposed one.
+
+## Multi-asset mandates
+
+```solidity
+struct AssetPolicy { uint256 perTxCap; uint256 dailyCap; uint256 monthlyCap; bool covered; }
+struct AssetCaps   { address asset; uint256 perTxCap; uint256 dailyCap; uint256 monthlyCap; }
+
+function issueMulti(uint256 companyId, AssetCaps[] caps, uint256 autonomousLimit,
+    uint256 conditionalLimit, uint64 validFrom, uint64 validUntil) external returns (uint256);
+function reviseMulti(uint256 companyId, AssetCaps[] caps, uint256 autonomousLimit,
+    uint256 conditionalLimit, uint64 validFrom, uint64 validUntil) external returns (uint256);
+function coverAsset(uint256 mandateId, AssetCaps caps) external;
+
+function assetPolicyOf(uint256 mandateId, address asset) external view returns (AssetPolicy memory);
+function isAssetCovered(uint256 mandateId, address asset) external view returns (bool);
+function coveredAssets(uint256 mandateId) external view returns (address[] memory);
+function headroomFor(uint256 companyId, uint256 mandateId, address asset, uint256 timestamp)
+    external view returns (uint256 dailyRemaining, uint256 monthlyRemaining);
+```
+
+- `Mandate.asset` and the three cap fields on `Mandate` remain the PRIMARY asset's (the first entry of
+  `caps`). `mandateOf` decoding is unchanged.
+- `consume`, `previewConsume` and `headroomFor` refuse an uncovered asset with `MandateAssetMismatch`,
+  the same selector v3 raised for an asset mismatch. No client change is required.
+- `headroom(companyId, mandateId, timestamp)` still reports the primary asset.
+- `revise` and `reviseMulti` cover only the assets they name; coverage is not inherited.
+- Bands (`autonomousLimit`, `conditionalLimit`) stay mandate-wide. The single-asset entry points keep
+  the v3 nesting rule (`conditional <= perTxCap`); `issueMulti`/`reviseMulti` require only
+  `autonomous <= conditional`, because per-asset caps make the old global rule meaningless.

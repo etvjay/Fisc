@@ -23,6 +23,8 @@ contract InterfacesDocTest is Test {
     string internal constant SECTION_HEADING = "### 3a-ii.";
     string internal constant V3_SECTION_HEADING = "### 3a-iii.";
     string internal constant V3_SECTION_END = "## 9.0 What does not change";
+    string internal constant V4_SECTION_HEADING = "### 3a-iv.";
+    string internal constant V4_SECTION_END = "<!-- end of v4 events -->";
 
     /// @dev The compiled artifacts that can declare a published event. Kept as paths, not names,
     ///      because that is what `vm.readFile` needs.
@@ -56,9 +58,10 @@ contract InterfacesDocTest is Test {
         // Parsed once for the whole test. Re-reading eight artifacts for each of nineteen events
         // exhausted the block gas limit, which is a failure of this guard rather than a verdict on it.
         Compiled[] memory compiled = _allCompiled();
-        // Six v2 signatures, ten v3 ones, and three from the authority layer (governance version,
-        // agent implementation version, rotation timelock). A silent drop in any section fails here.
-        assertEq(published.length, 19, "expected nineteen published events; the parser found another count");
+        // Six v2 signatures, ten v3 ones, three from the authority layer (governance version, agent
+        // implementation version, rotation timelock) and five from the settlement layer. A silent drop
+        // in any section fails here.
+        assertEq(published.length, 24, "expected twenty-four published events; the parser found another count");
 
         for (uint256 i = 0; i < published.length; ++i) {
             Published memory p = published[i];
@@ -98,7 +101,8 @@ contract InterfacesDocTest is Test {
 
         string memory v2Section = _section(doc, SECTION_HEADING, "```\n\n`EvidenceRecorded`");
         string memory v3Section = _section(doc, V3_SECTION_HEADING, V3_SECTION_END);
-        string memory section = string.concat(v2Section, "event ", v3Section);
+        string memory v4Section = _section(doc, V4_SECTION_HEADING, V4_SECTION_END);
+        string memory section = string.concat(v2Section, "event ", v3Section, "event ", v4Section);
 
         string[] memory parts = vm.split(section, "event ");
         // parts[0] is the prose before the first declaration.
@@ -110,7 +114,11 @@ contract InterfacesDocTest is Test {
             if (semi == type(uint256).max) continue;
 
             string memory declaration = _slice(parts[i], 0, semi);
-            string memory name = _slice(declaration, 0, vm.indexOf(declaration, "("));
+            // Prose that follows a fragment of the word "event" has no parameter list and no topic0;
+            // skipping it keeps a paragraph from turning into a parse failure.
+            uint256 open = vm.indexOf(declaration, "(");
+            if (open == type(uint256).max) continue;
+            string memory name = _slice(declaration, 0, open);
             string memory params = _slice(declaration, vm.indexOf(declaration, "(") + 1, bytes(declaration).length);
 
             uint256 rest = vm.indexOf(parts[i], "topic0 0x");

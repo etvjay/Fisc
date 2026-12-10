@@ -2,6 +2,7 @@ export {
   FiscClient,
   createFisc,
   formatAmount,
+  nowSeconds,
   parseAmount,
   requestIdFor,
   walletFor,

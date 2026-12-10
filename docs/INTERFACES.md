@@ -520,7 +520,7 @@ struct Obligation {
     address beneficiary;     // was: recipient
     address asset;
     uint256 totalAmount;     // was: amount
-    uint256 settledAmount;   // new: 0 until settled, then totalAmount
+    uint256 settledAmount;   // cumulative; 0 until the first settlement, == totalAmount when settled
     bytes32 requestId;
     bytes32 category;
     bytes32 termsHash;       // new: commitment to the obligation document
@@ -533,7 +533,7 @@ struct Obligation {
 ```
 
 `Status` gains `Funded` between `Approved` and `Settled`: `None, Proposed, Approved, Funded, Settled,
-Cancelled`.
+Cancelled`. v4 appends `PartiallySettled` after `Cancelled` (see 9.11), so no ordinal above moves.
 
 **On `Funded` — the state the Captain asked me to justify rather than ship dead.** Without partial
 settlement a "funded" state that is entered and left inside one transaction is unobservable, and one
@@ -542,8 +542,7 @@ that is merely a label would be a claim that the treasury holds the money when n
 at that moment, and it does not block settlement. `Approved` and `Funded` are both settleable, because
 requiring the attestation first would break the autonomous class — the agent would have to wait for a
 human to press a button before a payment it is allowed to make alone. The state is therefore honest
-(it records that someone verified solvency at a time) and it is never a gate. `settledAmount` is set to
-`totalAmount` on settlement and retained so partial settlement can arrive without a schema change.
+(it records that someone verified solvency at a time) and it is never a gate. `settledAmount` accumulates per settlement as of v4; see 9.11.
 
 ```solidity
 function markFunded(uint256 obligationId) external;   // controller, Approved -> Funded, checks balance
@@ -677,3 +676,99 @@ must re-register them rather than assume the v2 hashes.
 v2 company 1 is halted and its 150,000 tUSD8 is permanently immovable, by the same design that makes
 revocation mean something. v3 is therefore funded from v2 company 2's 400,000, settled out under its
 still-active mandate by `script/MigrateV2ToV3.s.sol`. Rehearsals use 0.4 tUSD8, not 0.6.
+
+## 9.11 v4 — settlement depth: partial, recurring, multi-asset
+
+Three additions, no change to `PaymentApproval`. The EIP-712 domain stays
+`("ProgrammableCompanyOS", "1")`, so a v3-signed approval still verifies against a v4 module.
+
+### Partial settlement
+
+`markSettled(obligationId, amount)` records a settlement of `amount`, not the whole obligation.
+`Obligation.settledAmount` accumulates; `Status.PartiallySettled` (appended AFTER `Cancelled`, so
+`Settled == 4` and `Cancelled == 5` are unchanged) holds the middle state. `requireSettleable`'s last
+argument is the settlement amount, checked against the remainder. `remainingOf(id)` returns what is
+still owed. `ObligationSettled` fires once per settlement with the cumulative `settledAmount`.
+
+### Recurring obligations
+
+```solidity
+function createSchedule(uint256 companyId, address beneficiary, address asset, uint256 amount,
+    bytes32 category, uint64 interval, uint64 start, uint64 end, uint32 maxRuns)
+    external returns (uint256 scheduleId);                                        // controller only
+function runSchedule(uint256 scheduleId) external returns (uint256 obligationId); // permissionless
+function cancelSchedule(uint256 scheduleId) external;                            // controller only
+
+function scheduleOf(uint256 scheduleId) external view returns (Schedule memory);
+function runsRemaining(uint256 scheduleId) external view returns (uint32);
+function nextRunAt(uint256 scheduleId) external view returns (uint64);
+
+enum ScheduleStatus { None, Active, Cancelled, Completed }
+```
+
+`runSchedule` writes ONE ordinary `Approved` obligation (category = the schedule's, `createdBy` = the
+schedule's creator) and moves no money. The payment is still `executePayment` against that obligation,
+so the mandate's caps and the authority class apply unchanged. A run id is
+`keccak256("fisc.schedule.run", scheduleId, runIndex)`; the indexer that joins `ScheduleRan` to
+`PaymentSettled` should correlate on `obligationId`.
+
+### Multi-asset mandates
+
+```solidity
+struct AssetPolicy { uint256 perTxCap; uint256 dailyCap; uint256 monthlyCap; bool covered; }
+struct AssetCaps   { address asset; uint256 perTxCap; uint256 dailyCap; uint256 monthlyCap; }
+
+function issueMulti(uint256 companyId, AssetCaps[] caps, uint256 autonomousLimit,
+    uint256 conditionalLimit, uint64 validFrom, uint64 validUntil) external returns (uint256);
+function reviseMulti(uint256 companyId, AssetCaps[] caps, uint256 autonomousLimit,
+    uint256 conditionalLimit, uint64 validFrom, uint64 validUntil) external returns (uint256);
+function coverAsset(uint256 mandateId, AssetCaps caps) external;                  // controller only
+
+function assetPolicyOf(uint256 mandateId, address asset) external view returns (AssetPolicy memory);
+function isAssetCovered(uint256 mandateId, address asset) external view returns (bool);
+function coveredAssets(uint256 mandateId) external view returns (address[] memory);
+function headroomFor(uint256 companyId, uint256 mandateId, address asset, uint256 timestamp)
+    external view returns (uint256 dailyRemaining, uint256 monthlyRemaining);
+```
+
+`Mandate.asset` and `Mandate.perTxCap/dailyCap/monthlyCap` are the PRIMARY asset's (first entry) and
+still decode exactly as before. Caps for every asset live in `assetPolicyOf`. `consume`,
+`previewConsume` and `headroomFor` refuse an asset the mandate does not cover with
+`MandateAssetMismatch(mandateId, primary, actual)` — the same selector v3 used, so a client that
+already handles it needs no change. Authority bands are mandate-wide, not per asset.
+
+### 3a-iv. v4 signatures (authoritative)
+
+New declarations only; no v3 signature changed shape.
+
+```solidity
+event ScheduleCreated(
+    uint256 indexed scheduleId,
+    uint256 indexed companyId,
+    address indexed beneficiary,
+    address asset,
+    uint256 amount,
+    bytes32 category,
+    uint64 interval,
+    uint64 start,
+    uint64 end,
+    uint32 maxRuns
+);
+// topic0 0xad8b74f46e27f0899b5745ca1440de04facfcca4e3edced2310331a3c0996e48
+
+event ScheduleRan(uint256 indexed scheduleId, uint256 indexed companyId, uint256 indexed obligationId, uint32 runIndex);
+// topic0 0x8fb4e0cf48c1ecd3d4ba399515ff0fdb6a4a150bb1918c9b4f16de1cd35c84b8
+
+event ScheduleCancelled(uint256 indexed scheduleId, uint256 indexed companyId, uint32 runsDone);
+// topic0 0x5fa4c7e98fc4e81ab14169b5b5ff7c23d91d5e367b723b28520daf20915aab54
+
+event ScheduleCompleted(uint256 indexed scheduleId, uint256 indexed companyId, uint32 runsDone);
+// topic0 0xbc94e3eec3f6184b4135aadb605dd0c39fd9886f08a57d30cf70aa0a28a3b1fd
+
+event MandateAssetCovered(
+    uint256 indexed mandateId, address indexed asset, uint256 perTxCap, uint256 dailyCap, uint256 monthlyCap
+);
+// topic0 0xd878253b62fd61f45476df3ec6d372f78398d24a1f9f514262a1d710a890f665
+```
+
+<!-- end of v4 events -->

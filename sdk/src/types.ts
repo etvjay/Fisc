@@ -5,6 +5,10 @@
  * `TreasurySnapshot.asset`. Nothing here rounds, formats or converts: a caller that wants
  * "1.5 tUSD8" calls `parseAmount('1.5', treasury.asset.decimals)`.
  *
+ * Anywhere the SDK hands back an amount as its own value rather than as a struct field
+ * (`remainingOf`, headroom), it returns a `Money`: the base units and the decimal string
+ * together, so a caller cannot take one for the other or read 6 decimals as whole units.
+ *
  * Enums are numbers on the wire and labels here. Both are exposed, because the number is
  * what a contract call takes and the label is what a person reads in a log.
  */
@@ -47,6 +51,8 @@ export interface Manifest {
 }
 
 export const COMPANY_STATUS = ['None', 'Created', 'Active', 'Suspended', 'Closed'] as const;
+// `PartiallySettled` is ordinal 6: the contract appended it after `Cancelled` so that
+// `Settled == 4` and `Cancelled == 5` keep the meaning they had before partial settlement.
 export const OBLIGATION_STATUS = [
   'None',
   'Proposed',
@@ -54,7 +60,9 @@ export const OBLIGATION_STATUS = [
   'Funded',
   'Settled',
   'Cancelled',
+  'PartiallySettled',
 ] as const;
+export const SCHEDULE_STATUS = ['None', 'Active', 'Cancelled', 'Completed'] as const;
 export const MANDATE_STATUS = ['None', 'Active', 'Suspended', 'Revoked', 'Superseded'] as const;
 export const AUTHORITY_CLASS = ['None', 'Autonomous', 'Conditional', 'Human'] as const;
 export const INSTRUMENT_KIND = [
@@ -78,6 +86,7 @@ export const APPOINTMENT_STATUS = ['None', 'Pending', 'Active', 'Suspended', 'Re
 
 export type CompanyStatus = (typeof COMPANY_STATUS)[number];
 export type ObligationStatus = (typeof OBLIGATION_STATUS)[number];
+export type ScheduleStatus = (typeof SCHEDULE_STATUS)[number];
 export type MandateStatus = (typeof MANDATE_STATUS)[number];
 export type AuthorityClass = (typeof AUTHORITY_CLASS)[number];
 export type InstrumentKind = (typeof INSTRUMENT_KIND)[number];
@@ -116,6 +125,78 @@ export interface Obligation {
   readonly statusCode: number;
   readonly createdAt: bigint;
   readonly settledAt: bigint;
+}
+
+/**
+ * An amount, twice: as the chain stores it and as a person reads it.
+ *
+ * `decimals` is non-null only when the SDK knows the asset's decimals — it knows the
+ * settlement asset from the deployment file. For any other asset the decimal string is
+ * `null` rather than a guess, because a guess here is a payment off by six orders of
+ * magnitude. `baseUnits` is always exact and always available.
+ */
+export interface Money {
+  readonly asset: Address;
+  readonly decimals: number | null;
+  readonly baseUnits: bigint;
+  readonly decimal: string | null;
+}
+
+/** `ObligationManager.Schedule`: a standing instruction that materialises one obligation per run. */
+export interface Schedule {
+  readonly scheduleId: bigint;
+  readonly companyId: bigint;
+  readonly beneficiary: Address;
+  readonly asset: Address;
+  readonly amount: bigint;
+  readonly category: Hex;
+  readonly interval: bigint;
+  readonly start: bigint;
+  readonly end: bigint;
+  readonly maxRuns: number;
+  readonly runsDone: number;
+  readonly lastRunAt: bigint;
+  readonly createdBy: Address;
+  readonly status: ScheduleStatus;
+  readonly statusCode: number;
+}
+
+/** `MandateRegistry.AssetPolicy`: the caps that govern one asset a mandate covers. */
+export interface AssetPolicy {
+  readonly perTxCap: bigint;
+  readonly dailyCap: bigint;
+  readonly monthlyCap: bigint;
+  /** False means the mandate cannot pay in this asset at all. */
+  readonly covered: boolean;
+}
+
+/** One covered asset of a mandate, its policy, and the headroom left in it right now. */
+export interface MandateAsset {
+  readonly asset: Address;
+  readonly policy: AssetPolicy;
+  readonly daySpent: bigint;
+  readonly monthSpent: bigint;
+  readonly dailyHeadroom: bigint;
+  readonly monthlyHeadroom: bigint;
+}
+
+/** `ObligationManager.ObligationSettled`, decoded. Fires once per settlement, not once per obligation. */
+export interface ObligationSettlement {
+  readonly obligationId: bigint;
+  readonly companyId: bigint;
+  readonly requestId: Hex;
+  readonly beneficiary: Address;
+  readonly asset: Address;
+  /** The size of THIS settlement: the sum of them is what `settledAmount` holds. */
+  readonly amount: bigint;
+  /** Cumulative after this settlement. Equals `totalAmount` on the last one. */
+  readonly settledAmount: bigint;
+  readonly totalAmount: bigint;
+  /** True when this settlement finished the obligation. */
+  readonly isFinal: boolean;
+  readonly blockNumber: bigint;
+  readonly transactionHash: Hex;
+  readonly logIndex: number;
 }
 
 /** `MandateRegistry.Mandate`. */
@@ -256,4 +337,34 @@ export interface ProposeObligationInput {
 export interface CreateCompanyInput {
   readonly name: string;
   readonly controller: Address;
+}
+
+export interface CreateScheduleInput {
+  readonly companyId: bigint;
+  readonly beneficiary: Address;
+  /** Base units per run. */
+  readonly amount: bigint;
+  readonly asset?: Address;
+  readonly category?: Hex;
+  /** Seconds between runs. Must be non-zero. */
+  readonly interval: bigint;
+  /** First instant a run may be materialised; use `nowSeconds()` for "now". */
+  readonly start: bigint;
+  /** Last instant a run may be materialised. No run exists after it. */
+  readonly end: bigint;
+  /** Hard cap on materialised runs, independent of the window. */
+  readonly maxRuns: number;
+}
+
+/** `MandateRegistry.AssetCaps`: one asset and the caps that govern it. */
+export interface AssetCapsInput {
+  readonly asset: Address;
+  readonly perTxCap: bigint;
+  readonly dailyCap: bigint;
+  readonly monthlyCap: bigint;
+}
+
+export interface CoverAssetInput {
+  readonly mandateId: bigint;
+  readonly caps: AssetCapsInput;
 }

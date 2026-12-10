@@ -24,7 +24,7 @@ The fastest way to judge this project needs no keys, no wallet and no network:
 
 ```bash
 git clone https://github.com/etvjay/Fisc.git && cd Fisc
-(cd contracts && forge test)                 # 199 tests, 20 suites, 5 invariants
+(cd contracts && forge test)                 # 249 tests, 26 suites, 14 invariants
 (cd cfo-runtime && pnpm install && pnpm verify)   # 182 tests, 52 suites
 (cd cfo-runtime && pnpm demo)                # the whole Northstar scenario, offline
 ```
@@ -436,7 +436,7 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
 
 ## What is not shown
 
-- **No audit and no formal verification.** What exists is 164 contract tests, 182 runtime tests, 89 service tests, 48 SDK tests, 5 invariants over a stateful fuzz
+- **No audit and no formal verification.** What exists is 249 contract tests, 182 runtime tests, 89 service tests, 48 SDK tests, 14 invariants over a stateful fuzz
   campaign, and an internal adversarial review that found and fixed four real defects. None of that is
   an audit, and nothing here is production software. It is a testnet prototype on test tokens.
 - **A contract can hold the company, but the EIP-1271 path is only tested against mocks.**
@@ -545,7 +545,7 @@ web/
 ## Run it
 
 ```bash
-# Contracts. 199 tests, 20 suites, 5 invariants over a stateful fuzz campaign.
+# Contracts. 249 tests, 26 suites, 14 invariants over a stateful fuzz campaign.
 cd contracts && forge test
 
 # The runtime. 182 tests, 52 suites, plus a typecheck.
