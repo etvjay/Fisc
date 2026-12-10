@@ -1,0 +1,56 @@
+{
+  "network": "aevum-testnet",
+  "chainId": 44005,
+  "deployedAt": "2026-12-10T19:52:43Z",
+  "deployer": "0xA7e2a4303BcA63eb1eD4098Ee2B1F0953b252051",
+  "startNonce": 56,
+  "endNonce": 74,
+  "solc": "0.8.24",
+  "evmVersion": "shanghai",
+  "contracts": {
+    "factory": "0x483Cc84E16c6F242eA248eABe367AEA249E80f7B",
+    "registry": "0xdfBcC5d088f7345A3903744943D2221071Db763E",
+    "nft": "0x1165EB2bEbDCD072a52d54d375bF31338123Aa2f",
+    "governance": "0x967ed2b29bD874ca790Ca3d17bA5721DE68B726b",
+    "agents": "0x54FBe2Dc52e49BF946F0b57ca921130a144687ef",
+    "appointments": "0xC3690A1c1Cc00b657015aAEa7fDDFE9Fd84ad57b",
+    "mandates": "0x6e54eE3c0C9Cb080c0A3b338bE0055Fa7368a95a",
+    "obligations": "0x9f5f6e3cc4367003cD3ac73BcF80aEf3726E3A60",
+    "participants": "0x68F30e9cF41002fFbCb8a59B52e03521A7A349DC",
+    "participation": "0x75FB8ce5D7Aec4e38C01a638952a757b86498330",
+    "evidence": "0xAc893d3E3bCa9469821fCA56F2d9FC69dE2302B8"
+  },
+  "companies": {
+    "1": {
+      "name": "Northstar Founder",
+      "controller": "0xA7e2a4303BcA63eb1eD4098Ee2B1F0953b252051",
+      "treasury": "0xC6391E7268E46e9dce1830931f655eE74a4b2487",
+      "executionModule": "0x4beb61cFE1aFc20037E8ec2693f1422323c96d8c"
+    },
+    "2": {
+      "name": "Orbit Metals",
+      "controller": "0xA7e2a4303BcA63eb1eD4098Ee2B1F0953b252051",
+      "treasury": "0x3632858b7D5ec049b9fc35Ff4d12A84cE00f67aC",
+      "executionModule": "0xf46835C52DE48246Bad4D363CF570411a4aC8203"
+    }
+  },
+  "settlementAsset": {
+    "symbol": "tUSD8",
+    "address": "0x456569838f1d43009A91ebA4263147Afd7233483",
+    "decimals": 6
+  },
+  "verification": {
+    "method": "independent chain reads, not the forge broadcast log",
+    "codePresentAtAllElevenModules": true,
+    "factoryRegistry": "0xdfBcC5d088f7345A3903744943D2221071Db763E",
+    "factoryEvidence": "0xAc893d3E3bCa9469821fCA56F2d9FC69dE2302B8",
+    "factoryParticipation": "0x75FB8ce5D7Aec4e38C01a638952a757b86498330",
+    "companyCount": 2,
+    "deployerBalanceAfter": "1.486624647000000000"
+  },
+  "provisioning": {
+    "agentsAppointed": 0,
+    "mandatesIssued": 0,
+    "note": "Companies exist with their treasuries and modules wired. No agent is appointed and no mandate is issued yet, and both treasuries hold zero tUSD8: the settlement asset is exhausted and is not mintable by this project."
+  }
+}
