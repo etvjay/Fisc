@@ -567,20 +567,30 @@ contract AcquisitionManager {
         }
     }
 
+    /// @notice The acquirer an approved acquisition names, or zero when there is no approved one.
+    /// @dev This is the tri-state the governance module needs: zero means "no acquisition governs
+    ///      this control change", non-zero means "this address is the only acceptable nominee". A
+    ///      proposal that has been made but not approved answers zero, so a pending deal neither
+    ///      blocks a recovery rotation nor authorises one.
+    function approvedAcquirerOf(uint256 companyId) public view returns (address) {
+        uint256 proposalId = _liveProposalOf[companyId];
+        if (proposalId == 0) return address(0);
+        Proposal storage p = _proposals[proposalId];
+        if (p.approvalEpoch == 0 || block.timestamp > p.expiresAt) return address(0);
+        if (p.phase != Phase.Approved && p.phase != Phase.SettlementPending && p.phase != Phase.Reconciled) {
+            return address(0);
+        }
+        return p.acquirer;
+    }
+
     /// @notice Whether `nominee` may take control of `companyId` under an approved acquisition.
     /// @dev The hook `FounderGovernance.acceptFounder` would call to make the acquisition the only
     ///      control-change path. Exposed here so that change is a one-line dependency in the
     ///      governance module rather than a rewrite of either side.
     function isTransferAuthorized(uint256 companyId, address nominee) external view returns (bool) {
+        if (approvedAcquirerOf(companyId) != nominee) return false;
         uint256 proposalId = _liveProposalOf[companyId];
-        if (proposalId == 0) return false;
-        Proposal storage p = _proposals[proposalId];
-        if (p.acquirer != nominee) return false;
-        if (p.approvalEpoch == 0 || block.timestamp > p.expiresAt) return false;
-        if (p.phase != Phase.Approved && p.phase != Phase.SettlementPending && p.phase != Phase.Reconciled) {
-            return false;
-        }
-        return registry.controlVersion(companyId) >= p.approvalEpoch;
+        return registry.controlVersion(companyId) >= _proposals[proposalId].approvalEpoch;
     }
 
     // ------------------------------------------------------------------ internal

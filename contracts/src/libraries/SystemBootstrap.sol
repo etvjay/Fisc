@@ -180,5 +180,13 @@ library SystemBootstrap {
         } else if (appointments.mandateRegistry() != s.mandates) {
             revert FactoryMismatch("appointments.mandateRegistry", appointments.mandateRegistry(), s.mandates);
         }
+
+        // Governance consults the acquisition workflow at acceptance. Bound once, after both exist,
+        // and only when a module was supplied, so an older set without one keeps working.
+        if (s.acquisition != address(0)) {
+            address bound = address(governance.acquisition());
+            if (bound == address(0)) governance.bindAcquisition(s.acquisition);
+            else if (bound != s.acquisition) revert FactoryMismatch("governance.acquisition", bound, s.acquisition);
+        }
     }
 }

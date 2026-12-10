@@ -867,3 +867,22 @@ event AcquisitionExpired(uint256 indexed proposalId, uint256 indexed companyId);
 `AcquisitionCompleted` is the successor's receipt: it names the previous controller, both epochs and
 the reconciliation hash, and it is the only event that means control actually moved under an approved
 acquisition.
+
+Emitted by `FounderGovernance`, listed here because they exist for the acquisition path:
+
+```solidity
+event AcquisitionBound(address indexed acquisition);
+// topic0 0x816eb1241d41bc8f6e0d1fb9d9abdb48913588110f6637fff4c2820bd61f31fd
+
+event ControlChangeOutsideAcquisition(uint256 indexed companyId, address indexed from, address indexed to);
+// topic0 0xe514c20dfb081c73149295845d87f4d12cf8e233096fc8a3274aa6c6808855b3
+```
+
+`ControlChangeOutsideAcquisition` is the bypass marker. `acceptFounder` consults
+`AcquisitionManager.approvedAcquirerOf`: while an approved acquisition governs the company and the
+approving controller still holds it, only the named acquirer may accept, and a different nominee is
+refused with `AcquisitionNomineeMismatch`. With no approved acquisition — none at all, or one still
+pending — the rotation is treated as a recovery, is allowed, and fires this event, because an epoch
+bump alone cannot tell an auditor a sale from a key rotation.
+
+`test/InterfacesDoc.t.sol` parses this section and pins every signature and topic0 above to the build.

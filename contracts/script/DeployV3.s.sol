@@ -40,7 +40,7 @@ contract DeployV3 is Script {
     uint256 internal constant TX_INTRINSIC = 21_000;
     uint256 internal constant SLOTS = 12; // ten modules, the factory, then the acquisition manager
     uint256 internal constant FACTORY_SLOT = 10;
-    uint256 internal constant WIRING_CALLS = 5;
+    uint256 internal constant WIRING_CALLS = 6;
 
     struct Cfg {
         string profile;
@@ -397,7 +397,7 @@ contract DeployV3 is Script {
         if (known.evidence == address(0)) ++n;
         if (known.factory == address(0)) ++n;
         if (known.acquisition == address(0)) ++n;
-        // Wiring is five transactions whether the modules are new or reused, because each one is
+        // Wiring is six transactions whether the modules are new or reused, because each one is
         // conditional on state that a resume has to read before deciding.
         n += WIRING_CALLS;
     }

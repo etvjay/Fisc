@@ -36,13 +36,26 @@ time, and a terminal state releases the slot.
 
 **It does not move control.** `CompanyRegistry.controllerOf` delegates to the governance module and
 `bumpControlVersion` is restricted to registered mutators. The only path that changes a controller is
-`FounderGovernance.proposeFounder` → `acceptFounder`, a two-signature handover that already advances
-the control epoch. The manager cannot cause it, and `complete()` is best understood as the audit that
-the handover happened as approved. `isTransferAuthorized(companyId, nominee)` is the predicate the
-governance module would consult in `acceptFounder` to make the acquisition the *only* accepted
-transition. That is a one-line dependency in a file this thread was told not to touch; until it
-lands, a plain founder rotation remains a second control-change path. This is the module's single
-real seam and it is recorded here rather than papered over.
+`FounderGovernance.proposeFounder` → `acceptFounder`, a timelocked two-signature handover that already
+advances the control epoch. The manager cannot cause it, and `complete()` is the audit that the
+handover happened as approved.
+
+The governance module now consults the manager at acceptance, through
+`AcquisitionManager.approvedAcquirerOf(companyId)`:
+
+| State of the acquisition | `acceptFounder` |
+|---|---|
+| Approved (or later pre-completion phase), controller still the seller | only the named acquirer may accept; any other nominee reverts `AcquisitionNomineeMismatch` |
+| Pending but not approved | recovery rotation is allowed and marked, and the acquirer gains nothing |
+| None | recovery rotation is allowed and marked |
+| Control already moved to the acquirer | a later rotation is a recovery again, and marked |
+
+The gate is deliberately conditional. Demanding an approved acquisition on every rotation would mean
+a founder who lost a key could never recover the company — the exact failure two-step rotation exists
+to prevent — and it would buy no security, because a compromised founder key can already approve an
+acquisition as the founder. Every rotation that does not pass through an approved acquisition emits
+`ControlChangeOutsideAcquisition`, so an auditor reading a `ControlVersionBumped` can always tell
+which kind of control change it was.
 
 **The Company NFT does not move.** `CompanyNFT` is soulbound and refuses every transfer. The token is
 identity; the controller of record is authority. An acquisition changes the second, never the first.
@@ -98,12 +111,20 @@ existed, so the successor's record says what they inherited, not only what they 
 - No partial acquisitions, no bid competition, no auction.
 - No statutory anything. The onchain record is evidence of an authorised handover, not a share
   transfer agreement.
+- **The acquisition manager is not in the per-company module manifest.** It is one global module, like
+  `FounderGovernance` and `EvidenceRegistry`, and adding it to `ModuleManifest` would have forced a
+  `CompanyFactory` constructor change and a ripple through the deploy tests. The consequence is
+  concrete: a console cannot resolve the acquisition manager from `manifestOf(companyId)`. It must read
+  it from the factory's deployment (`SystemBootstrap.Set.acquisition`, the `DeployV3` checkpoint and
+  report, or `FounderGovernance.acquisition()`), and treat it as a platform-wide address rather than a
+  per-company one. If a surface ever needs per-company resolution, that is the field to add.
 
 ## Deployment
 
-`SystemBootstrap` deploys the module after the factory and it needs no wiring call. `DeployV3` was
-changed accordingly: `SLOTS` 11 → 12, an explicit `FACTORY_SLOT = 10`, and the acquisition address in
-the checkpoint, the report and the verification step. Appending rather than inserting keeps every
+`SystemBootstrap` deploys the module after the factory, then binds it into governance
+(`FounderGovernance.bindAcquisition`, once, deployer-only). `DeployV3` was changed accordingly:
+`SLOTS` 11 → 12, an explicit `FACTORY_SLOT = 10`, one more wiring transaction, and the acquisition
+address in the checkpoint, the report and the verification step. Appending rather than inserting keeps every
 slot of an existing eleven-slot set at the same nonce, so a resume deploys one more contract instead
 of re-reading the set as a different one. `script/rehearse-deploy-v3.sh` proves that on a throwaway
 Shanghai anvil: fresh deploy, idempotent re-run, anchor recovery without the checkpoint, and resume

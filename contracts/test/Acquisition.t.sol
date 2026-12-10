@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Vm} from "forge-std/Vm.sol";
+
 import {BaseTest} from "./base/BaseTest.sol";
+import {FounderGovernance} from "../src/FounderGovernance.sol";
 import {AcquisitionManager} from "../src/AcquisitionManager.sol";
 import {AppointmentRegistry} from "../src/AppointmentRegistry.sol";
 import {MandateRegistry} from "../src/MandateRegistry.sol";
@@ -284,16 +287,23 @@ contract AcquisitionTest is BaseTest {
         acquisition.complete(companyA);
     }
 
-    /// @notice A handover to somebody other than the approved acquirer is not this acquisition.
-    function test_complete_refuses_a_handover_to_a_different_address() public {
-        uint256 obligationId = _obligationA(_requestId("wrong-buyer"), contractor, 5e6);
+    /// @notice If the controller of record is no longer the acquirer when completion is attempted,
+    ///         the record is not written: the acquisition names one successor, not whichever address
+    ///         happens to hold control next.
+    function test_complete_refuses_when_the_controller_is_no_longer_the_acquirer() public {
+        uint256 obligationId = _obligationA(_requestId("moved-on"), contractor, 5e6);
         _acquisitionThroughFreeze(obligationId);
+        _handover(buyer);
 
-        address impostor = makeAddr("impostor");
-        _handover(impostor);
+        address newOwner = makeAddr("newOwner");
+        vm.prank(buyer);
+        governance.proposeFounder(companyA, newOwner);
+        vm.warp(block.timestamp + governance.DEFAULT_PROPOSE_DELAY() + 1);
+        vm.prank(newOwner);
+        governance.acceptFounder(companyA);
 
         vm.expectRevert(
-            abi.encodeWithSelector(AcquisitionManager.TransferNotObserved.selector, companyA, impostor, buyer)
+            abi.encodeWithSelector(AcquisitionManager.TransferNotObserved.selector, companyA, newOwner, buyer)
         );
         acquisition.complete(companyA);
     }
@@ -313,6 +323,122 @@ contract AcquisitionTest is BaseTest {
 
         vm.warp(block.timestamp + 8 days);
         assertFalse(acquisition.isTransferAuthorized(companyA, buyer), "an expired deal authorizes nothing");
+    }
+
+    // ------------------------------------------------------------------ the governance gate
+
+    /// @notice With an approved acquisition in force, the governance module refuses any nominee but
+    ///         the one the approval names. This is the invariant, enforced where control actually moves.
+    function test_governance_refuses_a_nominee_the_approval_does_not_name() public {
+        uint256 obligationId = _obligationA(_requestId("gate"), contractor, 5e6);
+        proposalId = _propose();
+        _approveAndConsider(obligationId);
+
+        address interloper = makeAddr("interloper");
+        vm.prank(controllerA);
+        governance.proposeFounder(companyA, interloper);
+        vm.warp(block.timestamp + governance.DEFAULT_PROPOSE_DELAY() + 1);
+
+        vm.prank(interloper);
+        vm.expectRevert(
+            abi.encodeWithSelector(FounderGovernance.AcquisitionNomineeMismatch.selector, companyA, interloper, buyer)
+        );
+        governance.acceptFounder(companyA);
+
+        assertEq(registry.controllerOf(companyA), controllerA, "control did not move");
+    }
+
+    /// @notice With no acquisition, rotation is a recovery: it is allowed, and it is marked as a
+    ///         control change that did not come through the acquisition path. Requiring an approved
+    ///         acquisition here would mean a founder who lost a key could never recover the company.
+    function test_recovery_rotation_is_allowed_and_marked() public {
+        address successor = makeAddr("successor");
+
+        vm.prank(controllerA);
+        governance.proposeFounder(companyA, successor);
+        vm.warp(block.timestamp + governance.DEFAULT_PROPOSE_DELAY() + 1);
+
+        vm.recordLogs();
+        vm.prank(successor);
+        governance.acceptFounder(companyA);
+
+        assertEq(registry.controllerOf(companyA), successor, "recovery rotation landed");
+        assertEq(
+            _countEvent(keccak256("ControlChangeOutsideAcquisition(uint256,address,address)")),
+            1,
+            "the bypass is recorded, not silent"
+        );
+    }
+
+    /// @notice A pending but unapproved acquisition neither blocks a recovery nor authorises the
+    ///         would-be acquirer: the acquirer gains nothing until governance approves.
+    function test_pending_acquisition_neither_blocks_recovery_nor_authorises() public {
+        proposalId = _propose();
+        assertFalse(acquisition.isTransferAuthorized(companyA, buyer), "pending authorises nothing");
+        assertEq(acquisition.approvedAcquirerOf(companyA), address(0), "pending names no acquirer");
+
+        address successor = makeAddr("successor");
+        vm.prank(controllerA);
+        governance.proposeFounder(companyA, successor);
+        vm.warp(block.timestamp + governance.DEFAULT_PROPOSE_DELAY() + 1);
+
+        vm.recordLogs();
+        vm.prank(successor);
+        governance.acceptFounder(companyA);
+
+        assertEq(registry.controllerOf(companyA), successor, "recovery was not blocked by a pending deal");
+        assertEq(
+            _countEvent(keccak256("ControlChangeOutsideAcquisition(uint256,address,address)")),
+            1,
+            "marked as outside the acquisition path"
+        );
+
+        // The acquirer still holds nothing: the proposal never reached approval, and the new
+        // controller is the one who can drive it from here.
+        assertFalse(acquisition.isTransferAuthorized(companyA, buyer), "still unauthorised");
+        assertEq(uint256(acquisition.phaseOf(proposalId)), uint256(PROPOSED), "proposal unchanged");
+    }
+
+    /// @notice The predicate is consulted, not merely available: with an approved acquisition naming
+    ///         the buyer, the buyer's acceptance is the one that lands.
+    function test_governance_accepts_the_named_acquirer() public {
+        uint256 obligationId = _obligationA(_requestId("named"), contractor, 5e6);
+        proposalId = _propose();
+        _approveAndConsider(obligationId);
+
+        vm.recordLogs();
+        _handover(buyer);
+
+        assertEq(registry.controllerOf(companyA), buyer, "the named acquirer took control");
+        assertEq(
+            _countEvent(keccak256("ControlChangeOutsideAcquisition(uint256,address,address)")),
+            0,
+            "an approved acquisition is not marked as a bypass"
+        );
+    }
+
+    /// @notice After control has moved to the acquirer, a later rotation is a recovery again rather
+    ///         than a dead end. A completed acquisition leaves no gate behind.
+    function test_rotation_after_the_handover_is_a_recovery_not_a_dead_end() public {
+        uint256 obligationId = _obligationA(_requestId("after"), contractor, 5e6);
+        _acquisitionThroughFreeze(obligationId);
+        _handover(buyer);
+
+        address newOwner = makeAddr("newOwner");
+        vm.prank(buyer);
+        governance.proposeFounder(companyA, newOwner);
+        vm.warp(block.timestamp + governance.DEFAULT_PROPOSE_DELAY() + 1);
+
+        vm.recordLogs();
+        vm.prank(newOwner);
+        governance.acceptFounder(companyA);
+
+        assertEq(registry.controllerOf(companyA), newOwner, "rotation after the handover is allowed");
+        assertEq(
+            _countEvent(keccak256("ControlChangeOutsideAcquisition(uint256,address,address)")),
+            1,
+            "and it is marked as outside the acquisition"
+        );
     }
 
     // ------------------------------------------------------------------ the whole workflow
@@ -455,6 +581,13 @@ contract AcquisitionTest is BaseTest {
 
     // ------------------------------------------------------------------ helpers
 
+    function _countEvent(bytes32 topic0) internal returns (uint256 n) {
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i = 0; i < logs.length; ++i) {
+            if (logs[i].topics.length != 0 && logs[i].topics[0] == topic0) ++n;
+        }
+    }
+
     function _propose() internal returns (uint256) {
         vm.prank(controllerA);
         return acquisition.propose(companyA, buyer, address(usd), 50e6, termsHash, uint64(block.timestamp + 7 days));
@@ -493,6 +626,8 @@ contract AcquisitionTest is BaseTest {
         address seller = registry.controllerOf(companyA);
         vm.prank(seller);
         governance.proposeFounder(companyA, to);
+        // Rotation is timelocked: the nominee cannot accept until the proposal matures.
+        vm.warp(block.timestamp + governance.DEFAULT_PROPOSE_DELAY() + 1);
         vm.prank(to);
         governance.acceptFounder(companyA);
     }
@@ -535,7 +670,9 @@ contract AcquisitionTest is BaseTest {
             mandateId: mandateId,
             mandateVersion: mandates.mandateOf(mandateId).version,
             nonce: _nextNonce(),
-            deadline: block.timestamp + 1 hours
+            // Long enough to outlive a timelocked handover, so the refusal under test is the epoch
+            // and not the deadline.
+            deadline: block.timestamp + 30 days
         });
     }
 }

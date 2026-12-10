@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {CompanyRegistry} from "./CompanyRegistry.sol";
+import {AcquisitionManager} from "./AcquisitionManager.sol";
 import {ICompanyGovernance} from "./interfaces/ICompanyGovernance.sol";
 
 /// @title FounderGovernance
@@ -38,6 +39,8 @@ contract FounderGovernance is ICompanyGovernance {
     error RotationNotYetDue(uint256 companyId, uint256 readyAt);
     error RotationExpired(uint256 companyId, uint256 expiredAt);
     error InvalidTimelock(uint256 proposeDelay, uint256 proposalWindow);
+    error AcquisitionAlreadyBound();
+    error AcquisitionNomineeMismatch(uint256 companyId, address nominee, address approvedAcquirer);
 
     /// @dev A rotation is a control transition; two days is long enough for a founder to notice a
     ///      proposal they did not make and withdraw it, short enough to be usable during a handover.
@@ -61,6 +64,10 @@ contract FounderGovernance is ICompanyGovernance {
     CompanyRegistry public immutable registry;
     address public immutable deployer;
     address public factory;
+    /// @notice The acquisition workflow, consulted on acceptance. Zero until bound, and zero on a
+    ///         deployment that predates the module: an unbound governance module keeps the recovery
+    ///         path and simply records that control changed outside an acquisition.
+    AcquisitionManager public acquisition;
 
     mapping(uint256 companyId => address founder) private _founder;
     mapping(uint256 companyId => Timelock timelock) private _timelock;
@@ -75,6 +82,11 @@ contract FounderGovernance is ICompanyGovernance {
     event RotationTimelockSet(
         uint256 indexed companyId, uint64 proposeDelay, uint64 proposalWindow, uint64 governanceVersion
     );
+    event AcquisitionBound(address indexed acquisition);
+    /// @dev A control change that did not pass through an approved acquisition: a recovery rotation,
+    ///      a key rotation, or a handover of a company mid-deal but already transferred. The epoch
+    ///      bump alone cannot tell an auditor which kind of change happened, so this event does.
+    event ControlChangeOutsideAcquisition(uint256 indexed companyId, address indexed from, address indexed to);
 
     constructor(CompanyRegistry registry_) {
         registry = registry_;
@@ -86,6 +98,14 @@ contract FounderGovernance is ICompanyGovernance {
         if (msg.sender != deployer) revert NotDeployer();
         if (factory != address(0)) revert FactoryAlreadyBound();
         factory = factory_;
+    }
+
+    /// @notice Bind the acquisition workflow. Once, by the deployer, after both are deployed.
+    function bindAcquisition(address acquisition_) external {
+        if (msg.sender != deployer) revert NotDeployer();
+        if (address(acquisition) != address(0)) revert AcquisitionAlreadyBound();
+        acquisition = AcquisitionManager(acquisition_);
+        emit AcquisitionBound(acquisition_);
     }
 
     /// @notice Bind a company's founder and its default rotation timelock. Called once by the factory.
@@ -151,8 +171,12 @@ contract FounderGovernance is ICompanyGovernance {
         if (block.timestamp > p.expiresAt) revert RotationExpired(companyId, p.expiresAt);
 
         address previous = _requireFounder(companyId);
+        bool viaAcquisition = _requireAcquisitionPath(companyId, previous, p.nominee);
+
         _founder[companyId] = p.nominee;
         delete _proposal[companyId];
+
+        if (!viaAcquisition) emit ControlChangeOutsideAcquisition(companyId, previous, p.nominee);
 
         registry.bumpGovernanceVersion(companyId);
         registry.bumpControlVersion(companyId);
@@ -185,6 +209,29 @@ contract FounderGovernance is ICompanyGovernance {
     }
 
     // --------------------------------------------------------------------- internal
+
+    /// @dev The acquisition gate, and the reason it is conditional. Requiring an approved acquisition
+    ///      every time would mean a founder who lost their key could never recover the company, which
+    ///      is the failure two-step rotation exists to prevent; it would also add no security, because
+    ///      a compromised founder key can already approve an acquisition as the founder.
+    ///
+    ///      So: while an approved acquisition governs the company and the approving controller still
+    ///      holds it, only the acquirer it names may accept. With no approved acquisition — none, or a
+    ///      pending one — the rotation is a recovery and is allowed, marked by
+    ///      `ControlChangeOutsideAcquisition`. Once control has already moved to the acquirer, the gate
+    ///      has done its work and a later rotation is a recovery again rather than a dead end.
+    function _requireAcquisitionPath(uint256 companyId, address previous, address nominee) private view returns (bool) {
+        AcquisitionManager manager = acquisition;
+        if (address(manager) == address(0)) return false;
+
+        address approved = manager.approvedAcquirerOf(companyId);
+        if (approved == address(0)) return false;
+        if (approved == nominee) return true;
+        // Control already moved to the acquirer: this is a rotation after the fact, not a sale.
+        if (approved == previous) return false;
+
+        revert AcquisitionNomineeMismatch(companyId, nominee, approved);
+    }
 
     function _requireFounder(uint256 companyId) private view returns (address founder) {
         founder = _founder[companyId];

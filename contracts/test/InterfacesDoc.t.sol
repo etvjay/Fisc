@@ -25,6 +25,10 @@ contract InterfacesDocTest is Test {
     string internal constant V3_SECTION_END = "## 9.0 What does not change";
     string internal constant V4_SECTION_HEADING = "### 3a-iv.";
     string internal constant V4_SECTION_END = "<!-- end of v4 events -->";
+    /// @dev The acquisition section is the last one in the document, so its end marker is a heading
+    ///      that does not exist and the parser falls back to end-of-file.
+    string internal constant ACQ_SECTION_HEADING = "## 9.12 `AcquisitionManager`";
+    string internal constant ACQ_SECTION_END = "## 10.";
 
     /// @dev The compiled artifacts that can declare a published event. Kept as paths, not names,
     ///      because that is what `vm.readFile` needs.
@@ -45,6 +49,7 @@ contract InterfacesDocTest is Test {
         artifacts.push("./out/AppointmentRegistry.sol/AppointmentRegistry.json");
         artifacts.push("./out/CompanyRegistry.sol/CompanyRegistry.json");
         artifacts.push("./out/MandateRegistry.sol/MandateRegistry.json");
+        artifacts.push("./out/AcquisitionManager.sol/AcquisitionManager.json");
     }
 
     struct Compiled {
@@ -59,9 +64,10 @@ contract InterfacesDocTest is Test {
         // exhausted the block gas limit, which is a failure of this guard rather than a verdict on it.
         Compiled[] memory compiled = _allCompiled();
         // Six v2 signatures, ten v3 ones, three from the authority layer (governance version, agent
-        // implementation version, rotation timelock) and five from the settlement layer. A silent drop
-        // in any section fails here.
-        assertEq(published.length, 24, "expected twenty-four published events; the parser found another count");
+        // implementation version, rotation timelock), five from the settlement layer, and thirteen
+        // from the acquisition section plus its two governance-side markers. A silent drop in any
+        // section fails here.
+        assertEq(published.length, 37, "expected thirty-seven published events; the parser found another count");
 
         for (uint256 i = 0; i < published.length; ++i) {
             Published memory p = published[i];
@@ -102,7 +108,9 @@ contract InterfacesDocTest is Test {
         string memory v2Section = _section(doc, SECTION_HEADING, "```\n\n`EvidenceRecorded`");
         string memory v3Section = _section(doc, V3_SECTION_HEADING, V3_SECTION_END);
         string memory v4Section = _section(doc, V4_SECTION_HEADING, V4_SECTION_END);
-        string memory section = string.concat(v2Section, "event ", v3Section, "event ", v4Section);
+        string memory acqSection = _section(doc, ACQ_SECTION_HEADING, ACQ_SECTION_END);
+        string memory section =
+            string.concat(v2Section, "event ", v3Section, "event ", v4Section, "event ", acqSection);
 
         string[] memory parts = vm.split(section, "event ");
         // parts[0] is the prose before the first declaration.
