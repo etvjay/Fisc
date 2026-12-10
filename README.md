@@ -478,6 +478,8 @@ check above.
 | The recording script | [`docs/DEMO.md`](docs/DEMO.md) |
 | The judging criteria as a checklist | [`docs/SUBMISSION.md`](docs/SUBMISSION.md) |
 | What is designed and not built, in order | [`docs/ROADMAP.md`](docs/ROADMAP.md) |
+| The design brief this slice implements, unedited | [`docs/design/README.md`](docs/design/README.md) |
+| The v2 contract interfaces, field by field | [`docs/INTERFACES.md`](docs/INTERFACES.md) |
 | Consequential decisions and their guards | [`contracts/DECISIONS.md`](contracts/DECISIONS.md) |
 | Every address and evidence hash, machine-readable | [`deployments/aevum-testnet.json`](deployments/aevum-testnet.json) |
 
@@ -489,9 +491,10 @@ and ReentrancyGuard, Foundry and forge-std, `viem`, and the QDay Aevum testnet w
 stablecoin. They are used as published.
 
 The design package this slice implements — the company OS thesis, the root-namespace requirement, the
-domain model, the security invariants — predates the build and lives outside this repository. Where
-this build diverges from it, the divergence is stated in **What is not shown** above rather than
-quietly dropped.
+domain model, the security invariants — predates the build and is reproduced unedited under
+[`docs/design/`](docs/design/README.md), so the build can be checked against the design rather than
+against a summary of it. Where this build diverges from it, the divergence is stated in **What is not
+shown** above and in [`docs/ROADMAP.md`](docs/ROADMAP.md) rather than quietly dropped.
 
 ## A note on names
 

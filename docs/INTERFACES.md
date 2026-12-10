@@ -1,0 +1,241 @@
+# v2 contract interfaces
+
+This file is the contract between the threads building v2. It is the source of truth for every ABI
+change. A thread that needs a field different from this file asks the Captain; it does not silently
+diverge, because three other threads are coding against it.
+
+v1 is live on Aevum testnet and stays live as the recorded exhibit. v2 deploys as a fresh set.
+
+## Why v2 exists
+
+v1 implements 9 of the 12 modules the design brief lists, and its authority model is wrong in one
+concrete way: **every payment requires a controller signature**, so the "AI CFO" cannot act at all on
+its own. The brief specifies three execution classes — autonomous, conditional, human authorisation —
+and v1 implements only the third. v2 fixes that, adds the two missing P0/P1 modules, and makes
+governance a module instead of a hardcoded address.
+
+## 1. `CompanyGovernance` (new, P0)
+
+Governance becomes a module resolved through the registry, so the founder model can be replaced by a
+multisig or threshold model without changing any caller.
+
+```solidity
+interface ICompanyGovernance {
+    /// The address whose signature currently binds this company's decisions.
+    function controllerOf(uint256 companyId) external view returns (address);
+    /// True when `actor` may perform a governance action for this company.
+    function isGovernor(uint256 companyId, address actor) external view returns (bool);
+}
+
+contract FounderGovernance is ICompanyGovernance {
+    error NotFounder(uint256 companyId, address caller);
+    error NotPendingFounder(uint256 companyId);
+    error ZeroAddress();
+
+    event FounderTransferProposed(uint256 indexed companyId, address indexed from, address indexed to);
+    event FounderTransferred(uint256 indexed companyId, address indexed from, address indexed to);
+
+    /// Called once by the factory at company creation.
+    function initialize(uint256 companyId, address founder) external;   // factory-only
+    /// Two-step rotation. Fixes v1's "a lost controller key bricks the treasury".
+    function proposeFounder(uint256 companyId, address next) external;  // founder-only
+    function acceptFounder(uint256 companyId) external;                 // pending founder only
+    function pendingFounderOf(uint256 companyId) external view returns (address);
+}
+```
+
+- `acceptFounder` **must** bump the company's `controlVersion`, so every approval signed under the old
+  founder goes stale. This is the invariant the whole design rests on.
+- `CompanyRegistry.controllerOf(companyId)` now reads `governance.controllerOf(companyId)`. The
+  registry stores the governance address in the module manifest at creation.
+
+## 2. `MandateRegistry` (changed)
+
+Two new fields, both meaningful only in combination with the unchanged caps:
+
+```solidity
+struct Mandate {
+    // ... existing: mandateId, companyId, version, asset, perTxCap, dailyCap, monthlyCap,
+    //               validFrom, validUntil, status, issuedAtControlVersion, createdAt
+    uint256 autonomousLimit;   // at or below this, the agent's own signature suffices
+    uint256 conditionalLimit;  // at or below this, the controller's signature suffices
+    // above conditionalLimit, a controller signature is also required, but the mandate
+    // records that the payment is exceptional (emit-only distinction in v2)
+}
+```
+
+Invariants, enforced on `issue` and `revise`:
+
+- `autonomousLimit <= conditionalLimit <= perTxCap`.
+- `autonomousLimit = 0` means no autonomous spending (the v1 behaviour).
+
+New view:
+
+```solidity
+enum AuthorityClass { None, Autonomous, Conditional, Human }
+
+/// What class a payment of `amount` falls into for this mandate, right now.
+/// Reverts like `consume` for a dead/expired/suspended mandate so callers get one reason.
+function authorityClass(uint256 mandateId, uint256 amount, uint256 timestamp)
+    external view returns (AuthorityClass);
+```
+
+Also add the two limit categories the brief lists and v1 lacks:
+
+```solidity
+mapping(uint256 mandateId => mapping(address recipient => uint256 cap)) private _recipientCap;
+mapping(uint256 mandateId => mapping(bytes32 category => uint256 cap)) private _categoryCap;
+function setRecipientCap(uint256 mandateId, address recipient, uint256 cap) external; // controller
+function setCategoryCap(uint256 mandateId, bytes32 category, uint256 cap) external;   // controller
+```
+
+A cap of `0` means "no specific cap"; the per-tx and window caps still apply. New errors:
+`RecipientCapExceeded(recipient, projected, cap)`, `CategoryCapExceeded(category, projected, cap)`.
+
+`consume` takes a `bytes32 category` argument so the execution module can pass the obligation's
+category through.
+
+## 3. `ExecutionModule` (changed)
+
+Still **one** chokepoint. The authority class changes *who must sign*, not which checks run.
+
+```solidity
+/// Settle one approved obligation. The required signer is decided by the mandate:
+///   Autonomous  -> the signature must recover to msg.sender, which must be the appointed key
+///   Conditional -> the signature must recover to the company controller
+///   Human       -> the signature must recover to the company controller
+function executePayment(
+    PaymentApprovalLib.PaymentApproval calldata approval,
+    bytes calldata signature
+) external nonReentrant returns (bytes32 settlementDigest);
+```
+
+The autonomous path is deliberately narrow. A payment qualifies as autonomous only when **both**:
+
+1. `amount <= mandate.autonomousLimit`, and
+2. the recipient has at least one prior `PaymentSettled` from this company
+   (`mapping(address => uint256) public paidCount` maintained by the module).
+
+That second condition is the point: a hijacked agent cannot autonomously pay a stranger, because a
+stranger has never been paid. It can only autonomously repeat a payee the company already approved.
+This is a deliberate, testable definition, and the limitation is documented.
+
+`PaymentApproval` gains one field, so **the typehash changes**:
+
+```solidity
+struct PaymentApproval {
+    uint256 companyId;
+    address treasury;
+    uint256 obligationId;
+    bytes32 requestId;
+    address recipient;
+    address asset;
+    uint256 amount;
+    bytes32 category;
+    uint256 mandateId;
+    uint256 mandateVersion;
+    uint256 controlVersion;
+    uint256 nonce;
+    uint256 deadline;
+}
+```
+
+`PaymentSettled` gains `uint8 authorityClass` and `bytes32 category`.
+
+## 4. `ParticipationRegistry` (new, P1)
+
+Typed instruments, because the brief forbids encoding different legal instruments in one opaque blob.
+
+```solidity
+enum InstrumentType { None, Compensation, EquityReference, ProfitParticipation, RevenueParticipation }
+enum Status { None, Proposed, Accepted, Active, Suspended, Terminated, Expired }
+
+struct Instrument {
+    uint256 instrumentId;
+    uint256 companyId;
+    address participant;
+    InstrumentType kind;
+    bytes32 termsHash;      // the document stays offchain; only the commitment is onchain
+    uint64 effectiveFrom;
+    uint64 effectiveUntil;
+    Status status;
+    uint256 accruedAmount;  // preserved on termination
+    uint256 version;
+}
+
+function propose(uint256 companyId, address participant, InstrumentType kind,
+                 bytes32 termsHash, uint64 from, uint64 until) external returns (uint256);
+function accept(uint256 instrumentId) external;        // participant only
+function activate(uint256 instrumentId) external;      // controller only
+function suspend(uint256 instrumentId) external;       // controller only
+function resume(uint256 instrumentId) external;        // controller only
+function terminate(uint256 instrumentId) external;     // controller only; preserves accruedAmount
+function accrue(uint256 instrumentId, uint256 amount) external; // controller only, Active only
+function instrumentOf(uint256 instrumentId) external view returns (Instrument memory);
+function instrumentsOf(uint256 companyId) external view returns (uint256[] memory);
+```
+
+`terminate` sets `status = Terminated` and leaves `accruedAmount` untouched — the brief's
+"terminating an instrument must not delete accrued entitlements". A test must assert exactly that.
+
+MVP uses `Compensation` for the demo; the other three are typed and stored but have no calculation
+engine, and the docs say so.
+
+## 5. `EvidenceRegistry` (new, P1)
+
+One record per settlement, written by the execution module, so a settlement's context commitment is
+onchain without publishing the context.
+
+```solidity
+struct Evidence {
+    bytes32 settlementDigest;   // the EIP-712 digest that was verified
+    uint256 companyId;
+    uint256 obligationId;
+    bytes32 requestId;
+    bytes32 contextHash;        // hash of the obligation context the agent read
+    bytes32 policyVersion;      // hash of the policy ruleset in force
+    uint8   decision;           // 1 allowed, 2 denied (denials are recorded too)
+    uint8   authorityClass;
+    uint64  recordedAt;
+}
+
+function record(Evidence calldata e) external;   // execution module only
+function evidenceOf(bytes32 settlementDigest) external view returns (Evidence memory);
+function evidenceOfCompany(uint256 companyId) external view returns (bytes32[] memory);
+```
+
+Denials are recorded too, so a refused payment leaves an onchain commitment as well as a status-0
+transaction.
+
+## 6. `CompanyRegistry` (changed)
+
+- `governanceOf(companyId)` added; the manifest struct gains `governance`.
+- Manifest gains `uint64 manifestVersion`, bumped by every `setManifest`.
+- `controllerOf` delegates to governance.
+- `pause`/`unpause` per company, controller-only, checked by the execution module. (`FR-07` step 1.)
+
+## 7. What does not change
+
+The treasury, the NFT, the factory's atomicity, the obligation state machine, the EIP-712 domain
+(`ProgrammableCompanyOS` / `1`), and the UTC window arithmetic. `CompanyTreasury` stays module-only
+with no rescue path: that is what makes revocation mean something, and it is the property company 1 on
+the live chain demonstrates.
+
+## 8. The offchain contract
+
+`docs/API.md` (written by the offchain thread) must expose, at minimum:
+
+| Endpoint | Returns |
+|---|---|
+| `GET /companies/:id` | identity, controller, governance, status, controlVersion, treasury address and balance, manifest version |
+| `GET /companies/:id/agents` | agent ids, operators, appointments, execution keys, mandate summary and authority class |
+| `GET /companies/:id/treasury` | balance, asset, settled totals, cap headroom for the current UTC window |
+| `GET /companies/:id/obligations` | id, beneficiary, amount, status, settledAt |
+| `GET /companies/:id/approvals` | pending and recent approvals with the exact bound tuple |
+| `GET /companies/:id/activity` | the merged event timeline, newest first, with tx hashes |
+| `GET /settlements/:digest/evidence` | the onchain Evidence record plus the offchain context it commits to |
+| `POST /companies/:id/run` | run the CFO: intents, policy decisions, and what was executed |
+
+The indexer reads events in chunks of at most 1,000 blocks (the platform's `eth_getLogs` cap), tracks
+the last processed block hash, and re-reads a window on a hash mismatch so a reorg cannot create false
+finality.
