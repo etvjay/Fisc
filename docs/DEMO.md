@@ -217,10 +217,10 @@ treasury 60 tUSD8 → 60 tUSD8
 leaves a hash-chained evidence log, so the denial is auditable afterwards, not just visible in the
 moment."
 
-**If the runtime is still not merged by recording day.** Do not fake this beat and do not skip it
-silently. Record the same scenario at the contract layer — an approval whose recipient is not the
-obligation's beneficiary, reverting with `RecipientMismatch` — and say plainly that the console shot
-lands with the runtime. A smaller honest demo beats a staged one.
+**This beat is shootable.** The runtime and the console are both in this tree, so record the real
+run: `cd cfo-runtime && pnpm demo` for the offline scenario, then the console at `?deployment=v2` for
+the live one. If a take fails, record the same scenario at the contract layer and say which layer the
+viewer is looking at — a smaller honest demo beats a staged one.
 
 ---
 

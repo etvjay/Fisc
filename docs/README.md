@@ -1,4 +1,11 @@
-# Fisc
+# Fisc — the full write-up
+
+> **Which document is current.** This is the long v1-era write-up: the architecture, the denials, the
+> evidence and the constraints, told at length. It is still accurate about v1 and about the contract
+> design. The shipped deployment state, the v2 additions and the v3 attempt are in the
+> [root README](../README.md), and the gaps against the design brief are in
+> [`V3-ATTEMPT.md`](V3-ATTEMPT.md) and [`ROADMAP.md`](ROADMAP.md). Where this page and the root README
+> disagree about what is deployed, the root README wins.
 
 *Fisc* — the officer who holds the purse and disburses from it. A company can hand an AI agent its
 treasury and still keep control of it. The agent settles real contractor obligations onchain, but it
