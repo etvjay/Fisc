@@ -203,9 +203,12 @@ and the mechanism that refuses it.
 **Controller key compromise.** This is the one key that can authorise anything, up to the caps the
 controller itself set. If it is stolen, the attacker can raise caps (they control mandates) and then
 sign payments. The contract cannot defend against this: the controller *is* the authority. The
-mitigation is not cryptographic, it is operational — hardware wallet, and an `ExecutionModule` that
-supports EIP-1271 so a Safe can hold the role. That is the first item in the roadmap for exactly this
-reason.
+mitigation is not cryptographic, it is operational: a hardware wallet, and a controller that need not be
+a single key at all. This build supports the second half — `AuthoritySignature` checks an address with
+code through EIP-1271, so a Safe with its own threshold can hold the controller role. Rotation does not
+rescue a stolen key either: the thief holds the founder role, and `FounderGovernance` lets its holder
+propose a transfer to themselves, cancel the honest founder's proposal, and accept two days later. The
+two-day delay buys whoever is watching a window to notice; it is not a recovery path.
 
 **Malicious or buggy token.** `tUSD8` is a FiatToken-style contract, not a plain ERC-20. The contracts
 use `SafeERC20` and reentrancy guards. A fee-on-transfer token would deliver less than the obligation
@@ -230,8 +233,8 @@ covered.
 
 | Gap | Consequence | Status |
 |---|---|---|
-| **EOA-only authorisation.** `ECDSA.recover` with no EIP-1271. | A Safe or any multisig controller **cannot** authorise payments. A contract-controlled company is unsupported. | Deliberate scope cut. First item in the roadmap. |
-| **No controller rotation.** `controllerOf` is fixed at creation. | A lost controller key bricks that company's treasury with no recovery path. | Deliberate. Unacceptable for production. |
+| **Contract controllers are supported but proven only against mocks.** `AuthoritySignature` asks an address with code for `isValidSignature` and the `0x1626ba7e` magic value, with no fallback to ECDSA. | A Safe *can* hold the controller role, and the twelve tests in `ContractController.t.sol` cover the failure modes (65-byte blob, wrong magic value, dirty padding, reverting authority), but no real Safe has been pointed at a deployed company. | Built, mock-tested only. Exercise it with a real Safe before relying on it. |
+| **Rotation is timelocked but single-party.** `proposeFounder` must come from the sitting founder; 2 days to mature, then a 7-day window to accept; the founder may cancel. | A lost or stolen controller key is not recoverable by any second party: the thief can propose a transfer to itself and accept. The delay produces notice, not recovery. | Deliberate: one seat, no second signer. A multisig or board topology is a separate implementation of `ICompanyGovernance`. |
 | **No timelock on mandate revision.** | The controller can raise caps and sign a payment in the same block. There is no delay that would let a second party notice an abuse. | Not implemented. Add a timelock on `revise` before real money. |
 | **No formal verification.** | Nothing is proven; everything is tested. Invariants cover settlement and lifecycle, not every view function. | Not done. |
 | **Single-founder governance.** | One controller, no board, no voting, no separation of duties. | Deliberate scope. |
