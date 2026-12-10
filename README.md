@@ -24,8 +24,8 @@ The fastest way to judge this project needs no keys, no wallet and no network:
 
 ```bash
 git clone https://github.com/etvjay/Fisc.git && cd Fisc
-(cd contracts && forge test)                 # 89 tests, 8 suites, 5 invariants
-(cd cfo-runtime && pnpm install && pnpm verify)   # 139 tests, 35 suites
+(cd contracts && forge test)                 # 164 tests, 17 suites, 5 invariants
+(cd cfo-runtime && pnpm install && pnpm verify)   # 182 tests, 52 suites
 (cd cfo-runtime && pnpm demo)                # the whole Northstar scenario, offline
 ```
 
@@ -301,7 +301,7 @@ test that pins the defect.
 
 A v3 pass was commissioned to close the domain-model gaps against the brief — participants, the
 required obligation and appointment fields, lifecycle enums, allowed-recipient rules. The contracts for
-all of it are on `main` and green at 160 tests, but **v3 is not deployed**: its set costs 0.0257 tQDAY,
+all of it are on `main` and green at 164 tests, but **v3 is not deployed**: its set costs 0.0257 tQDAY,
 the wallet held 0.0131, and tQDAY is not mintable here and the faucet is exhausted. What is on chain is
 an incoherent partial set that must not be read as a deployment.
 
@@ -425,7 +425,7 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
 
 ## What is not shown
 
-- **No audit and no formal verification.** What exists is 89 tests, 5 invariants over a stateful fuzz
+- **No audit and no formal verification.** What exists is 164 contract tests, 182 runtime tests, 58 service tests, 5 invariants over a stateful fuzz
   campaign, and an internal adversarial review that found and fixed four real defects. None of that is
   an audit, and nothing here is production software. It is a testnet prototype on test tokens.
 - **Controllers must be EOAs.** Signature checks use `ECDSA.recover` with no EIP-1271, so a Safe or
@@ -508,7 +508,7 @@ cfo-runtime/               TypeScript — context → LLM intents → policy eng
     evidence/              the local evidence trail
     scenarios/             the Northstar fixture used by `pnpm demo`
     server/                a local HTTP surface for the console
-  test/                    139 tests: policy, injection, daily caps, fencing, replay, adapter, server
+  test/                    182 tests: policy, injection, authority classes, daily caps, fencing, replay
 web/
   index.html               the console shell: sidebar, six routes, both themes of chrome
   js/                      keccak, ABI coder, config, chain reads, API adapter, formatting
@@ -518,10 +518,10 @@ web/
 ## Run it
 
 ```bash
-# Contracts. 89 tests, 8 suites, 5 invariants over a stateful fuzz campaign.
+# Contracts. 164 tests, 17 suites, 5 invariants over a stateful fuzz campaign.
 cd contracts && forge test
 
-# The runtime. 139 tests, 35 suites, plus a typecheck.
+# The runtime. 182 tests, 52 suites, plus a typecheck.
 cd cfo-runtime && pnpm install && pnpm verify
 
 # The full scenario with no model key and no network.

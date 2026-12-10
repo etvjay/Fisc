@@ -7,7 +7,7 @@ can withdraw the agent's authority in one transaction. The words are defined in
 
 ## Run this, in this order
 
-1. `cd contracts && forge test` — about 10 seconds, needs Foundry, no keys, no network. Runs the
+1. `cd contracts && forge test` — about 15 seconds, needs Foundry, no keys, no network. Runs the
    acceptance, unit, cap-fuzz, invariant, reentrancy and audit-regression suites.
 2. `cd cfo-runtime && pnpm install && pnpm verify` — about 5 seconds after install, needs Node 22.18 or
    newer. Typechecks, then runs the runtime suites: policy, injection, daily caps, fencing, replay,
