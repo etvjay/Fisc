@@ -155,3 +155,32 @@ A run creates an ordinary `Approved` obligation with the schedule's category and
 schedule's creator, and emits `ObligationProposed`, `ObligationApproved` and `ScheduleRan`. It does not
 pay. The indexer should treat the following `PaymentSettled` as the payment of that obligation, exactly
 as for a hand-proposed one.
+
+## Multi-asset mandates
+
+```solidity
+struct AssetPolicy { uint256 perTxCap; uint256 dailyCap; uint256 monthlyCap; bool covered; }
+struct AssetCaps   { address asset; uint256 perTxCap; uint256 dailyCap; uint256 monthlyCap; }
+
+function issueMulti(uint256 companyId, AssetCaps[] caps, uint256 autonomousLimit,
+    uint256 conditionalLimit, uint64 validFrom, uint64 validUntil) external returns (uint256);
+function reviseMulti(uint256 companyId, AssetCaps[] caps, uint256 autonomousLimit,
+    uint256 conditionalLimit, uint64 validFrom, uint64 validUntil) external returns (uint256);
+function coverAsset(uint256 mandateId, AssetCaps caps) external;
+
+function assetPolicyOf(uint256 mandateId, address asset) external view returns (AssetPolicy memory);
+function isAssetCovered(uint256 mandateId, address asset) external view returns (bool);
+function coveredAssets(uint256 mandateId) external view returns (address[] memory);
+function headroomFor(uint256 companyId, uint256 mandateId, address asset, uint256 timestamp)
+    external view returns (uint256 dailyRemaining, uint256 monthlyRemaining);
+```
+
+- `Mandate.asset` and the three cap fields on `Mandate` remain the PRIMARY asset's (the first entry of
+  `caps`). `mandateOf` decoding is unchanged.
+- `consume`, `previewConsume` and `headroomFor` refuse an uncovered asset with `MandateAssetMismatch`,
+  the same selector v3 raised for an asset mismatch. No client change is required.
+- `headroom(companyId, mandateId, timestamp)` still reports the primary asset.
+- `revise` and `reviseMulti` cover only the assets they name; coverage is not inherited.
+- Bands (`autonomousLimit`, `conditionalLimit`) stay mandate-wide. The single-asset entry points keep
+  the v3 nesting rule (`conditional <= perTxCap`); `issueMulti`/`reviseMulti` require only
+  `autonomous <= conditional`, because per-asset caps make the old global rule meaningless.

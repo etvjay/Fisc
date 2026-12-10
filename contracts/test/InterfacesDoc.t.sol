@@ -23,6 +23,8 @@ contract InterfacesDocTest is Test {
     string internal constant SECTION_HEADING = "### 3a-ii.";
     string internal constant V3_SECTION_HEADING = "### 3a-iii.";
     string internal constant V3_SECTION_END = "## 9.0 What does not change";
+    string internal constant V4_SECTION_HEADING = "### 3a-iv.";
+    string internal constant V4_SECTION_END = "<!-- end of v4 events -->";
 
     /// @dev The compiled artifacts that can declare a published event. Kept as paths, not names,
     ///      because that is what `vm.readFile` needs.
@@ -48,8 +50,13 @@ contract InterfacesDocTest is Test {
     /// @notice Every event published in docs/INTERFACES.md 3a-ii hashes to what the build emits.
     function test_published_events_match_the_compiled_abi() public {
         Published[] memory published = _publishedEvents();
-        // Six v2 signatures plus ten v3 ones. A silent drop in either section fails here.
-        assertEq(published.length, 16, "expected sixteen published events; the parser found another count");
+        // Six v2 signatures, ten v3 ones and five v4 ones. A silent drop in any section fails here.
+        assertEq(published.length, 21, "expected twenty-one published events; the parser found another count");
+
+        // The compiled ABI is read once: scanning eight artifacts per published event was quadratic
+        // in file reads and ran the test out of gas as the document grew.
+        (string[] memory compiledNames, string[] memory compiledSigs) = _compiledEventTable();
+        assertGt(compiledNames.length, 20, "the ABI scan found implausibly few events");
 
         for (uint256 i = 0; i < published.length; ++i) {
             Published memory p = published[i];
@@ -60,13 +67,69 @@ contract InterfacesDocTest is Test {
                 string.concat(p.name, ": the doc's own signature does not hash to the doc's topic0")
             );
 
-            (string memory abiSignature, bool found) = _compiledSignature(p.name);
+            bool found;
+            for (uint256 j = 0; j < compiledNames.length; ++j) {
+                if (keccak256(bytes(compiledNames[j])) != keccak256(bytes(p.name))) continue;
+                found = true;
+                assertEq(
+                    keccak256(bytes(compiledSigs[j])),
+                    p.topic0,
+                    string.concat(p.name, ": doc topic0 disagrees with the compiled ABI")
+                );
+                break;
+            }
             assertTrue(found, string.concat(p.name, ": published in the doc but not declared in out/"));
-            assertEq(
-                keccak256(bytes(abiSignature)),
-                p.topic0,
-                string.concat(p.name, ": doc topic0 disagrees with the compiled ABI")
-            );
+        }
+    }
+
+    /// @dev Every event the build declares, read from each artifact exactly once.
+    function _compiledEventTable() internal view returns (string[] memory names, string[] memory sigs) {
+        string[] memory foundNames = new string[](512);
+        string[] memory foundSigs = new string[](512);
+        uint256 n;
+
+        for (uint256 a = 0; a < artifacts.length; ++a) {
+            string memory json = vm.readFile(artifacts[a]);
+            for (uint256 i = 0; i < 128; ++i) {
+                string memory base = string.concat(".abi[", vm.toString(i), "]");
+                string memory kind;
+                try vm.parseJsonString(json, string.concat(base, ".type")) returns (string memory t) {
+                    kind = t;
+                } catch {
+                    break;
+                }
+                if (keccak256(bytes(kind)) != keccak256("event")) continue;
+
+                string memory name;
+                try vm.parseJsonString(json, string.concat(base, ".name")) returns (string memory nm) {
+                    name = nm;
+                } catch {
+                    continue;
+                }
+
+                string memory types;
+                for (uint256 j = 0; j < 32; ++j) {
+                    string memory inputType;
+                    try vm.parseJsonString(json, string.concat(base, ".inputs[", vm.toString(j), "].type")) returns (
+                        string memory it
+                    ) {
+                        inputType = it;
+                    } catch {
+                        break;
+                    }
+                    types = bytes(types).length == 0 ? inputType : string.concat(types, ",", inputType);
+                }
+                foundNames[n] = name;
+                foundSigs[n] = string.concat(name, "(", types, ")");
+                ++n;
+            }
+        }
+
+        names = new string[](n);
+        sigs = new string[](n);
+        for (uint256 i = 0; i < n; ++i) {
+            names[i] = foundNames[i];
+            sigs[i] = foundSigs[i];
         }
     }
 
@@ -89,7 +152,8 @@ contract InterfacesDocTest is Test {
 
         string memory v2Section = _section(doc, SECTION_HEADING, "```\n\n`EvidenceRecorded`");
         string memory v3Section = _section(doc, V3_SECTION_HEADING, V3_SECTION_END);
-        string memory section = string.concat(v2Section, "event ", v3Section);
+        string memory v4Section = _section(doc, V4_SECTION_HEADING, V4_SECTION_END);
+        string memory section = string.concat(v2Section, "event ", v3Section, "event ", v4Section);
 
         string[] memory parts = vm.split(section, "event ");
         // parts[0] is the prose before the first declaration.
@@ -101,7 +165,11 @@ contract InterfacesDocTest is Test {
             if (semi == type(uint256).max) continue;
 
             string memory declaration = _slice(parts[i], 0, semi);
-            string memory name = _slice(declaration, 0, vm.indexOf(declaration, "("));
+            // Prose that follows a fragment of the word "event" has no parameter list and no topic0;
+            // skipping it keeps a paragraph from turning into a parse failure.
+            uint256 open = vm.indexOf(declaration, "(");
+            if (open == type(uint256).max) continue;
+            string memory name = _slice(declaration, 0, open);
             string memory params = _slice(declaration, vm.indexOf(declaration, "(") + 1, bytes(declaration).length);
 
             uint256 rest = vm.indexOf(parts[i], "topic0 0x");
@@ -152,46 +220,6 @@ contract InterfacesDocTest is Test {
             if (b[i] == " " || b[i] == "\t" || b[i] == "\n" || b[i] == "\r") return i;
         }
         return b.length;
-    }
-
-    /// @dev Find `eventName(...)` in the compiled ABI and rebuild its canonical signature.
-    function _compiledSignature(string memory eventName) internal view returns (string memory signature, bool found) {
-        for (uint256 a = 0; a < artifacts.length; ++a) {
-            string memory json = vm.readFile(artifacts[a]);
-            for (uint256 i = 0; i < 128; ++i) {
-                string memory base = string.concat(".abi[", vm.toString(i), "]");
-                string memory kind;
-                try vm.parseJsonString(json, string.concat(base, ".type")) returns (string memory t) {
-                    kind = t;
-                } catch {
-                    break;
-                }
-                if (keccak256(bytes(kind)) != keccak256("event")) continue;
-
-                string memory name;
-                try vm.parseJsonString(json, string.concat(base, ".name")) returns (string memory nm) {
-                    name = nm;
-                } catch {
-                    continue;
-                }
-                if (keccak256(bytes(name)) != keccak256(bytes(eventName))) continue;
-
-                string memory types;
-                for (uint256 j = 0; j < 32; ++j) {
-                    string memory inputType;
-                    try vm.parseJsonString(json, string.concat(base, ".inputs[", vm.toString(j), "].type")) returns (
-                        string memory it
-                    ) {
-                        inputType = it;
-                    } catch {
-                        break;
-                    }
-                    types = bytes(types).length == 0 ? inputType : string.concat(types, ",", inputType);
-                }
-                return (string.concat(eventName, "(", types, ")"), true);
-            }
-        }
-        return ("", false);
     }
 
     // ---------------------------------------------------------------------- strings

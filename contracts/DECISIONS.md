@@ -129,3 +129,40 @@ privileged path back into the module; both are more surface than this is worth.
 
 **Guard.** The three invariants above fuzz cadence, window, cap and cancel against time travel; a
 second payment path would show up as `ghostScheduleObligations` diverging from the chain.
+
+## D8 — Per-asset caps live in a policy mapping; `Mandate.asset` stays the primary
+
+**Why.** The struct's three cap fields are read by every existing client through `mandateOf`, and the
+brief says an old-shaped mandate must behave exactly as now. Rather than add fields (which would change
+`mandateOf`'s decoding and the indexer with it), the caps are stored per `(mandateId, asset)` and the
+struct fields keep meaning "the primary asset's caps". `_createMandate` writes both from one place, so a
+single-asset mandate's two views of its own numbers cannot disagree — `test_a_single_asset_mandate_policy_mirrors_its_fields`
+pins that, and the whole v1/v2/v3 suite still passes unchanged against the rewritten `consume`.
+
+**Coverage is the gate.** `_assetPolicy[id][asset].covered` is checked in `consume` and
+`previewConsume` before any cap, so an uncovered asset is refused structurally rather than by comparing
+against a single field. The error is the existing `MandateAssetMismatch(mandateId, primary, actual)`:
+it is already typed, it already names the mandate and both assets, and keeping it means a client that
+handles v3's asset refusal needs no change. A new error would have been a second spelling of one
+condition.
+
+**Authority bands are mandate-wide, not per asset.** A band answers "how much may one payment be before
+more authority is required", which is a fact about the payment, not about the money. Caps are per asset
+because a cap is a quantity of a specific currency.
+
+**Revision re-states coverage.** `revise`/`reviseMulti` cover exactly the assets they name. Inheriting
+coverage would let a revision that meant to narrow a mandate keep paying in an asset the controller no
+longer wrote down; dropping it fails closed.
+
+**Covering an asset later bumps the control epoch**, like every other grant of authority, so an
+approval signed a moment before cannot silently become payable in a new asset.
+
+**Evidence.** `test_one_mandate_covers_several_assets`, `test_per_tx_cap_is_per_asset`,
+`test_daily_counters_are_independent_per_asset`, `test_an_uncovered_asset_is_refused`,
+`invariant_noUncoveredAssetIsEverCharged`, `invariant_perAssetCountersEqualTheirOwnCharges`,
+`invariant_eachAssetStaysInsideItsOwnCaps`.
+
+**Cost to reverse.** Local. The policy mapping is written only through `_createMandate` and `_cover`.
+
+**Guard.** `consume` reads caps only from `assetPolicyOf`; `_createMandate` is the only writer of the
+primary's policy, and the two invariants above fail if a counter or a coverage check drifts.
