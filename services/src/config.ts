@@ -29,6 +29,11 @@ export interface ContractSet {
   readonly ParticipationRegistry?: Address;
   readonly ParticipantRegistry?: Address;
   readonly EvidenceRegistry?: Address;
+  /**
+   * v4 only: one platform-wide change-of-control module, not a per-company manifest entry.
+   * Absent on v1–v3, where nothing emitted from it can exist.
+   */
+  readonly AcquisitionManager?: Address;
 }
 
 export interface DeploymentConfig {
@@ -87,6 +92,7 @@ const CONTRACT_KEYS: readonly (keyof ContractSet)[] = [
   'ParticipationRegistry',
   'ParticipantRegistry',
   'EvidenceRegistry',
+  'AcquisitionManager',
 ];
 
 /**

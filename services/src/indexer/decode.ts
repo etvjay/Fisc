@@ -4,6 +4,7 @@ import {
   V1_EVENT_DEFINITIONS,
   V2_EVENT_DEFINITIONS,
   V3_EVENT_DEFINITIONS,
+  V4_EVENT_DEFINITIONS,
   type EventDefinition,
 } from '../abi/events.ts';
 import type { RpcLog } from '../chain/rpc.ts';
@@ -57,6 +58,8 @@ export interface DecoderConfig {
   readonly includeV2: boolean;
   /** v3 adds events; a v3 deployment needs both this and includeV2 for the v2 set it inherits. */
   readonly includeV3?: boolean;
+  /** v4 adds the AcquisitionManager set; a v4 deployment needs V2 and V3 as well. */
+  readonly includeV4?: boolean;
 }
 
 interface Registered {
@@ -70,6 +73,7 @@ export function createDecoder(config: DecoderConfig) {
     ...V1_EVENT_DEFINITIONS,
     ...(config.includeV2 ? V2_EVENT_DEFINITIONS : []),
     ...(config.includeV3 ? V3_EVENT_DEFINITIONS : []),
+    ...(config.includeV4 ? V4_EVENT_DEFINITIONS : []),
   ];
   for (const definition of definitions) {
     const topic = toEventSelector(definition.abi).toLowerCase();

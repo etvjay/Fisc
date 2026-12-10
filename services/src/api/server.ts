@@ -95,6 +95,7 @@ export const ENDPOINTS = [
   'GET /companies/:id/activity',
   'GET /companies/:id/participants',
   'GET /companies/:id/denials',
+  'GET /companies/:id/acquisitions',
   'GET /settlements/:digest/evidence',
   'POST /companies/:id/run',
 ] as const;
@@ -197,7 +198,7 @@ export function createApiServer(options: ApiOptions): Server {
           return;
         }
 
-        const known: readonly Section[] = ['agents', 'treasury', 'obligations', 'approvals', 'participants', 'denials', 'activity'];
+        const known: readonly Section[] = ['agents', 'treasury', 'obligations', 'approvals', 'participants', 'denials', 'acquisitions', 'activity'];
         if (!(known as readonly string[]).includes(section)) {
           writeJson(res, 404, { error: 'not_found', path, paths: ENDPOINTS });
           return;
@@ -266,6 +267,17 @@ export function createApiServer(options: ApiOptions): Server {
               denials: scoped.value,
               provenance: await model.provenance(),
               access: access(caller, scoped.redacted),
+            });
+            return;
+          }
+          case 'acquisitions': {
+            if (!(await model.company(companyId))) return notFound(res, `company ${companyId}`);
+            writeJson(res, 200, {
+              companyId,
+              live: model.liveAcquisition(companyId),
+              acquisitions: model.acquisitions(companyId),
+              provenance: await model.provenance(),
+              access: access(caller),
             });
             return;
           }

@@ -109,6 +109,69 @@ export class ReadModel {
   }
 
   /**
+   * v4 change of control: the proposals AcquisitionManager recorded for a company, oldest
+   * first, each with its due-diligence grants. This is a projection of the manager's events —
+   * the manager itself is the authority on whether a phase is still live.
+   */
+  acquisitions(companyId: string): AcquisitionView[] {
+    const rows = all<AcquisitionRow>(
+      this.db,
+      'SELECT * FROM acquisitions WHERE company_id = ? ORDER BY block_number, CAST(proposal_id AS INTEGER)',
+      companyId,
+    );
+    return rows.map((row) => this.acquisitionView(row));
+  }
+
+  /** The proposal the manager can still act on, or null when none is open. */
+  liveAcquisition(companyId: string): AcquisitionView | null {
+    const row = one<AcquisitionRow>(
+      this.db,
+      'SELECT * FROM acquisitions WHERE company_id = ? AND terminal = 0 ORDER BY block_number DESC, CAST(proposal_id AS INTEGER) DESC LIMIT 1',
+      companyId,
+    );
+    return row === undefined ? null : this.acquisitionView(row);
+  }
+
+  private acquisitionView(row: AcquisitionRow): AcquisitionView {
+    const grants = all<AcquisitionGrantRow>(
+      this.db,
+      'SELECT proposal_id, grantee, scope, expires_at, status FROM acquisition_grants WHERE proposal_id = ? ORDER BY grantee',
+      row.proposal_id,
+    );
+    return {
+      proposalId: row.proposal_id,
+      companyId: row.company_id,
+      phase: row.phase,
+      terminal: row.terminal === 1,
+      proposer: row.proposer,
+      acquirer: row.acquirer,
+      considerationAsset: row.consideration_asset,
+      considerationAmount: row.consideration_amount,
+      considerationEscrowed: row.consideration_escrowed === null ? null : row.consideration_escrowed === 1,
+      termsHash: row.terms_hash,
+      expiresAt: row.expires_at === null ? null : rfc3339(row.expires_at),
+      approver: row.approver,
+      approvalEpoch: row.approval_epoch,
+      previousController: row.previous_controller,
+      transferEpoch: row.transfer_epoch,
+      reconciliationHash: row.reconciliation_hash,
+      openObligations: row.open_obligations,
+      inheritedMandateId: row.inherited_mandate_id,
+      inheritedAgentCount: row.inherited_agent_count,
+      agentCount: row.agent_count,
+      rotationHash: row.rotation_hash,
+      diligenceGrants: grants.map((grant) => ({
+        grantee: grant.grantee,
+        scope: grant.scope,
+        expiresAt: grant.expires_at === null ? null : rfc3339(grant.expires_at),
+        status: grant.status,
+      })),
+      updatedBlock: row.block_number,
+      transactionHash: row.tx_hash,
+    };
+  }
+
+  /**
    * The identity the CFO runtime needs, resolved from indexed state.
    *
    * This belongs in the API and nowhere else. The API is the only layer that holds both the
@@ -573,6 +636,44 @@ export interface CompanyView {
   readonly provenance?: Provenance;
 }
 
+/**
+ * One change-of-control proposal as the manager's own events describe it. `phase` is the
+ * contract's lifecycle and `terminal` says whether the manager can still act on it, so a reader
+ * can answer "is a deal live" without knowing the phase list. Amounts stay base units: the
+ * acquisition's consideration asset may be any token, and its decimals are not in this record.
+ */
+export interface AcquisitionView {
+  readonly proposalId: string;
+  readonly companyId: string;
+  readonly phase: string;
+  readonly terminal: boolean;
+  readonly proposer: string | null;
+  readonly acquirer: string | null;
+  readonly considerationAsset: string | null;
+  readonly considerationAmount: string | null;
+  readonly considerationEscrowed: boolean | null;
+  readonly termsHash: string | null;
+  readonly expiresAt: string | null;
+  readonly approver: string | null;
+  readonly approvalEpoch: string | null;
+  readonly previousController: string | null;
+  readonly transferEpoch: string | null;
+  readonly reconciliationHash: string | null;
+  readonly openObligations: string | null;
+  readonly inheritedMandateId: string | null;
+  readonly inheritedAgentCount: string | null;
+  readonly agentCount: string | null;
+  readonly rotationHash: string | null;
+  readonly diligenceGrants: readonly {
+    readonly grantee: string;
+    readonly scope: string;
+    readonly expiresAt: string | null;
+    readonly status: string;
+  }[];
+  readonly updatedBlock: number;
+  readonly transactionHash: string;
+}
+
 export interface ParticipantView {
   readonly participantId: string;
   readonly companyId: string;
@@ -714,6 +815,41 @@ interface CompanyRow {
   readonly manifest_version: number;
   readonly created_block: number;
   readonly created_tx: string;
+}
+
+interface AcquisitionRow {
+  readonly proposal_id: string;
+  readonly company_id: string;
+  readonly phase: string;
+  readonly terminal: number;
+  readonly proposer: string | null;
+  readonly acquirer: string | null;
+  readonly consideration_asset: string | null;
+  readonly consideration_amount: string | null;
+  readonly terms_hash: string | null;
+  readonly expires_at: number | null;
+  readonly approver: string | null;
+  readonly approval_epoch: string | null;
+  readonly previous_controller: string | null;
+  readonly transfer_epoch: string | null;
+  readonly reconciliation_hash: string | null;
+  readonly open_obligations: string | null;
+  readonly inherited_mandate_id: string | null;
+  readonly inherited_agent_count: string | null;
+  readonly agent_count: string | null;
+  readonly rotation_hash: string | null;
+  readonly consideration_escrowed: number | null;
+  readonly consideration_hash: string | null;
+  readonly block_number: number;
+  readonly tx_hash: string;
+}
+
+interface AcquisitionGrantRow {
+  readonly proposal_id: string;
+  readonly grantee: string;
+  readonly scope: string;
+  readonly expires_at: number | null;
+  readonly status: string;
 }
 
 interface ParticipantRow {

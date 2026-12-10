@@ -89,6 +89,7 @@ async function indexAndServe(command: string): Promise<void> {
     contractByAddress: addressIndex(deployment.contracts) as Map<string, string>,
     includeV2: true,
     includeV3: true,
+    includeV4: true,
   });
 
   const progress = await indexer.run({

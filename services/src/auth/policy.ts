@@ -29,6 +29,7 @@ export const SECTIONS = [
   'approvals',
   'participants',
   'denials',
+  'acquisitions',
   'activity',
   'evidence',
   'run',
@@ -45,6 +46,9 @@ export const ACCESS: Record<Section, readonly Role[]> = {
   approvals: ['controller', 'ops', 'auditor', 'counterparty', 'worker'],
   participants: ['controller', 'ops', 'auditor', 'counterparty', 'worker'],
   denials: ['controller', 'ops', 'auditor'],
+  // A change of control is material to an investor but names a counterparty, so it stays with
+  // the roles that already see counterparties rather than being redacted into half a deal.
+  acquisitions: ['controller', 'ops', 'auditor'],
   activity: ['controller', 'ops', 'auditor'],
   evidence: ['controller', 'auditor'],
   run: ['controller', 'ops'],

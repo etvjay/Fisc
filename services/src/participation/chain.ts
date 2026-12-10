@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createPublicClient, http, type Abi } from 'viem';
+import { loadDeployment } from '../config.ts';
 import type { Address, Hex } from '../domain/types.ts';
 import type { AssetRef } from './types.ts';
 import { kindOf, statusOf, type ChainInstrument } from './terms.ts';
@@ -47,6 +47,11 @@ export const PARTICIPATION_READ_ABI = [
   },
 ] as const satisfies Abi;
 
+export const V4_DEPLOYMENT_PATH = fileURLToPath(
+  new URL('../../../deployments/aevum-testnet-v4.json', import.meta.url),
+);
+
+/** The previous record, still loadable by path. */
 export const V3_DEPLOYMENT_PATH = fileURLToPath(
   new URL('../../../deployments/aevum-testnet-v3.json', import.meta.url),
 );
@@ -58,21 +63,35 @@ export interface ParticipationDeployment {
   readonly asset: AssetRef;
 }
 
-/** Reads the v3 deployment file. No address and no decimals appear in code. */
-export function loadParticipationDeployment(path: string = V3_DEPLOYMENT_PATH): ParticipationDeployment {
-  const raw = JSON.parse(readFileSync(path, 'utf8')) as {
-    chainId: number;
-    contracts: { participation: string; participants: string };
-    settlementAsset: { symbol: string; address: string; decimals: number };
-  };
+/**
+ * Reads a deployment record through the same parser the indexer and the API use, so a
+ * capitalised key (`ParticipationRegistry`) and a record that carries `tusd8` rather than
+ * `settlementAsset` both resolve. The previous revision read `contracts.participation` and
+ * `contracts.participants` — short keys no record has ever carried — so it answered
+ * `undefined` on v3 and would have on v4 alike.
+ */
+export function loadParticipationDeployment(path: string = V4_DEPLOYMENT_PATH): ParticipationDeployment {
+  const deployment = loadDeployment(path);
+  const participation = deployment.contracts.ParticipationRegistry;
+  const participants = deployment.contracts.ParticipantRegistry;
+  if (!participation || !participants) {
+    throw new Error(
+      `deployment ${path} has no ParticipationRegistry/ParticipantRegistry address; ` +
+        'participation reads need both, and neither is guessed',
+    );
+  }
+  const asset = deployment.assets[0];
+  if (!asset) {
+    throw new Error(`deployment ${path} carries no settlement asset; participation amounts need its decimals`);
+  }
   return {
-    chainId: raw.chainId,
-    participation: raw.contracts.participation as Address,
-    participants: raw.contracts.participants as Address,
+    chainId: deployment.chainId,
+    participation,
+    participants,
     asset: {
-      symbol: raw.settlementAsset.symbol,
-      address: raw.settlementAsset.address as Address,
-      decimals: raw.settlementAsset.decimals,
+      symbol: asset.symbol,
+      address: asset.address,
+      decimals: asset.decimals,
     },
   };
 }
