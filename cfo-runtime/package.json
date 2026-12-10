@@ -1,0 +1,26 @@
+{
+  "name": "cfo-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Fisc \u2014 the model proposes, the contract decides. LLM payment intents under a deterministic policy cage and an onchain executor.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "cfo": "node --experimental-strip-types src/cli.ts",
+    "serve": "node --experimental-strip-types src/cli.ts serve --port 8787",
+    "demo": "node --experimental-strip-types src/cli.ts demo",
+    "test": "node --experimental-strip-types --test test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "verify": "pnpm typecheck && pnpm test",
+    "evidence:verify": "node --experimental-strip-types src/cli.ts verify"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0"
+  },
+  "dependencies": {
+    "viem": "^2.21.0"
+  }
+}

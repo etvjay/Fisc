@@ -1,0 +1,63 @@
+{
+  "chainId": 44005,
+  "network": "QDay Aevum Testnet",
+  "rpc": "https://rpc-test.qday.info",
+  "explorer": "https://explorer-test.qday.info",
+  "compiler": "v0.8.24+commit.e11b9ed9",
+  "evmVersion": "shanghai",
+  "verified": true,
+  "nativeGasToken": "tQDAY",
+  "tusd8": "0x456569838f1d43009A91ebA4263147Afd7233483",
+  "tusd8Decimals": 6,
+  "companyId": 1,
+  "companyName": "Northstar Labs",
+  "controller": "0x001c53d03b30014d40bEB873E391307993c16BEd",
+  "contractor": "0x825B1cb213D9e42710Ad56323af68284aBe6fedd",
+  "deployBlock": 5354230,
+  "controlVersion": 4,
+  "mandate": {
+    "mandateId": 1,
+    "version": 1,
+    "asset": "0x456569838f1d43009A91ebA4263147Afd7233483",
+    "perTxCap": "1000000",
+    "dailyCap": "5000000",
+    "monthlyCap": "5000000",
+    "validFrom": 1796913608,
+    "validUntil": 1799505608,
+    "status": "revoked",
+    "issuedAtControlVersion": 3
+  },
+  "contracts": {
+    "CompanyFactory": "0x92AdB0a7a3914b9e659d32b476025d98057Ef758",
+    "CompanyNFT": "0x913b7530Cd1aC27E2A3046572762476CeE4347A5",
+    "CompanyRegistry": "0xd16813c2E6fdd4b8d068123ad580C2125171dDE7",
+    "AgentIdentity": "0xB1729B2d4e1feCDfde616ffD0a02F83932B86744",
+    "AppointmentRegistry": "0x665AA37f188674bF8238b3a9399c9702a1174C2C",
+    "MandateRegistry": "0x4ea8f85094764a5a0460aC08BB7d1EA5ce05754a",
+    "ObligationManager": "0xd6e1d62389d7599f3B54fE6A2B0EC9F694e6ce3e",
+    "ExecutionModule": "0xBe87768E818EF642A615150FD2f5D6F64b2a3f2e",
+    "CompanyTreasury": "0x830efE27a5ebF614de6E189e448cF60712A955EE"
+  },
+  "evidence": {
+    "deploy": "0x4f3253135faca56040495b21e95018ddaf712521b6419ece3a34bcd11b6646a6",
+    "createCompany": "0xd302e2e5c4fc51f727808729b34bd838f131aa7ee6e65fe7001ed305fe337a8f",
+    "treasuryFunding": "0xe93c2943cde0d7f67c8ff7f256280182f02f9978e45db2714a681d94ff41ba05",
+    "registerAgent": "0x89bfe1554b5dd9ce94b314cf2c965340ee480a623f3f196bc391a254deffef30",
+    "appointAgent": "0x64c05af80642e3c4d4d46f838759a625d14b97b91d4d120a2cfbad99fc2dae3a",
+    "issueMandate": "0x13abfbc2e92365e3767e3a8eddd96543c9d86e26419b0d7f0714d3a5d7b1dc95",
+    "settlement": "0xabdb48d28dfc81e0e112778157f6de5a2ac7aecb736c31902f871c5c8bfb3eda",
+    "refusalPerTxCap": "0x3b0f27588e26c3f7aaf8fe935020e27284162c4410b1241c261623d24736cea4",
+    "revoke": "0x0cff62f2c32ad9f72c4bdd7e71f7803f0faf71793ae8e3dc1674f221cb55b5b5",
+    "refusalAfterRevoke": "0x7d101805402746163a006ff1e556b0a452408f5146972cc0efb91f1120b926e8"
+  },
+  "receiptStatus": {
+    "settlement": "ok",
+    "refusalPerTxCap": "0x0",
+    "refusalAfterRevoke": "0x0"
+  },
+  "obligations": {
+    "1": { "amount": "1000000", "status": "settled" },
+    "2": { "amount": "2000000", "status": "approved", "settled": false }
+  },
+  "finalBalances": { "treasury": "4000000", "contractor": "1000000" }
+}

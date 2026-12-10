@@ -1,0 +1,194 @@
+# Submission checklist — Aevum Builder Challenge #1
+
+The challenge asks for one complete stablecoin payment flow on Aevum Testnet. This file maps each
+requirement and each judging criterion to the artefact that satisfies it, and states plainly which
+ones are not satisfied yet.
+
+Every row marked **done** has a command, a test name, or a transaction you can run yourself. Rows
+marked **pending** say what fills them and who must act.
+
+---
+
+## The four required deliverables
+
+| # | Requirement (challenge wording) | Status | Evidence |
+|---|---|---|---|
+| 1 | **Open-source codebase** — a public GitHub repository with clean, readable code | **Repo ready, not published** | The tree is complete and builds from a clean checkout; it has no remote yet. `gh repo create` returns *Resource not accessible by integration* for this account, and `git clone https://git.capy.ai/etvjay/programmable-company-os.git` fails because the repo does not exist. **Needs:** Victory creates the repository (or grants `repo` scope) and pushes. MIT licensed — [LICENSE](../LICENSE) — with third-party attribution in [NOTICE](../NOTICE). |
+| 2 | **Aevum blockchain integration** — evidence the app uses QDay infrastructure | **Done** | Nine contracts deployed on Aevum testnet 44005, all `is_verified: true` on the Blockscout v2 explorer with `solc 0.8.24`. Read back from chain: `registry.treasuryOf(1)`, `executionModuleOf(1)`, `controllerOf(1)`, `controlVersion(1)` → 4 after the revoke, `tUSD8.balanceOf(treasury)` → `4000000` after the settlement. Chain facts are read live: `eth_chainId` → `44005`, gas ~1 gwei, `cdk-erigon/2.0-qday-v2.61.19-validium`, `tUSD8.decimals()` → `6`. Addresses in [README § Deployed addresses](../README.md#deployed-addresses). |
+| 3 | **Live deployment** — a working demo, prototype interface, or packaged Docker image | **Done** | Nine verified contracts on Aevum 44005, and the scenario ran against them: a 1.0 tUSD8 payment settled (treasury 5.0 → 4.0, contractor +1.0), a 2.0 payment was refused on the per-tx cap as a **mined status-0 transaction**, the mandate was revoked, and the next payment was refused the same way. Ten evidence hashes, each re-read from chain via `eth_getTransactionReceipt`: [`deployments/aevum-testnet.json`](../deployments/aevum-testnet.json). |
+| 4 | **Project documentation** — problem, architecture, core workflows, technologies | **Done** | [README.md](../README.md) — problem, mermaid trust-boundary diagram, environment table, copy-paste repro, per-technology integration, known constraints, roadmap. [SECURITY.md](../SECURITY.md) — threat model. [docs/DEMO.md](DEMO.md) — the recording script. This file. |
+
+## Eligibility
+
+| Rule | State |
+|---|---|
+| Code written during the build window (Nov 16 – Dec 11) | Yes. Built 2026-12-10. |
+| Smart contracts run on Aevum Testnet with test tokens only | Yes. Nine verified contracts on Aevum 44005; treasury funded with 5 tUSD8 from the faucet. Test tokens only. |
+| Permissive licence (MIT or Apache 2.0) | MIT — [LICENSE](../LICENSE). |
+| Open-source work credited, dependencies listed with licences | [NOTICE](../NOTICE), and [contracts/VERSIONS.md](../contracts/VERSIONS.md) pins every dependency at a commit. |
+| Submissions close **2026-12-11 08:00 UTC** | ~17h from the last update to this file (2026-12-10 14:45 UTC). |
+| A team member attends the live demo on **Dec 15, 06:00 UTC** | A pre-recorded video cannot substitute. Someone must be on the call. |
+
+---
+
+## Judging criteria
+
+Scored out of 100 across seven criteria. Each row below says what the criterion rewards, where the
+evidence is, and where the submission is honestly weak.
+
+### 1. User experience and presentation — 15 points
+
+**Where.** The operator console (separate `web/` package) renders a denial as a sentence with the
+numbers in it, not an error code: *"30 tUSD8 exceeds the 20 tUSD8 per-transaction cap"*. The
+[README's denial section](../README.md#what-a-denial-looks-like) shows the same text the console
+shows, because both come from the policy engine.
+
+**Honest weakness.** The console is not in this tree, so this criterion rests on a package that
+still has to be merged and screenshot. If it does not land, the demo is terminal-only and this
+criterion scores materially lower.
+
+### 2. A clear, well-structured demo — 10 points
+
+**Where.** [docs/DEMO.md](DEMO.md) is a shot-by-shot 4:30 script with spoken narration and the exact
+on-screen output for each beat: funded → paid → cap refused → revoked → refused again, then the
+injection scene, then a status-0 refusal on the explorer.
+
+**Honest weakness.** Two beats cannot be shot yet — the console scene (needs `web/`) and the
+explorer scene (needs the deploy). The script names both and says what fills them rather than
+describing footage that does not exist.
+
+### 3. Documentation — 10 points
+
+**Where.** README (31 KB): the problem in one paragraph, the seven-step payment flow, a mermaid
+diagram with the onchain box drawn as the authority and the LLM drawn outside it, the eight checks
+`ExecutionModule` performs in order, env table, address table, copy-paste repro, the Aevum-specific
+constraints and why each one changed the design, the test inventory, and a roadmap that names what
+is out of scope. Plus SECURITY.md, DEMO.md, DECISIONS.md, VERSIONS.md, NOTICE.
+
+**Honest weakness.** The address table is empty by design. It fills from one script run.
+
+### 4. Innovation and originality — 20 points
+
+**Where.** The mechanism, not the framing. Onchain spending mandates with per-transaction, daily and
+monthly caps charged against company-scoped UTC counters; a durable revocation latch that a
+`revise()` call cannot undo; a control epoch that invalidates approvals already in the agent's hand;
+EIP-712 approvals domain-separated per company so one company's signature cannot be replayed against
+another. QDay ships no session-key primitive and its own guidance says budgets, limits, expiry and
+revocation belong in your contract — this is that, built out.
+
+**Honest weakness.** "AI agent with a spend limit" is a crowded pitch. What is less common is the
+refusal side being the demo: a recorded run where the model is *made to comply* with an injection
+and still cannot pay the attacker.
+
+### 5. Technical quality and platform integration — 15 points
+
+**Where.** 89 tests across 8 suites, including a stateful invariant campaign: 256 runs × 64 depth,
+16,384 calls, five invariants (`invariant_settledSpendNeverExceedsCaps`,
+`invariant_settledAmountNeverExceedsApproved`, `invariant_requestIdSettlesAtMostOnce`,
+`invariant_treasuryBalanceIsConserved`, `invariant_treasuryModuleIsFixed`), zero violations. A
+reentrancy test with a hostile ERC-20. An opcode gate proving no post-Shanghai bytecode. The whole
+scenario executed on `anvil --hardfork shanghai`, not merely compiled for it.
+
+**Honest weakness.** No fuzz target for signature malleability; no gas report; no coverage number in
+the README because none has been measured.
+
+### 6. Real-world utility — 15 points
+
+**Where.** The unit of work is a contractor obligation, not a token transfer: propose → approve →
+settle, once, with the beneficiary and amount fixed at approval time. The Northstar scenario is an
+ordinary month for a small studio — a retainer, a fabrication deposit, a notary fee — and the answer
+to "can I pay this today" is a cap check, which is what a finance function actually does.
+
+**Honest weakness.** No payroll runs, no multi-currency, no accounting export. A real CFO tool needs
+those, and they are listed as out of scope rather than implied.
+
+### 7. Safety, trust and controls — 15 points
+
+**Where.** [SECURITY.md](../SECURITY.md): four threats, each naming the mechanism that stops it and
+the test that proves the mechanism — prompt injection (five-ground denial, treasury unchanged),
+stolen execution key (blast radius bounded to controller-signed approvals that are unspent and
+unexpired), twelve named cap-bypass attempts, and an explicit known-gaps table that includes the
+four defects the internal review found and fixed. Revocation is one transaction and invalidates
+approvals already issued.
+
+**Honest weakness.** EOA-only authorisation: no EIP-1271, so a Safe cannot be the controller. No
+timelock on cap revision. No independent audit. All three are stated in the README and in the
+security doc rather than left for a judge to discover.
+
+---
+
+## The flow, as commands
+
+What a reviewer runs, in order. Nothing here needs a network except the last block.
+
+```bash
+# 1. Everything compiles and passes.
+cd contracts && forge test
+
+# 2. The invariants, with the campaign summary.
+forge test --match-contract InvariantsTest -vv
+
+# 3. No post-Shanghai opcode survived compilation.
+python3 script/check-opcodes.py
+
+# 4. The full scenario on a chain that is actually Shanghai.
+anvil --hardfork shanghai &
+export ANVIL_PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
+forge script script/Northstar.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
+```
+
+Expected, from a run on this tree:
+
+```
+Ran 8 test suites in 10.29s: 89 tests passed, 0 failed, 0 skipped (89 total tests)
+InvariantsTest invariants (runs: 256, calls: 16384, reverts: 0)
+OK: 9 artifacts contain no post-Shanghai opcodes
+```
+
+and from step 4:
+
+```
+funded treasury with 100 tUSD8. balance: 100000000
+after 15 payment. treasury: 85000000 contractor: 15000000
+30 payment refused. treasury still: 85000000
+payment after revocation refused. treasury still: 85000000
+EXPECTED treasury 85 / contractor 15
+ACTUAL   treasury 85000000 / contractor 15000000
+```
+
+On Aevum, once the deployer is funded:
+
+```bash
+cd contracts
+CHAIN_PROFILE=aevm-testnet ./script/live-northstar.sh
+```
+
+It deploys, funds, appoints, issues the mandate, settles the 15 tUSD8 payment, submits the two
+refusals as real status-0 transactions, and writes a markdown table of every transaction with
+explorer links to `out/live-northstar.md`.
+
+---
+
+## What is blocked, and on whom
+
+| Blocker | Effect | Who | Unblocks |
+|---|---|---|---|
+| ~~Live deployment~~ **cleared** | — | — | Nine contracts deployed and verified; scenario run with two status-0 refusals on chain |
+| No GitHub remote | Deliverable 1 unmet; no public link to submit | Victory — create `programmable-company-os` under their account, or grant repo-creation access | The submission form itself |
+| `web/` not merged | Criterion 1 (UX, 15 points) rests on a package that does not exist yet. The runtime half is settled: 136 tests pass and its demo reproduces from the handoff tarball. | The thread that owns `web/` | Demo beat 5's console shot, criterion 1 |
+| No video recorded | Deliverable 2 of the form is empty | Whoever records; [docs/DEMO.md](DEMO.md) is the script | Criterion 2 |
+| Live demo attendance, Dec 15 06:00 UTC | A recorded video cannot substitute | Victory | Eligibility |
+
+---
+
+## Pre-submission, in this order
+
+1. ~~Fund the deployer; deploy and verify~~ **done.** Nine contracts live and verified on 44005.
+2. ~~Run the live scenario and paste the transaction table~~ **done.** Ten hashes in the README and in
+   `deployments/aevum-testnet.json`, each re-verified by receipt.
+3. Merge `web/`. Its README replaces the remaining TODO paragraph in the root README; the runtime
+   paragraph is already backed by a run.
+4. Record [docs/DEMO.md](DEMO.md) end to end. Re-read every number on screen against the README.
+5. Publish the repository. Confirm the LICENSE and NOTICE are at the root of what a stranger clones.
+6. Submit the DoraHacks form with the repo link, the video, and this project's one-line description.
+7. Confirm who attends Demo Day on Dec 15 at 06:00 UTC.

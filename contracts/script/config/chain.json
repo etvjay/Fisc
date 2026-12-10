@@ -1,0 +1,32 @@
+{
+  "_comment": "Chain-specific values only. No secrets. The deployer key is named per profile in deployerKeyEnv and read from the environment.",
+  "chains": {
+    "aevm-testnet": {
+      "chainId": 44005,
+      "rpcUrl": "https://rpc-test.qday.info",
+      "explorerUrl": "https://explorer-test.qday.info",
+      "nativeSymbol": "tQDAY",
+      "nativeDecimals": 18,
+      "tusd8": "0x456569838f1d43009A91ebA4263147Afd7233483",
+      "tusd8Decimals": 6,
+      "deployerKeyEnv": "DEPLOYER_PRIVATE_KEY",
+      "deployerAddress": "0x186ECA1f1b59D7E32Fdb41fB44AF86A7E2Edf43F",
+      "legacyTransactions": true,
+      "maxLogBlockRange": 1000,
+      "evmVersion": "shanghai"
+    },
+    "local-anvil": {
+      "chainId": 31337,
+      "rpcUrl": "http://127.0.0.1:8546",
+      "explorerUrl": "",
+      "nativeSymbol": "ETH",
+      "nativeDecimals": 18,
+      "tusd8": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+      "tusd8Decimals": 6,
+      "deployerKeyEnv": "ANVIL_PRIVATE_KEY",
+      "legacyTransactions": true,
+      "maxLogBlockRange": 100000,
+      "evmVersion": "shanghai"
+    }
+  }
+}
