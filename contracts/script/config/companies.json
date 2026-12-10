@@ -29,6 +29,28 @@
         "name": "Northstar Labs",
         "controller": ""
       }
+    },
+    "v4-anvil": {
+      "count": 2,
+      "company0": {
+        "name": "Northstar Labs",
+        "controller": ""
+      },
+      "company1": {
+        "name": "Orbit Metals",
+        "controller": ""
+      }
+    },
+    "v4-aevm": {
+      "count": 2,
+      "company0": {
+        "name": "Northstar Labs",
+        "controller": ""
+      },
+      "company1": {
+        "name": "Orbit Metals",
+        "controller": ""
+      }
     }
   }
 }
