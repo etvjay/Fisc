@@ -108,6 +108,63 @@ export class ReadModel {
     }));
   }
 
+  /**
+   * The identity the CFO runtime needs, resolved from indexed state.
+   *
+   * This belongs in the API and nowhere else. The API is the only layer that holds both the
+   * chain's numeric `companyId` and the runtime's address-keyed model, so the mapping lives
+   * here rather than in the runtime — which would otherwise need a second identity source to
+   * keep in sync. The runtime stays address-keyed and is handed the addresses it expects.
+   */
+  async runtimeIdentity(companyId: string): Promise<RuntimeIdentity | null> {
+    const company = await this.company(companyId);
+    if (!company) return null;
+
+    const appointments = await this.agents(companyId);
+    const active = appointments.filter((a) => a.status === 'active');
+    const mandate = this.mandateRows(companyId).find((m) => m.status === 'active') ?? null;
+    const obligations = await this.obligations(companyId);
+
+    return {
+      companyId,
+      // The runtime's fixture model keys on a company address. v1 has no single company
+      // address, so the treasury is used: it is the one address that is unique per company
+      // and that the runtime already uses to read a balance.
+      company: company.treasury,
+      tokenId: company.tokenId,
+      controller: company.controller,
+      governance: company.governance,
+      treasury: company.treasury,
+      executionModule: company.executionModule,
+      controlVersion: company.controlVersion,
+      agent:
+        active.length === 0
+          ? null
+          : { agentId: active[0]!.agentId, executionKey: active[0]!.executionKey },
+      mandate:
+        mandate === null
+          ? null
+          : {
+              mandateId: mandate.mandate_id,
+              version: mandate.version,
+              asset: mandate.asset,
+              perTxCap: mandate.per_tx_cap,
+              dailyCap: mandate.daily_cap,
+              monthlyCap: mandate.monthly_cap,
+              status: mandate.status,
+            },
+      openObligations: obligations
+        .filter((o) => o.status === 'approved' || o.status === 'proposed')
+        .map((o) => ({
+          obligationId: o.obligationId,
+          beneficiary: o.beneficiary,
+          asset: o.asset,
+          amount: o.amount,
+          status: o.status,
+        })),
+    };
+  }
+
   async agents(companyId: string): Promise<AgentView[]> {
     const rows = all<AgentRow>(
       this.db,
@@ -358,6 +415,38 @@ export class ReadModel {
       return { value: 'unavailable', source: 'projection' };
     }
   }
+}
+
+/**
+ * What `POST /companies/:id/run` hands the CFO runtime. Every address here came from
+ * indexed state; none is guessed, and a missing field is null rather than plausible.
+ */
+export interface RuntimeIdentity {
+  readonly companyId: string;
+  readonly company: string | null;
+  readonly tokenId: string | null;
+  readonly controller: string;
+  readonly governance: string | null;
+  readonly treasury: string | null;
+  readonly executionModule: string | null;
+  readonly controlVersion: string | null;
+  readonly agent: { readonly agentId: string; readonly executionKey: string } | null;
+  readonly mandate: {
+    readonly mandateId: string;
+    readonly version: string;
+    readonly asset: string;
+    readonly perTxCap: string;
+    readonly dailyCap: string;
+    readonly monthlyCap: string;
+    readonly status: string;
+  } | null;
+  readonly openObligations: readonly {
+    readonly obligationId: string;
+    readonly beneficiary: string;
+    readonly asset: string;
+    readonly amount: string;
+    readonly status: string;
+  }[];
 }
 
 export interface CompanyView {

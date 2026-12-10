@@ -26,6 +26,15 @@ Everything below the line marked **built** is design, not code, unless it is lis
 | Deterministic policy engine over chain state, with readable denials | `cfo-runtime/` | 139 tests |
 | Browser console reading live chain state, running the policy check | `web/` | committed, recorded |
 | Emergency halt: revoke latches the company shut | `MandateRegistry` | live, tested |
+| **Governance as a module**, with two-step founder rotation that bumps the control epoch | `FounderGovernance` | v2, tested |
+| **Three authority classes**: autonomous, conditional, human — decided in the contract, not in a prompt | `MandateRegistry`, `ExecutionModule` | v2, tested |
+| **Autonomous spending bounded by payee history**: an agent can repeat a payee, never pay a stranger | `ExecutionModule.paidCount` | v2, tested |
+| **Typed participation instruments** with accrued entitlement preserved on termination | `ParticipationRegistry` | v2, tested |
+| **Onchain evidence per settlement decision**, including denials, with a forgery guard | `EvidenceRegistry`, `recordDenial` | v2, tested |
+| Recipient and category spend caps | `MandateRegistry` | v2, tested |
+| Per-company pause | `CompanyRegistry` | v2, tested |
+| **Financial indexer** with reorg-safe chunked reads and SQLite projections | `services/` | built, tested |
+| **Company API** and evidence service that verifies the commitment on read | `services/` | built, tested |
 
 ## Designed, not built
 
@@ -40,11 +49,12 @@ In the order the design brief puts them. Each line names why it is not here.
 | **Acquisitions and change of control** | Propose → due diligence → approval → consideration → obligation reconciliation → control transfer → authority rotation | `controlVersion` bumps correctly on authority change, but there is no acquisition workflow, no due-diligence permissioning, no consideration handling. |
 | **Partial settlement** | `settledAmount` between zero and total, with dispute states | `ObligationManager` is full-payment only. The field shape anticipates partial settlement; the state machine does not. |
 | **Recurring obligations and budgets** | Payroll runs, subscriptions, budget categories and thresholds | One obligation, one payment. Nothing recurring. |
-| **Indexer and reconciliation** | Projections, retries, reorg handling, finality thresholds | No indexer, no database. Chain state is read directly. `PaymentSettled` carries every correlated id so one can be added without touching a contract. |
 | **Evidence registry** | Onchain commitments for request, policy version, approval, settlement, reconciliation | **Built for settlement and denial.** `EvidenceRegistry` records one commitment per decision, including refusals the module re-derived. Reconciliation commitments are not written. |
 | **Scoped read access** | Auditors, investors and workers see a slice, not the whole company | Everything onchain is public. There is no permissioned read layer, and worker identity is a bare address. |
 | **SDK, API, MCP** | Typed interfaces for external agents to read and submit requests | The runtime has a small local HTTP surface. No published SDK and no agent tooling. |
 | **Multi-asset mandates** | A mandate spanning assets | One asset per mandate. Spend counters are already per `(company, asset)`; the mandate record is not. |
+| **Profit and revenue participation calculation** | Adapters that compute a distribution from accounting sources | The instrument types exist and store terms; nothing calculates anything. |
+| **Six-screen console** | Overview, people and agents, treasury, obligations, approvals, activity | In progress. |
 | **Fee-on-transfer and blacklist safe accounting** | Correct settlement against tokens that move less than asked | Untested. A fee-on-transfer token would deliver less than the obligation while the counter charges the full amount. |
 | **An independent audit** | Before anyone points this at money that matters | Not done. Tests and an internal review are not an audit. |
 

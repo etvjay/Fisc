@@ -10,6 +10,7 @@ import { FinancialIndexer } from '../src/indexer/indexer.ts';
 import { createApiServer } from '../src/api/server.ts';
 import { createServer as createHttpServer } from 'node:http';
 import { EvidenceStore, hashContext } from '../src/evidence/service.ts';
+import { encodeAbiParameters } from 'viem';
 import { FakeChain } from '../src/chain/fake.ts';
 import {
   contractIndex,
@@ -68,6 +69,54 @@ after(() => {
   server.close();
   rmSync(dir, { recursive: true, force: true });
 });
+
+function encodeEvidence(contextHash: string): string {
+  return encodeAbiParameters(
+    [
+      {
+        type: 'tuple',
+        components: [
+          { name: 'settlementDigest', type: 'bytes32' },
+          { name: 'companyId', type: 'uint256' },
+          { name: 'obligationId', type: 'uint256' },
+          { name: 'requestId', type: 'bytes32' },
+          { name: 'contextHash', type: 'bytes32' },
+          { name: 'policyVersion', type: 'bytes32' },
+          { name: 'decision', type: 'uint8' },
+          { name: 'authorityClass', type: 'uint8' },
+          { name: 'recordedAt', type: 'uint64' },
+        ],
+      },
+    ],
+    [
+      {
+        settlementDigest: `0x${'11'.repeat(32)}` as `0x${string}`,
+        companyId: 1n,
+        obligationId: 1n,
+        requestId: `0x${'22'.repeat(32)}` as `0x${string}`,
+        contextHash: contextHash as `0x${string}`,
+        policyVersion: `0x${'33'.repeat(32)}` as `0x${string}`,
+        decision: 1,
+        authorityClass: 3,
+        recordedAt: 1_796_913_693n,
+      },
+    ],
+  );
+}
+
+async function withServerFor(
+  fn: (base: string) => Promise<void>,
+  opts: { chain: FakeChain; deployment: typeof deployment },
+): Promise<void> {
+  const server = createApiServer({ db, deployment: opts.deployment, rpc: opts.chain });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    await fn(base);
+  } finally {
+    server.close();
+  }
+}
 
 async function get(path: string): Promise<{ status: number; body: any }> {
   const response = await fetch(`${base}${path}`);
@@ -219,15 +268,18 @@ test('unknown routes return the rule-of-eight listing rather than an empty 404',
   assert.ok(body.paths.includes('GET /companies/:id/treasury'), JSON.stringify(body));
 });
 
-test('POST /companies/:id/run forwards to a runtime that answers for this company', async () => {
-  // A stub runtime that echoes the identity the API sent, as a correct runtime would.
+test('POST /companies/:id/run translates the numeric id into the runtime identity', async () => {
+  // A stub runtime that echoes the identity the API sent, as a correct runtime would. It
+  // also records the request so the test can assert what the API actually translated.
+  let received: any = null;
   const stub = createHttpServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as any;
+      received = body;
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ runId: 'run_test', companyId: body.company.treasury, intents: [] }));
+      res.end(JSON.stringify({ runId: 'run_test', companyId: body.companyId, intents: [] }));
     });
   });
   await new Promise<void>((resolve) => stub.listen(0, '127.0.0.1', resolve));
@@ -241,6 +293,21 @@ test('POST /companies/:id/run forwards to a runtime that answers for this compan
     assert.equal(response.status, 200);
     const body = (await response.json()) as any;
     assert.equal(body.runId, 'run_test');
+
+    // The translation is the point: the runtime is handed an address it keys on, plus the
+    // full indexed identity, not the bare numeric id.
+    assert.ok(received, 'the runtime must have received a request');
+    assert.equal(received.companyId, received.company.treasury);
+    assert.equal(received.company.companyId, '2');
+    assert.equal(received.company.treasury, '0x08EFc6E91FB293E557FF8D244e3b07AF0fA91c3F');
+    assert.equal(received.company.agent.executionKey.toLowerCase(), '0x24eeaf419f14ec8ebb30c9e7110111d862246199');
+    assert.equal(received.company.mandate.mandateId, '2');
+    assert.equal(received.mandateId, '2', 'the current mandate is supplied when the body omits one');
+    assert.ok(Array.isArray(received.company.openObligations));
+    assert.ok(
+      received.company.openObligations.some((o: any) => o.obligationId === '3'),
+      'obligation 3 is approved and unpaid, so it must reach the runtime as work to do',
+    );
   } finally {
     proxied.close();
     stub.close();
@@ -295,4 +362,63 @@ test('the evidence store refuses to overwrite a digest with a different context'
 
 test('hashContext is stable across key order', () => {
   assert.equal(hashContext({ b: 2, a: 1 }), hashContext({ a: 1, b: 2 }));
+});
+
+test('with an EvidenceRegistry configured, the onchain commitment gates what is served', async () => {
+  // A chain whose evidenceOf returns a record committing to the stored hash, then a second
+  // whose commitment differs. The first must serve, the second must refuse — this is the
+  // property that makes the evidence service worth having.
+  const committedHash = hashContext({ obligationId: '1', decision: 'allow' });
+  const makeChain = (contextHash: string) =>
+    new FakeChain(contiguousChain(recorded.blocks, V1_DEPLOY_BLOCK), {
+      callResult: encodeEvidence(contextHash),
+    });
+
+  const deploymentWithRegistry = parseDeployment({
+    chainId: 44005,
+    network: 'QDay Aevum Testnet',
+    rpc: 'https://rpc-test.qday.info',
+    deployBlock: V1_DEPLOY_BLOCK,
+    tusd8: V1_FIXTURE_CONTRACTS.CompanyTreasury,
+    tusd8Decimals: 6,
+    contracts: { ...V1_FIXTURE_CONTRACTS, EvidenceRegistry: '0x00000000000000000000000000000000000000f7' },
+  });
+
+  let digest = '';
+  await withServerFor(async (base) => {
+    const payload = (await (await fetch(`${base}/companies/1/approvals`)).json()) as {
+      approvals: { settlementDigest: string }[];
+    };
+    digest = payload.approvals[0]!.settlementDigest;
+  }, { chain: makeChain(committedHash), deployment: deploymentWithRegistry });
+
+  // Earlier tests in this file store (and tamper with) a context for the same digest, so
+  // take ownership of the row rather than inheriting whatever state they left.
+  db.prepare('DELETE FROM evidence_contexts WHERE settlement_digest = ?').run(digest.toLowerCase());
+  const store = new EvidenceStore(db);
+  store.put({ settlementDigest: digest, context: { obligationId: '1', decision: 'allow' } });
+
+  await withServerFor(
+    async (base) => {
+      const response = await fetch(`${base}/settlements/${digest}/evidence`);
+      assert.equal(response.status, 200, 'a matching onchain commitment must serve');
+      const body = (await response.json()) as any;
+      assert.equal(body.verified, true);
+      assert.equal(body.evidenceRecord.contextHash, committedHash);
+      assert.equal(body.evidenceRecord.source, 'chain');
+    },
+    { chain: makeChain(committedHash), deployment: deploymentWithRegistry },
+  );
+
+  const wrongCommitment = `0x${'ab'.repeat(32)}`;
+  await withServerFor(
+    async (base) => {
+      const response = await fetch(`${base}/settlements/${digest}/evidence`);
+      assert.equal(response.status, 409, 'a differing onchain commitment must be refused');
+      const body = (await response.json()) as any;
+      assert.equal(body.error, 'evidence_mismatch');
+      assert.match(body.reason, /does not match the onchain commitment/);
+    },
+    { chain: makeChain(wrongCommitment), deployment: deploymentWithRegistry },
+  );
 });

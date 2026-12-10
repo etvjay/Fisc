@@ -53,12 +53,14 @@ export function applyEvent(context: ProjectContext, event: DecodedLog, blockTime
       const companyId = text(event, 'companyId');
       const treasury = optionalText(event, 'treasury');
       const module = optionalText(event, 'executionModule');
+      // v2 carries the manifest version explicitly; v1 does not, so it bumps by one.
+      const explicitVersion = optionalText(event, 'manifestVersion');
       db.prepare(
         `UPDATE companies SET treasury = COALESCE(?, treasury),
                               execution_module = COALESCE(?, execution_module),
-                              manifest_version = manifest_version + 1
+                              manifest_version = COALESCE(?, manifest_version + 1)
          WHERE company_id = ?`,
-      ).run(treasury, module, companyId);
+      ).run(treasury, module, explicitVersion === null ? null : Number(explicitVersion), companyId);
       if (treasury) context.treasuryToCompany.set(treasury.toLowerCase(), companyId);
       break;
     }
@@ -125,16 +127,26 @@ export function applyEvent(context: ProjectContext, event: DecodedLog, blockTime
     }
 
     case 'MandateIssued': {
+      // v2 adds autonomousLimit and conditionalLimit; their presence is what distinguishes a
+      // mandate that permits autonomous spending from a v1 one that permits none.
+      const autonomous = optionalText(event, 'autonomousLimit');
+      const conditional = optionalText(event, 'conditionalLimit');
+      const authorityClass =
+        autonomous === null ? 'none' : autonomous === '0' ? 'human' : 'conditional';
       db.prepare(
         `INSERT INTO mandates(mandate_id, company_id, version, asset, per_tx_cap, daily_cap, monthly_cap,
                               valid_from, valid_until, status, issued_control_version,
+                              authority_class, autonomous_limit, conditional_limit,
                               block_number, tx_hash, block_hash)
-         VALUES(?,?,?,?,?,?,?,?,?,'active',?,?,?,?)
+         VALUES(?,?,?,?,?,?,?,?,?,'active',?,?,?,?,?,?,?)
          ON CONFLICT(mandate_id) DO UPDATE SET
            version = excluded.version, asset = excluded.asset, per_tx_cap = excluded.per_tx_cap,
            daily_cap = excluded.daily_cap, monthly_cap = excluded.monthly_cap,
            valid_from = excluded.valid_from, valid_until = excluded.valid_until, status = 'active',
            issued_control_version = excluded.issued_control_version,
+           authority_class = excluded.authority_class,
+           autonomous_limit = excluded.autonomous_limit,
+           conditional_limit = excluded.conditional_limit,
            block_number = excluded.block_number, tx_hash = excluded.tx_hash, block_hash = excluded.block_hash`,
       ).run(
         text(event, 'mandateId'),
@@ -147,6 +159,9 @@ export function applyEvent(context: ProjectContext, event: DecodedLog, blockTime
         text(event, 'validFrom'),
         text(event, 'validUntil'),
         optionalText(event, 'controlVersion'),
+        authorityClass,
+        autonomous,
+        conditional,
         block,
         tx,
         hash,
@@ -306,7 +321,144 @@ export function applyEvent(context: ProjectContext, event: DecodedLog, blockTime
     }
 
     case 'FounderTransferProposed':
+    case 'FounderTransferCancelled':
       // Recorded for the activity timeline. Nothing moves until the pending founder accepts.
+      break;
+
+    case 'GovernanceSet':
+      // Registry-wide pointer to the governance module, not per-company state.
+      break;
+
+    case 'CompanyPauseSet': {
+      const paused = event.args['paused'] === true ? 1 : 0;
+      db.prepare('UPDATE companies SET paused = ?, block_hash = ? WHERE company_id = ?').run(
+        paused,
+        hash,
+        text(event, 'companyId'),
+      );
+      break;
+    }
+
+    case 'PolicyVersionSet':
+      // Which policy ruleset was in force. Kept in chain_events; the evidence record carries
+      // the same commitment per settlement, which is the one an auditor correlates.
+      break;
+
+    case 'PaymentDenied': {
+      db.prepare(
+        `INSERT INTO denials(company_id, obligation_id, request_id, authority_class, reason,
+                             approval_digest, block_number, tx_hash, block_hash, log_index, timestamp)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(tx_hash, log_index) DO UPDATE SET
+           authority_class = excluded.authority_class, reason = excluded.reason,
+           approval_digest = excluded.approval_digest, block_hash = excluded.block_hash`,
+      ).run(
+        text(event, 'companyId'),
+        text(event, 'obligationId'),
+        text(event, 'requestId'),
+        optionalText(event, 'authorityClass') ?? 'none',
+        text(event, 'reason'),
+        text(event, 'approvalDigest'),
+        block,
+        tx,
+        hash,
+        event.logIndex,
+        blockTimestamp,
+      );
+      break;
+    }
+
+    case 'EvidenceRecorded': {
+      db.prepare(
+        `INSERT INTO evidence_records(settlement_digest, company_id, obligation_id, decision,
+                                      authority_class, block_number, tx_hash, block_hash, log_index)
+         VALUES(?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(settlement_digest) DO UPDATE SET
+           decision = excluded.decision, authority_class = excluded.authority_class,
+           block_number = excluded.block_number, tx_hash = excluded.tx_hash,
+           block_hash = excluded.block_hash, log_index = excluded.log_index`,
+      ).run(
+        text(event, 'settlementDigest'),
+        text(event, 'companyId'),
+        text(event, 'obligationId'),
+        optionalText(event, 'decision') ?? '',
+        optionalText(event, 'authorityClass') ?? 'none',
+        block,
+        tx,
+        hash,
+        event.logIndex,
+      );
+      break;
+    }
+
+    case 'InstrumentProposed': {
+      db.prepare(
+        `INSERT INTO instruments(instrument_id, company_id, participant, kind, terms_hash, status,
+                                 accrued_amount, block_number, tx_hash, block_hash)
+         VALUES(?,?,?,?,?,'proposed','0',?,?,?)
+         ON CONFLICT(instrument_id) DO UPDATE SET
+           participant = excluded.participant, kind = excluded.kind,
+           terms_hash = excluded.terms_hash, status = 'proposed',
+           block_number = excluded.block_number, tx_hash = excluded.tx_hash,
+           block_hash = excluded.block_hash`,
+      ).run(
+        text(event, 'instrumentId'),
+        text(event, 'companyId'),
+        text(event, 'participant'),
+        instrumentKindName(optionalText(event, 'kind')),
+        text(event, 'termsHash'),
+        block,
+        tx,
+        hash,
+      );
+      break;
+    }
+
+    case 'InstrumentAccepted':
+    case 'InstrumentActivated':
+    case 'InstrumentSuspended':
+    case 'InstrumentResumed': {
+      const status =
+        event.name === 'InstrumentAccepted'
+          ? 'accepted'
+          : event.name === 'InstrumentActivated'
+            ? 'active'
+            : event.name === 'InstrumentSuspended'
+              ? 'suspended'
+              : 'active';
+      db.prepare('UPDATE instruments SET status = ?, block_hash = ? WHERE instrument_id = ?').run(
+        status,
+        hash,
+        text(event, 'instrumentId'),
+      );
+      break;
+    }
+
+    case 'InstrumentTerminated': {
+      // Status changes; `accrued_amount` is deliberately untouched, because terminating an
+      // instrument must not delete the entitlement it has already accrued.
+      db.prepare(
+        `UPDATE instruments SET status = 'terminated',
+                                accrued_amount = COALESCE(?, accrued_amount), block_hash = ?
+         WHERE instrument_id = ?`,
+      ).run(optionalText(event, 'accruedAmount'), hash, text(event, 'instrumentId'));
+      break;
+    }
+
+    case 'InstrumentAccrued': {
+      db.prepare('UPDATE instruments SET accrued_amount = ?, block_hash = ? WHERE instrument_id = ?').run(
+        text(event, 'accruedAmount'),
+        hash,
+        text(event, 'instrumentId'),
+      );
+      break;
+    }
+
+    case 'RecipientCapSet':
+    case 'CategoryCapSet':
+    case 'AssetCapSet':
+      // Optional caps beyond the mandate's three. Recorded in chain_events; the contract
+      // enforces them at settlement and that is the check that counts.
       break;
 
     case 'FounderTransferred': {
@@ -372,4 +524,17 @@ export function companyForEvent(context: ProjectContext, event: DecodedLog): str
     event.address.toLowerCase(),
   );
   return row?.company_id ?? null;
+}
+
+const INSTRUMENT_KINDS = [
+  'none',
+  'compensation',
+  'equity-reference',
+  'profit-participation',
+  'revenue-participation',
+] as const;
+
+function instrumentKindName(value: string | null): string {
+  if (value === null) return 'none';
+  return INSTRUMENT_KINDS[Number(value)] ?? 'none';
 }

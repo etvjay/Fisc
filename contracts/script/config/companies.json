@@ -2,13 +2,26 @@
   "_comment": "Companies to create in one DeployV2 run. No secrets: controllers are public addresses. An empty controller means the deployer owns the company.",
   "profiles": {
     "aevm-testnet": {
-      "count": 1,
-      "company0": { "name": "Northstar Ops", "controller": "" }
+      "count": 2,
+      "company0": {
+        "name": "Northstar Founder",
+        "controller": ""
+      },
+      "company1": {
+        "name": "Orbit Metals",
+        "controller": ""
+      }
     },
     "local-anvil": {
       "count": 2,
-      "company0": { "name": "Northstar Labs", "controller": "" },
-      "company1": { "name": "Orbit Metals", "controller": "" }
+      "company0": {
+        "name": "Northstar Labs",
+        "controller": ""
+      },
+      "company1": {
+        "name": "Orbit Metals",
+        "controller": ""
+      }
     }
   }
 }

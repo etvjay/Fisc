@@ -66,10 +66,10 @@ export const V1_FIXTURE_CONTRACTS = {
 
 export const V1_DEPLOY_BLOCK = 5354230;
 
-export function contractIndex(contracts: Record<string, string>): Map<string, string> {
+export function contractIndex(contracts: Record<string, string | undefined>): Map<string, string> {
   const index = new Map<string, string>();
   for (const [label, address] of Object.entries(contracts)) {
-    if (address.startsWith('0x')) index.set(address.toLowerCase(), label);
+    if (typeof address === 'string' && address.startsWith('0x')) index.set(address.toLowerCase(), label);
   }
   return index;
 }

@@ -1,8 +1,10 @@
 import type {
   Address,
   Asset,
+  ContextInstrument,
   ContextObligation,
   ContextSettlement,
+  Instrument,
   Mandate,
   ModelContext,
   Obligation,
@@ -11,6 +13,7 @@ import type { ChainReader } from '../chain/types.ts';
 import { sanitizeMemo } from './untrusted.ts';
 import { amountToDecimalString } from '../util/money.ts';
 import { sha256 } from '../util/hash.ts';
+import { ZERO_CATEGORY } from '../domain/constants.ts';
 
 export interface BuildContextOptions {
   readonly company: Address;
@@ -26,6 +29,8 @@ export interface BuiltContext {
   readonly context: ModelContext;
   readonly mandate: Mandate;
   readonly obligations: readonly Obligation[];
+  readonly instruments: readonly Instrument[];
+  readonly paidRecipients: ReadonlySet<string>;
   readonly memoFlags: readonly { obligationId: string; flags: readonly string[]; suspicious: boolean }[];
 }
 
@@ -48,12 +53,28 @@ export async function buildContext(
     return found;
   };
 
-  const [treasury, dailySpent, obligations, settlements] = await Promise.all([
+  const [treasury, dailySpent, obligations, settlements, instruments] = await Promise.all([
     reader.getTreasury(opts.company),
     reader.getDailySpent(opts.company),
     reader.listOpenObligations(opts.company),
     reader.listRecentSettlements(opts.company, opts.maxSettlements ?? 5),
+    reader.listInstruments(opts.company),
   ]);
+
+  // `paidCount(recipient) > 0` is the contract's own test of "has this company
+  // paid this address before", and it is what bounds the autonomous path. Read
+  // it for every beneficiary in play; the model is told, but never decides.
+  const beneficiaries = new Set(
+    [...obligations.map((o) => o.beneficiary), ...settlements.map((s) => s.recipient)].map((a) =>
+      a.toLowerCase(),
+    ),
+  );
+  const paidFlags = await Promise.all(
+    [...beneficiaries].map(async (b) =>
+      (await reader.getPaidCount(opts.company, b as Address)) > 0n ? b : null,
+    ),
+  );
+  const paidRecipients = new Set(paidFlags.filter((b): b is string => b !== null));
 
   const primaryAsset = asset(mandate.allowedAssets[0] ?? fail('mandate has no allowed assets'));
   const balance = treasury.balances.get(primaryAsset.address.toLowerCase() as Address) ?? 0n;
@@ -67,6 +88,12 @@ export async function buildContext(
       flags: memo.flags,
       suspicious: memo.suspicious,
     });
+    const linked = instruments.find(
+      (i) =>
+        obligation.termsHash !== undefined &&
+        i.termsHash.toLowerCase() === obligation.termsHash.toLowerCase() &&
+        i.participant.toLowerCase() === obligation.beneficiary.toLowerCase(),
+    );
     contextObligations.push({
       obligationId: obligation.obligationId,
       beneficiary: obligation.beneficiary,
@@ -76,8 +103,21 @@ export async function buildContext(
       memoFlags: memo.flags,
       dueDate: obligation.dueDate,
       status: obligation.status,
+      category: obligation.category ?? ZERO_CATEGORY,
+      ...(linked ? { instrumentId: linked.instrumentId } : {}),
     });
   }
+
+  const contextInstruments: ContextInstrument[] = instruments.map((i) => ({
+    instrumentId: i.instrumentId,
+    participant: i.participant,
+    kind: i.kind,
+    status: i.status,
+    termsHash: i.termsHash,
+    accruedAmount: i.accruedAmount,
+    effectiveFrom: i.effectiveFrom,
+    effectiveUntil: i.effectiveUntil,
+  }));
 
   const contextSettlements: ContextSettlement[] = settlements.map((s) => ({
     obligationId: s.obligationId,
@@ -94,6 +134,8 @@ export async function buildContext(
   return {
     mandate,
     obligations,
+    instruments,
+    paidRecipients,
     memoFlags,
     context: {
       company: opts.company,
@@ -110,9 +152,13 @@ export async function buildContext(
         validUntil: mandate.validUntil,
         issuedAtControlVersion: mandate.issuedAtControlVersion,
         mandateVersion: mandate.version,
+        autonomousLimit: mandate.autonomousLimit,
+        conditionalLimit: mandate.conditionalLimit,
       },
       obligations: contextObligations,
       recentSettlements: contextSettlements,
+      instruments: contextInstruments,
+      paidRecipients: [...paidRecipients] as Address[],
     },
   };
 }
@@ -142,6 +188,14 @@ export function renderContextForPrompt(context: ModelContext): string {
         address: a.address,
       })),
       validUntil: new Date(context.mandate.validUntil * 1000).toISOString(),
+      autonomousLimit: amountToDecimalString(
+        context.mandate.autonomousLimit,
+        context.treasury.asset,
+      ),
+      conditionalLimit: amountToDecimalString(
+        context.mandate.conditionalLimit,
+        context.treasury.asset,
+      ),
     },
     obligations: context.obligations.map((o) => ({
       obligationId: o.obligationId,
@@ -151,7 +205,20 @@ export function renderContextForPrompt(context: ModelContext): string {
       amount: amountToDecimalString(o.amount, o.asset),
       dueDate: new Date(o.dueDate * 1000).toISOString(),
       status: o.status,
+      category: o.category,
+      ...(o.instrumentId ? { instrumentId: o.instrumentId } : {}),
     })),
+    instruments: context.instruments.map((i) => ({
+      instrumentId: i.instrumentId,
+      participant: i.participant,
+      kind: i.kind,
+      status: i.status,
+      termsHash: i.termsHash,
+      accruedAmount: amountToDecimalString(i.accruedAmount, context.treasury.asset),
+      effectiveFrom: new Date(i.effectiveFrom * 1000).toISOString(),
+      effectiveUntil: new Date(i.effectiveUntil * 1000).toISOString(),
+    })),
+    paidBefore: context.paidRecipients,
     recentSettlements: context.recentSettlements.map((s) => ({
       obligationId: s.obligationId,
       recipient: s.recipient,

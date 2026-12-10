@@ -140,3 +140,43 @@ describe('schema — rejects malformed output', () => {
     }
   });
 });
+
+describe('schema — the model cannot express an authority class', () => {
+  test('an intent carrying authorityClass is rejected as an unknown field', () => {
+    const raw = JSON.stringify({
+      intents: [
+        {
+          obligationId: '1001',
+          recipient: '0x0c07a2e4b6d8f0a1c3e5b7d9f1a2c4e6b8d0f2a4',
+          asset: '0x7a2b4c9e1f2d3a5b6c7d8e9f0a1b2c3d4e5f6071',
+          amount: '15',
+          rationale: 'pay it',
+          authorityClass: 'autonomous',
+        },
+      ],
+    });
+    assert.throws(
+      () =>
+        parseModelOutput(raw, {
+          assetOf: (a) => ASSET_REGISTRY.get(a.toLowerCase() as `0x${string}`),
+          knownObligationIds: new Set(['1001']),
+        }),
+      /authorityClass is not an allowed field/,
+    );
+  });
+
+  test('a top-level class hint is rejected too, so the class is never read from output', () => {
+    const raw = JSON.stringify({
+      authorityClass: 'autonomous',
+      intents: [],
+    });
+    assert.throws(
+      () =>
+        parseModelOutput(raw, {
+          assetOf: (a) => ASSET_REGISTRY.get(a.toLowerCase() as `0x${string}`),
+          knownObligationIds: new Set(['1001']),
+        }),
+      /unexpected top-level key/,
+    );
+  });
+});

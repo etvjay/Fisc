@@ -6,6 +6,7 @@ import type { DeploymentConfig } from '../config.ts';
 import type { ChainRpc } from '../chain/rpc.ts';
 import { ReadModel, rfc3339 } from './readmodel.ts';
 import { EvidenceStore } from '../evidence/service.ts';
+import { readEvidence } from '../chain/evidence-reader.ts';
 
 /**
  * The Company API: eight endpoints plus `/health`, per `docs/INTERFACES.md` section 8.
@@ -130,7 +131,7 @@ export function createApiServer(options: ApiOptions): Server {
           return;
         }
         const digest = evidenceMatch[1]!;
-        await handleEvidence(res, model, evidence, digest);
+        await handleEvidence(res, options, model, evidence, digest);
         return;
       }
 
@@ -185,6 +186,7 @@ async function health(options: ApiOptions, startedAt: number): Promise<Record<st
 
 async function handleEvidence(
   res: ServerResponse,
+  options: ApiOptions,
   model: ReadModel,
   evidence: EvidenceStore,
   digest: string,
@@ -195,6 +197,13 @@ async function handleEvidence(
     return;
   }
 
+  // When a v2 EvidenceRegistry is configured, the commitment comes from the contract and the
+  // offchain context must reproduce it. Without one the check is against the stored digest
+  // only, and the response says which of the two backed `verified`.
+  const registry = options.deployment.contracts.EvidenceRegistry;
+  const onchainRecord =
+    options.rpc && registry ? await readEvidence(options.rpc, registry, digest) : null;
+
   const stored = evidence.get(digest);
   if (!stored.ok) {
     // 409, not 404: the settlement exists onchain, the evidence does not match it.
@@ -204,6 +213,19 @@ async function handleEvidence(
       reason: stored.reason,
     });
     return;
+  }
+
+  if (onchainRecord && onchainRecord.exists) {
+    const committed = evidence.get(digest, onchainRecord.contextHash);
+    if (!committed.ok) {
+      writeJson(res, 409, {
+        error: 'evidence_mismatch',
+        settlement,
+        onchain: onchainRecord,
+        reason: committed.reason,
+      });
+      return;
+    }
   }
 
   writeJson(res, 200, {
@@ -219,6 +241,21 @@ async function handleEvidence(
       authorityClass: settlement.authorityClass,
       settledAt: settlement.settledAt,
     },
+    ...(onchainRecord && onchainRecord.exists
+      ? {
+          evidenceRecord: {
+            companyId: onchainRecord.companyId,
+            obligationId: onchainRecord.obligationId,
+            requestId: onchainRecord.requestId,
+            contextHash: onchainRecord.contextHash,
+            policyVersion: onchainRecord.policyVersion,
+            decision: onchainRecord.decision,
+            authorityClass: onchainRecord.authorityClass,
+            recordedAt: onchainRecord.recordedAt,
+            source: 'chain' as const,
+          },
+        }
+      : {}),
     // The offchain context: what was read, why, and what was decided.
     offchain: {
       contextHash: stored.evidence!.contextHash,
@@ -247,35 +284,42 @@ async function handleRun(
     return;
   }
 
-  const company = await model.company(companyId);
-  if (!company) {
+  // The API owns the identity translation: a numeric companyId becomes the address-keyed
+  // identity the runtime expects, resolved from indexed state rather than configured twice.
+  const identity = await model.runtimeIdentity(companyId);
+  if (!identity) {
     writeJson(res, 404, { error: 'not_found', message: `company ${companyId} is not indexed` });
     return;
   }
 
   const body = await readBody(req);
-  // The runtime may identify a company by its numeric id (v2) or by a chain address (v1).
-  // Both are supplied so a runtime that knows either can answer for the right company, and
-  // the echo is checked below so neither can answer for a different one.
-  const identity = {
-    companyId,
-    tokenId: company.tokenId,
-    treasury: company.treasury,
-    executionModule: company.executionModule,
+  const request = {
+    ...body,
+    // `companyId` is the runtime's key, so it gets the address it keys on; the numeric id
+    // travels separately so a v2 runtime that keys on the id can use it.
+    companyId: identity.company,
+    company: identity,
+    mandateId: (body['mandateId'] as string | undefined) ?? identity.mandate?.mandateId,
   };
   const response = await fetch(`${options.runtimeUrl.replace(/\/+$/, '')}/run`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ ...body, companyId, company: identity }),
+    body: JSON.stringify(request),
   });
   const text = await response.text();
 
-  // The runtime identifies a company by an address and silently falls back to its
-  // recorded fixture when it does not recognise one. Passing that fallback through as if
-  // it were this company's run would be the exact failure this project already paid for
-  // once: a plausible payload attributed to the wrong subject. So the echo is checked.
+  // The runtime silently falls back to its recorded fixture when it does not recognise a
+  // company. Passing that through as if it were this company's run would be the exact
+  // failure this project already paid for once: a plausible payload attributed to the wrong
+  // subject. So the echo must name one of this company's own addresses, or the request fails.
   const echoed = safeCompanyId(text);
-  const accepted = [companyId, company.tokenId, company.treasury, company.executionModule]
+  const accepted = [
+    identity.companyId,
+    identity.tokenId,
+    identity.company,
+    identity.treasury,
+    identity.executionModule,
+  ]
     .filter((value): value is string => typeof value === 'string')
     .map((value) => value.toLowerCase());
   if (echoed !== null && !accepted.includes(echoed.toLowerCase())) {

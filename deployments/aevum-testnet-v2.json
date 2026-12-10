@@ -1,0 +1,42 @@
+{
+  "chainId": 44005,
+  "network": "QDay Aevum Testnet",
+  "rpc": "https://rpc-test.qday.info",
+  "explorer": "https://explorer-test.qday.info",
+  "compiler": "v0.8.24+commit.e11b9ed9",
+  "evmVersion": "shanghai",
+  "tusd8": "0x456569838f1d43009A91ebA4263147Afd7233483",
+  "tusd8Decimals": 6,
+  "note": "v2: governance as a module, three authority classes, participation and evidence registries. Deployed while v1 stays live as the recorded exhibit.",
+  "deployer": "0xA7e2a4303BcA63eb1eD4098Ee2B1F0953b252051",
+  "deployBlock": 5356036,
+  "deployTransactions": 15,
+  "firstTx": "0x32a5da56e9a5c551a9e8284066ff696dd01ec4d44ed4d47ae71e5ed95f7659ca",
+  "lastTx": "0x0570d369877f60100ae99590ee4dfa609cdaaea3ac4d753ffe57be65117ae33e",
+  "contracts": {
+    "CompanyFactory": "0x9cf2bAEd45Cdee26859C7Cd6E74A36bB99EAF56d",
+    "CompanyRegistry": "0xF5d15Ae67Ed56cfB2A5f0b0F82500DCB894810E8",
+    "CompanyNFT": "0x369c62AeC29a011D33A71Da44bA9eF8412dC50D8",
+    "FounderGovernance": "0x0D2D6da974fEd5664bC2bfBe2D728C043e6D1F92",
+    "AgentIdentity": "0xdD6A15f84d20B131b42fC561789b450C40218026",
+    "AppointmentRegistry": "0x35B836279D807Ec864290e393Cc76aE0f8D9E844",
+    "MandateRegistry": "0x19a8397581b06D26465e8CeFDb1736Ec79FFEbE8",
+    "ObligationManager": "0x83D55021EA8d56Ee513bfc19dC3A38Ca5DAB3b02",
+    "ParticipationRegistry": "0x2E912444d719a37a870418d3746493D938787C76",
+    "EvidenceRegistry": "0x119D0EB32281f18ba6721858e003bfEBC9E24D8A"
+  },
+  "companies": {
+    "1": {
+      "treasury": "0xc059471FB94064817899d5C68b3c53d424A267b5",
+      "executionModule": "0x324119CF3e80032724A8548CFbB4b3A2aDd71395",
+      "treasuryBalance": "600000"
+    },
+    "2": {
+      "treasury": "0xE87BF18761cc920A24Af956e7E97Ab5fafe34DF7",
+      "executionModule": "0x7dd9037324858d3f2de2966af32BcC60474fB31c",
+      "treasuryBalance": "400000"
+    }
+  },
+  "fundingNote": "1.0 tUSD8 is the entire movable supply: 0.6 to company 1 and 0.4 to company 2. tUSD8 is not mintable by this project (masterMinter 0x4d4b7031, owner 0x94ef5dB1 are external) and the faucet is exhausted.",
+  "unverified": "No v2 scenario has run yet: no settlement, no refusal, no mandate. The addresses and balances above are read from chain; nothing else about v2 is claimed yet."
+}

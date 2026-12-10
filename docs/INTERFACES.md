@@ -92,8 +92,30 @@ function setCategoryCap(uint256 mandateId, bytes32 category, uint256 cap) extern
 A cap of `0` means "no specific cap"; the per-tx and window caps still apply. New errors:
 `RecipientCapExceeded(recipient, projected, cap)`, `CategoryCapExceeded(category, projected, cap)`.
 
-`consume` takes a `bytes32 category` argument so the execution module can pass the obligation's
-category through.
+`consume` takes one struct rather than positional arguments, so the call stays readable as the gate
+grows. As built:
+
+```solidity
+struct Spend {
+    uint256 companyId;
+    uint256 mandateId;
+    uint256 expectedVersion;
+    address asset;
+    uint256 amount;
+    address recipient;
+    bytes32 category;
+    uint256 timestamp;
+}
+
+/// Charges the caps and returns the authority class the payment was admitted under.
+function consume(Spend calldata s) external returns (AuthorityClass);
+```
+
+**Scoping, as built and deliberately asymmetric.** The *caps* are mandate-scoped, because a mandate's
+terms are what the company agreed to. The *spend counters* are company-scoped per asset, because a
+mandate revision must not reset a running total — keying the counter by mandate id would let a revise
+clear a recipient's accrued spend and route around the cap. That is a cap bypass, and
+`test_limit*` covers it.
 
 ## 3. `ExecutionModule` (changed)
 
@@ -224,8 +246,15 @@ event FounderTransferCancelled(uint256 indexed companyId, address indexed from, 
 `evidenceOf(settlementDigest)` and is not in the log, so an indexer that needs it must make that call
 once per settlement rather than expect it in the event.
 
-A denial is onchain as both a status-0 transaction and a `PaymentDenied` event, which is what lets the
-activity view show a refusal without depending on a failed receipt alone.
+**A refusal is two transactions, not one.** The refused payment is a status-0 transaction and emits
+nothing at all. Its evidence is recorded separately: the appointed execution key calls
+`recordDenial(approval, signature)`, a transaction that succeeds, re-derives the refusal onchain, and
+reverts `DenialWouldSucceed` if the payment would actually have settled — so a denial cannot be forged.
+That call writes `PaymentDenied` and the Evidence record.
+
+Two consequences the activity view must not get wrong: a status-0 refusal can exist with **no**
+`PaymentDenied` if the agent never reports it, and a **policy denial decided off chain has nothing
+onchain at all**, because the module can only re-derive the gates it can evaluate on chain.
 
 ## 4. `ParticipationRegistry` (new, P1)
 
