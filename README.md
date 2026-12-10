@@ -187,6 +187,33 @@ The nonce is consumed and the caps are charged **before** the transfer; the obli
 settled **after** it. A reentrant token therefore finds the budget already spent and the nonce already
 used, and any revert unwinds all of it, so a partial settlement cannot exist.
 
+### The design invariants, and where each one is enforced
+
+The design package states sixteen security invariants an implementation must make testable. This is
+where each one stands in this build, so the gaps are visible rather than implied:
+
+| Design invariant | Where it is enforced here | Proven by |
+|---|---|---|
+| Company A cannot spend Company B's assets | One `CompanyTreasury` per company, module fixed in its constructor | `AcceptanceTest`, two live treasuries at 4.0 each |
+| An agent for A cannot execute for B | `AppointmentRegistry` keys on `(companyId, key)`; an unappointed key resolves to zero | `AcceptanceTest` cross-company case |
+| A revoked or expired mandate cannot execute | `MandateRegistry.consume` | **Live refusal row 9**, `MandateRevoked(1)` |
+| Autonomous spending cannot exceed limits | `consume`: per-tx, then day, then month | **Live refusal row 10**, `PerTxCapExceeded(2000000,1000000)` |
+| Splitting payments cannot bypass cumulative counters | UTC-window counters charged before the transfer, keyed per company and asset | `CapFuzz`, `Invariants` |
+| A direct Company NFT transfer cannot occur | `CompanyNFT._update` reverts; operator approvals still fail at the move | `AcceptanceTest`, a test per transfer path |
+| An unauthorised actor cannot change control | `onlyController` on every mutator, resolved through the registry | `Modules` |
+| A control change requires the approved transition path | **Out of scope.** `controlVersion` bumps on authority change, but there is no acquisition flow | — |
+| Old approvals cannot authorise different terms | EIP-712 typed hash over every field, term-for-term obligation match, epoch check | `Meta` freezes the typehash; `AcceptanceTest` tampers each field |
+| One request or obligation cannot settle twice | `ObligationManager` settle-once plus a per-signer nonce | `AcceptanceTest`, `Invariants` |
+| Terminating an instrument preserves accrued rights | **Out of scope.** No participation instruments in this slice | — |
+| Outflow cannot exceed the treasury balance | The ERC-20 transfer itself reverts | `AcceptanceTest` |
+| A compromised frontend or API cannot bypass onchain authorisation | The console and the runtime hold no key that can authorise a payment; the controller signs | by construction — see the trust-boundary diagram |
+| Revocation works with the AI runtime offline | `revoke` is one controller transaction; nothing offchain is consulted | **Live row 8**, and row 9 after it |
+| Indexer lag cannot create false finality | There is no indexer; chain state is the source of truth | by construction |
+| Public metadata does not expose private payroll data | Only hashes and ids are written onchain; documents stay offchain | `ObligationManager` stores `termsHash`, not terms |
+
+Two of the sixteen are explicitly out of scope, and they are the two that need governed transitions
+rather than payment enforcement.
+
 Revocation is durable in two independent ways: `revoke` latches the company halted, so `issue` and
 `revise` both revert `CompanyHalted` afterwards, and it bumps the control epoch, so any approval signed
 before it reverts `StaleControlVersion`. Re-arming a revoked company is deliberately not one call.
