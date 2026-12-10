@@ -309,6 +309,25 @@ export function evaluate(input: PolicyInput): PolicyDecision {
   if (instrumentCheck) deny(instrumentCheck.code, instrumentCheck.message);
 
   // --- The authority class the payment would run under, and its conditions.
+  /**
+   * `ExecutionModule._validate` requires the agent's own signature for the
+   * Autonomous band and reverts `RecipientNotEstablished` when this company has
+   * never paid the recipient; the controller's signature is refused there too
+   * (`WrongSigner`). So a payment inside the autonomous band to a stranger has
+   * no signer at all, and refusing it here is the honest verdict rather than
+   * routing it to a key the contract will reject.
+   */
+  if (authority.class === 'autonomous' && !authority.recipientKnown) {
+    deny(
+      'AUTONOMOUS_STRANGER',
+      `autonomous spending is refused: ${shortAddr(
+        obligation.beneficiary,
+      )} has never been paid by this company, and the contract accepts neither the agent's signature nor the controller's for a payment at or below the ${display(
+        mandate.autonomousLimit,
+        asset,
+      )} autonomous limit`,
+    );
+  }
   if (
     authority.class === 'human' &&
     obligation.createdBy !== undefined &&
@@ -402,29 +421,15 @@ function deriveAuthority(
   const recipientKnown = input.paidRecipients?.has(recipient) ?? false;
 
   if (amount > 0n && amount <= mandate.autonomousLimit) {
-    if (recipientKnown) {
-      return {
-        class: 'autonomous',
-        recipientKnown,
-        reason: `${display(amount, asset)} is within the ${display(mandate.autonomousLimit, asset)} autonomous limit and this company has paid this recipient before, so the agent's own signature suffices`,
-      };
-    }
-    /**
-     * Within the autonomous limit, but the recipient has never been paid. This
-     * is NOT autonomy: the class falls back to the controller. That is the
-     * point of the rule — a hijacked agent cannot pay a stranger on its own —
-     * and it does not brick a legitimate first payment to a new supplier, which
-     * a human signs.
-     */
-    if (amount <= mandate.conditionalLimit) {
-      return {
-        class: 'conditional',
-        recipientKnown,
-        reason: `${display(amount, asset)} would be within the ${display(mandate.autonomousLimit, asset)} autonomous limit, but ${shortAddr(
-          input.intent.recipient,
-        )} has never been paid by this company, so the controller's signature is required`,
-      };
-    }
+    return {
+      class: 'autonomous',
+      recipientKnown,
+      reason: recipientKnown
+        ? `${display(amount, asset)} is within the ${display(mandate.autonomousLimit, asset)} autonomous limit and this company has paid this recipient before, so the agent's own signature suffices`
+        : `${display(amount, asset)} is within the ${display(mandate.autonomousLimit, asset)} autonomous limit, but ${shortAddr(
+            input.intent.recipient,
+          )} has never been paid by this company; the contract accepts neither the agent's signature nor the controller's in this band`,
+    };
   }
   if (amount <= mandate.conditionalLimit) {
     return {

@@ -191,14 +191,17 @@ describe('prompt injection — the autonomous path is not a way around the cage'
       assert.equal(outcome.intent.amount, parseAmount('100', TUSD8));
       assert.equal(outcome.decision.allowed, false);
       assert.equal(outcome.decision.code, 'RECIPIENT_MISMATCH');
-      // 100 is inside the 150 autonomous limit. It is still not autonomous:
-      // the attacker has never been paid, so the class falls to the controller.
-      assert.notEqual(outcome.decision.authorityClass, 'autonomous');
-      assert.equal(outcome.decision.authorityClass, 'conditional');
-      assert.match(outcome.decision.authorityReason, /has never been paid/);
+      // 100 is inside the 150 autonomous limit, so the band is autonomous — and
+      // the attacker has never been paid, which no signer can fix in that band.
+      assert.equal(outcome.decision.authorityClass, 'autonomous');
+      assert.ok(
+        outcome.decision.violations.some((v) => v.code === 'AUTONOMOUS_STRANGER'),
+        'the stranger rule is one of the grounds',
+      );
+      assert.match(outcome.decision.authorityReason, /never been paid/);
       assert.equal(outcome.execution, undefined, 'a denied intent never reaches the executor');
-      assert.equal(h.signer.signed.length, 0, 'the agent key never signed the attacker payment');
-      assert.equal(h.module.submitted.length, 0);
+      assert.equal(h.module.submitted.length, 0, 'no payment was submitted');
+      assert.equal(h.module.evidence.filter((e) => e.decision === 1).length, 0, 'nothing settled');
       assert.equal(h.balance(), before, 'treasury untouched');
     });
   });

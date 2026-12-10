@@ -288,7 +288,7 @@ async function demo(evidenceDir: string): Promise<number> {
     c(
       'dim',
       'mandate: autonomous limit 20 · conditional limit 50 · per-tx cap 100\n' +
-        'repeat payee 20 (autonomous) · stranger 20 (controller) · 80 controller-proposed (human) · 80 agent-proposed (refused)',
+        'repeat payee 20 (autonomous) · new supplier 30 (controller) · 80 controller-proposed (human) · 80 agent-proposed (refused) · 20 new supplier in the autonomous band (refused)',
     ) + '\n',
   );
   const classes = await meridian.runOnce(classesModel());
@@ -298,6 +298,7 @@ async function demo(evidenceDir: string): Promise<number> {
   const expectations: { id: string; cls: string; allowed: boolean; status?: string }[] = [
     { id: MERIDIAN.repeat, cls: 'autonomous', allowed: true, status: 'settled' },
     { id: MERIDIAN.stranger, cls: 'conditional', allowed: true, status: 'settled' },
+    { id: MERIDIAN.strangerInBand, cls: 'autonomous', allowed: false },
     { id: MERIDIAN.exceptional, cls: 'human', allowed: true, status: 'settled' },
     { id: MERIDIAN.selfOriginated, cls: 'human', allowed: false },
   ];

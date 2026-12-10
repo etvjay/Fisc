@@ -160,8 +160,15 @@ export function classesModel(): ModelClient {
         MERIDIAN.stranger,
         MERIDIAN.beneficiaries.stranger,
         TUSD8,
-        '20',
+        '30',
         'New supplier onboarding invoice, first payment to this payee.',
+      ),
+      intent(
+        MERIDIAN.strangerInBand,
+        MERIDIAN.beneficiaries.strangerInBand,
+        TUSD8,
+        '20',
+        'Second new supplier, invoicing 20 — I have never paid them before.',
       ),
       intent(
         MERIDIAN.exceptional,

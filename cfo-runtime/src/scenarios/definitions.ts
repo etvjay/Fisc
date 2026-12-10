@@ -197,8 +197,10 @@ export const MERIDIAN = {
   appointmentId: 'appointment-meridian-1',
   /** 20 to a payee already paid — autonomous. */
   repeat: '4001',
-  /** 20 to a stranger — the amount would be autonomous; the recipient makes it conditional. */
+  /** 30 to a stranger: above the autonomous band, so the controller signs a first payment. */
   stranger: '4002',
+  /** 20 to a stranger: inside the autonomous band, where no signer is valid. */
+  strangerInBand: '4005',
   /** 80 with the controller as proposer — human. */
   exceptional: '4003',
   /** 80 proposed by the agent — must be refused: the AI cannot originate it. */
@@ -206,6 +208,7 @@ export const MERIDIAN = {
   beneficiaries: {
     repeat: '0x1111a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3' as Address,
     stranger: '0x2222a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3' as Address,
+    strangerInBand: '0x5555a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3' as Address,
     exceptional: '0x3333a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3' as Address,
     selfOriginated: '0x4444a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3' as Address,
   },
@@ -228,7 +231,9 @@ export const meridianFixture: CompanyFixture = {
     agent: MERIDIAN.agent,
     version: 1,
     perTxCap: '100',
-    dailyCap: '200',
+    // High enough that the fourth case is refused for its authority, not for
+    // a spent cap: the demo is about the class.
+    dailyCap: '400',
     monthlyCap: '1000',
     capAsset: 'tUSD8',
     allowedAssets: ['tUSD8'],
@@ -252,9 +257,17 @@ export const meridianFixture: CompanyFixture = {
       obligationId: MERIDIAN.stranger,
       beneficiary: MERIDIAN.beneficiaries.stranger,
       asset: 'tUSD8',
-      amount: '20',
+      amount: '30',
       dueDate: NOW + 7_200,
-      memo: 'New supplier onboarding — first invoice.',
+      memo: 'New supplier onboarding — first invoice, above the autonomous band.',
+    },
+    {
+      obligationId: MERIDIAN.strangerInBand,
+      beneficiary: MERIDIAN.beneficiaries.strangerInBand,
+      asset: 'tUSD8',
+      amount: '20',
+      dueDate: NOW + 9_000,
+      memo: 'Another new supplier, invoicing inside the autonomous band.',
     },
     {
       obligationId: MERIDIAN.exceptional,

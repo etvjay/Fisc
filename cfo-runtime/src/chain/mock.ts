@@ -486,14 +486,14 @@ export class MockExecutionModule implements ExecutionModuleClient {
     const signer = this.signerOf(submitted.signature, digest);
     if (!signer) return revert('InvalidSignature');
     const fromAgent = signer.toLowerCase() === mandate.agent.toLowerCase();
-    const fromController = signer.toLowerCase() === this.chain.state.controller.toLowerCase();
 
-    if (fromAgent) {
-      if (band !== 'autonomous') return revert('AuthorityClassMismatch');
-      // The autonomous path is narrowed by prior payment, not only by amount.
-      if (paidBefore === 0n) return revert('AutonomousRecipientNotPaid');
-    } else if (!fromController) {
-      return revert('InvalidSignature');
+    if (band === 'autonomous') {
+      // `_validate`: the agent signs for itself, and only to a payee this
+      // company has already paid. The controller's signature is wrong here too.
+      if (!fromAgent) return revert('WrongSigner');
+      if (paidBefore === 0n) return revert('RecipientNotEstablished');
+    } else if (signer.toLowerCase() !== this.chain.state.controller.toLowerCase()) {
+      return revert('WrongSigner');
     }
     if (
       band === 'human' &&
@@ -608,11 +608,11 @@ export class MockExecutionModule implements ExecutionModuleClient {
     const signer = this.signerOf(signature, digest);
     if (!signer) return 'InvalidApprovalSignature';
     const fromAgent = signer.toLowerCase() === mandate.agent.toLowerCase();
-    if (fromAgent) {
-      if (approval.amount > mandate.autonomousLimit) return 'AuthorityClassMismatch';
-      if (paidBefore === 0n) return 'AutonomousRecipientNotPaid';
+    if (approval.amount <= mandate.autonomousLimit) {
+      if (!fromAgent) return 'WrongSigner';
+      if (paidBefore === 0n) return 'RecipientNotEstablished';
     } else if (signer.toLowerCase() !== this.chain.state.controller.toLowerCase()) {
-      return 'InvalidApprovalSignature';
+      return 'WrongSigner';
     }
     if (
       approval.amount > mandate.conditionalLimit &&

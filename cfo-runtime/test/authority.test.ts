@@ -88,26 +88,27 @@ describe('authority — the engine derives the class, never the model', () => {
       const report = await h.runOnce(
         proposing([
           {
-            obligationId: MERIDIAN.stranger,
-            recipient: MERIDIAN.beneficiaries.stranger,
+            obligationId: MERIDIAN.strangerInBand,
+            recipient: MERIDIAN.beneficiaries.strangerInBand,
             amount: '20',
           },
         ]),
       );
       const outcome = report.outcomes[0]!;
-      // 20 is inside the autonomous limit, but a stranger has never been paid,
-      // so the class falls to the controller and the agent may not sign it.
-      assert.notEqual(outcome.decision.authorityClass, 'autonomous');
-      assert.equal(outcome.decision.authorityClass, 'conditional');
-      assert.match(outcome.decision.authorityReason, /has never been paid/);
-      assert.equal(outcome.execution?.status, 'awaiting_authorization');
-      assert.equal(h.signer.signed.length, 0, 'the agent key was never used');
-      assert.equal(h.module.submitted.length, 0, 'nothing was signed or submitted');
+      // 20 is the autonomous limit, and a stranger has never been paid. The
+      // contract accepts neither key in that band (`RecipientNotEstablished` /
+      // `WrongSigner`), so the honest verdict is a denial, not a hand-off.
+      assert.equal(outcome.decision.authorityClass, 'autonomous');
+      assert.equal(outcome.decision.allowed, false);
+      assert.equal(outcome.decision.code, 'AUTONOMOUS_STRANGER');
+      assert.match(outcome.decision.reason, /never been paid/);
+      assert.equal(outcome.execution, undefined);
+      assert.equal(h.module.submitted.length, 0, 'no payment was submitted');
       assert.equal(h.balance(), before, 'treasury untouched');
     });
   });
 
-  test('a first payment to a new supplier becomes a controller-signed payment', async () => {
+  test('a first payment to a new supplier above the band is controller-signed', async () => {
     await withMeridian(
       async (h) => {
         const report = await h.runOnce(
@@ -115,7 +116,7 @@ describe('authority — the engine derives the class, never the model', () => {
             {
               obligationId: MERIDIAN.stranger,
               recipient: MERIDIAN.beneficiaries.stranger,
-              amount: '20',
+              amount: '30',
             },
           ]),
         );
@@ -254,30 +255,30 @@ describe('authority — v1 is the zero limit, not a special case', () => {
 
   test('the model cannot buy autonomy by writing a smaller amount', async () => {
     await withMeridian(async (h) => {
-      // 19.999999 is inside the 20 autonomous limit; the recipient is what
-      // decides, and the policy engine derives that from paidCount, not from
-      // anything the model said.
+      // 19.999999 is inside the 20 autonomous limit, and the recipient has
+      // never been paid. Policy derives that from paidCount, not from anything
+      // the model said, so the payment is refused rather than signed.
       const report = await h.runOnce(
         proposing([
           { obligationId: MERIDIAN.stranger, recipient: MERIDIAN.beneficiaries.stranger, amount: '19.999999' },
         ]),
       );
-      assert.equal(report.outcomes[0]!.decision.authorityClass, 'conditional');
-      assert.equal(h.signer.signed.length, 0);
+      assert.equal(report.outcomes[0]!.decision.code, 'AUTONOMOUS_STRANGER');
+      assert.equal(h.module.submitted.length, 0);
     });
   });
 });
 
 describe('authority — the contract gate holds without the policy engine', () => {
-  test('the mock module refuses an agent-signed stranger with AutonomousRecipientNotPaid', async () => {
+  test('the mock module refuses an agent-signed stranger with RecipientNotEstablished', async () => {
     await withMeridian(async (h) => {
       const approval = {
         companyId: 1n,
         controlVersion: h.chain.state.controlVersion,
         treasury: MERIDIAN.company,
         requestId: `0x${'22'.repeat(32)}` as const,
-        obligationId: 4002n,
-        recipient: MERIDIAN.beneficiaries.stranger,
+        obligationId: 4005n,
+        recipient: MERIDIAN.beneficiaries.strangerInBand,
         asset: TUSD8 as `0x${string}`,
         amount: tusd(20),
         mandateId: 3n,
@@ -292,7 +293,7 @@ describe('authority — the contract gate holds without the policy engine', () =
       });
       const receipt = await h.module.waitForReceipt(txHash, { timeoutMs: 10 });
       assert.equal(receipt?.status, 'reverted');
-      assert.equal(receipt?.revertReason, 'AutonomousRecipientNotPaid');
+      assert.equal(receipt?.revertReason, 'RecipientNotEstablished');
       assert.equal(h.balance(), tusd(500), 'no money moved');
     });
   });

@@ -41,19 +41,24 @@ from the mandate and chain state — never by the model, whose only output is in
 
 | Class | When | Who signs |
 |---|---|---|
-| **Autonomous** | `amount <= mandate.autonomousLimit` **and** this company has settled a payment to this recipient before (`ExecutionModule.paidCount(recipient) > 0`) | the agent's own key |
+| **Autonomous** | `amount <= mandate.autonomousLimit`, and this company has settled a payment to this recipient before (`ExecutionModule.paidCount(recipient) > 0`) | the agent's own key |
 | **Conditional** | `amount <= mandate.conditionalLimit` | the controller's key |
 | **Human** | above the conditional limit | the controller's key, and the obligation must have been proposed by the controller |
 
 Two properties make this safe rather than decorative.
 
-**The autonomous path is narrow on purpose.** A payment inside the autonomous limit
-to an address the company has never paid is *not* autonomous: the class falls back
-to the controller. A hijacked agent therefore cannot pay an attacker on its own —
-the only addresses it can pay alone are the ones the company has already approved.
-`test/injection.test.ts` widens a mandate until the injected 100 tUSD8 would be
-autonomous on amount alone, and asserts it still is not, because `0xdead` has never
-been paid.
+**The autonomous path is narrow on purpose.** The contract decides the band by
+amount alone, and inside the autonomous band it accepts only the agent's signature —
+and only to a payee this company has already paid (`RecipientNotEstablished`
+otherwise). The controller's signature is refused there too (`WrongSigner`). So a
+payment inside the autonomous limit to a stranger has no valid signer at all, and
+the runtime refuses it rather than routing it to a key the contract will reject.
+
+That is what bounds a hijacked agent: the only addresses it can pay alone are the
+ones the company has already approved, and it cannot reach a stranger without a
+human changing the mandate. `test/injection.test.ts` widens a mandate until the
+injected 100 tUSD8 sits inside the autonomous band, and asserts the payment is
+still refused and nothing is submitted.
 
 **The AI cannot originate its own exceptional payment.** Above the conditional
 limit, the contract requires the obligation to have been proposed by the
