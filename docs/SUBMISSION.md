@@ -176,7 +176,7 @@ explorer links to `out/live-northstar.md`.
 | ~~Live deployment~~ **cleared** | — | — | Nine contracts deployed and verified; scenario run with two status-0 refusals on chain |
 | No GitHub remote | Deliverable 1 unmet; no public link to submit | Victory — create `programmable-company-os` under their account, or grant repo-creation access | The submission form itself |
 | `web/` not merged | Criterion 1 (UX, 15 points) rests on a package that does not exist yet. The runtime half is settled: 136 tests pass and its demo reproduces from the handoff tarball. | The thread that owns `web/` | Demo beat 5's console shot, criterion 1 |
-| No video recorded | Deliverable 2 of the form is empty | Whoever records; [docs/DEMO.md](DEMO.md) is the script | Criterion 2 |
+| ~~No video recorded~~ | **Recorded**: [docs/fisc-demo.mp4](fisc-demo.mp4) — 22s walkthrough of the live console, both companies, both verdicts | — | Criterion 2 |
 | Live demo attendance, Dec 15 06:00 UTC | A recorded video cannot substitute | Victory | Eligibility |
 
 ---

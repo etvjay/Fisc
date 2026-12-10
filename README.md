@@ -5,8 +5,11 @@
 An AI CFO that pays a company's contractors from an onchain treasury — and cannot exceed the spending
 caps the company set, or spend at all once its mandate is revoked.
 
+**Live console:** [web/index.html](web/index.html) — reads the chain in your browser, no build, no key.
+
 Full documentation: [docs/README.md](docs/README.md) · Threat model: [docs/SECURITY.md](docs/SECURITY.md) ·
-Demo script: [docs/DEMO.md](docs/DEMO.md) · Submission checklist: [docs/SUBMISSION.md](docs/SUBMISSION.md)
+Demo script: [docs/DEMO.md](docs/DEMO.md) · Submission checklist: [docs/SUBMISSION.md](docs/SUBMISSION.md) ·
+Demo video: [docs/fisc-demo.mp4](docs/fisc-demo.mp4)
 
 ## Live on QDay Aevum testnet (chain 44005)
 
