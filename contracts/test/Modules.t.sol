@@ -332,7 +332,7 @@ contract ModulesTest is BaseTest {
         uint256 id = _obligationA(_requestId("ms"), contractor, 1e6);
         vm.prank(controllerA);
         vm.expectRevert(abi.encodeWithSelector(ObligationManager.NotExecutionModule.selector, companyA));
-        obligations.markSettled(id);
+        obligations.markSettled(id, 1e6);
     }
 
     function test_cancelled_obligation_cannot_settle() public {
@@ -353,14 +353,17 @@ contract ModulesTest is BaseTest {
     }
 
     function test_payment_must_match_obligation_terms() public {
-        // Approved obligation for 10; an approval (validly signed) for 5 over it must fail on the
-        // obligation term check, not the signature.
+        // Approved obligation for 10. A validly signed approval for 15 is more than the remainder,
+        // so it must fail on the obligation's remainder check, not on the signature. (A smaller
+        // amount is no longer a mismatch: settlement is partial by design.)
         uint256 id = _obligationA(_requestId("terms"), contractor, 10e6);
-        PaymentApprovalLib.PaymentApproval memory approval = _approvalA(id, _requestId("terms"), contractor, 5e6);
+        PaymentApprovalLib.PaymentApproval memory approval = _approvalA(id, _requestId("terms"), contractor, 15e6);
         bytes memory sig = _sign(controllerAKey, moduleA.approvalDigest(approval));
 
         vm.prank(agentKeyA);
-        vm.expectRevert(ObligationManager.SettlementTermMismatch.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(ObligationManager.SettlementExceedsRemainder.selector, 15e6, 10e6)
+        );
         moduleA.executePayment(approval, sig);
     }
 

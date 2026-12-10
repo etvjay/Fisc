@@ -69,3 +69,30 @@ remote; a judge on a locked-down machine should not have to fight that.
 **Cost to reverse.** Trivial; delete `lib/` and `forge install` again.
 
 **Guard.** `VERSIONS.md` records exact commits; `test/Meta.t.sol` pins the EIP-712 typehash string.
+
+## D6 — Partial settlement is an explicit `PartiallySettled` status, appended last
+
+**Why.** The brief offers a dispute state or an explicit partial representation. The dispute state was
+rejected: nothing in the settlement model needs one, and inventing a dispute workflow the money path
+does not consult would be a label. Between "infer partial from `settledAmount`" and "say it in the
+status", the status wins because a reader of `obligationOf` gets the truth from one field and
+`requireSettleable` checks one list of settleable states rather than a state plus a numeric range.
+
+**Compatibility.** The member is appended AFTER `Cancelled`, so every pre-existing ordinal —
+`Settled == 4`, `Cancelled == 5` — decodes exactly as before in the indexer and the runtime. Inserting
+it beside `Settled` would have silently renumbered `Cancelled`.
+
+**Evidence.** `test_settlement_accumulates_and_only_the_last_slice_is_terminal`,
+`test_over_settlement_reverts_and_moves_nothing`, `invariant_statusMatchesTheRemainder` (status equals
+the remainder on every state the fuzzer reaches), `invariant_settlementsNeverExceedTheTotal`.
+
+**Cost to reverse.** Two enum ordinals move if anyone reorders it; a client that hardcoded
+`status == 5` for Cancelled breaks. Local change otherwise.
+
+**Guard.** `invariant_statusMatchesTheRemainder` fails the moment the status and the arithmetic drift.
+
+**What this does not weaken.** `approval.amount` was already charged to every cap as its own payment
+(the per-tx cap applies per call), so paying a large obligation in slices is not a new bypass: it is
+the same per-call gate applied to a smaller amount, and the daily/monthly/recipient counters see every
+slice. The alternative — treating `approval.amount == totalAmount` as the only legal settlement — is
+what made an obligation larger than the per-tx cap unsettleable at all.

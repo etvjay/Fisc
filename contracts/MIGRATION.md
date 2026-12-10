@@ -105,3 +105,29 @@ event AssetCapSet(uint256 indexed mandateId, address indexed asset, uint256 cap)
 and `conditionalLimit = perTxCap`, which is exactly v1's "the controller signs every payment". The
 89 v1 tests run against v2 unchanged because of this, which is the cheapest proof that the
 compatibility shim is faithful rather than approximately right.
+
+# v3 → v4 — settlement depth
+
+Partial settlement, recurring obligations, multi-asset mandates. The `PaymentApproval` EIP-712 struct
+is **unchanged**, so the domain version stays `("ProgrammableCompanyOS", "1")` and a v3 approval digest
+is still valid against a v4 module. Every change below is in the obligation record, the schedule
+surface, or the mandate's internal cap storage.
+
+## Breaking for a client that calls these directly
+
+| # | Contract | Change | What a client must do |
+|---|---|---|---|
+| 1 | `ObligationManager` | `markSettled(uint256)` → `markSettled(uint256 obligationId, uint256 amount)`. ExecutionModule only; `amount` is the size of this settlement. | Pass the settled amount. A caller that passed only the id will not compile. |
+| 2 | `ObligationManager` | `requireSettleable(..., uint256 totalAmount)` now reads its last argument as the **settlement amount** and checks it against the remaining balance, not the total. | Pass the amount being paid. Passing `totalAmount` after a partial settlement now reverts `SettlementExceedsRemainder`. |
+| 3 | `ObligationManager` | `Status` gains `PartiallySettled`, appended after `Cancelled`. Ordinals `None..Cancelled` are unchanged (`Settled == 4`, `Cancelled == 5`). | Decode the new ordinal or, better, compare against the enum. A status of `6` now exists. |
+| 4 | `MandateRegistry` | `Mandate.perTxCap/dailyCap/monthlyCap` describe the mandate's **primary** asset. Caps for every covered asset (including the primary) live in `assetPolicyOf(mandateId, asset)`. | Read per-asset caps from `assetPolicyOf`, not from `mandateOf`, when the mandate may span assets. `mandateOf` decoding is unchanged. |
+
+## Behaviour a client will notice even though no signature moved
+
+- A settlement smaller than the remainder now **succeeds** instead of reverting `SettlementTermMismatch`.
+  The refusal for an amount above the remainder is `SettlementExceedsRemainder(amount, remaining)`.
+- `ObligationSettled` fires once per settlement, not once per obligation. `settledAmount` in the event is
+  cumulative; `totalAmount` is the obligation's total.
+- `cancel` is now reachable from `PartiallySettled` as well as `Proposed/Approved/Funded`.
+- `requireSettleable` no longer rejects a settlement whose amount differs from the obligation total; it
+  still rejects a mismatched `beneficiary`, `asset` or `requestId` with `SettlementTermMismatch`.

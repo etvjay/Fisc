@@ -8,10 +8,18 @@ import {AppointmentRegistry} from "./AppointmentRegistry.sol";
 
 /// @title ObligationManager
 /// @notice A payment obligation owed by a company to a beneficiary, and its settlement lifecycle.
-/// @dev State machine (SPEC 5.6): Proposed -> Approved -> Funded -> Settled, with Cancelled reachable
-///      from any non-terminal state. Settlement is terminal and one-shot: `markSettled` is callable
-///      only by the company's ExecutionModule and only from Approved or Funded, so a second
-///      settlement attempt on the same obligation — or on the same requestId — always reverts.
+/// @dev State machine (SPEC 5.6): Proposed -> Approved -> Funded -> (PartiallySettled*) -> Settled,
+///      with Cancelled reachable from any state that is not fully settled. Settlement is callable
+///      only by the company's ExecutionModule.
+///
+///      Partial settlement is explicit. Each `markSettled(id, amount)` adds to `settledAmount` and
+///      moves the obligation to `PartiallySettled` while a remainder is outstanding; only the call
+///      that brings `settledAmount` to `totalAmount` reaches terminal `Settled`. `PartiallySettled`
+///      is its own status rather than an inference from `settledAmount` for two reasons: a reader of
+///      `obligationOf` learns the truth without arithmetic, and `requireSettleable` then has one
+///      status list to check instead of a status plus a range. It was appended at the END of the
+///      enum so every pre-existing ordinal (`Settled == 4`, `Cancelled == 5`) still decodes the same
+///      way in the indexer and the runtime.
 ///
 ///      `Funded` is an attestation, not a gate. `markFunded` requires that the treasury actually holds
 ///      the total at that moment, so the state records that someone verified solvency rather than
@@ -20,8 +28,7 @@ import {AppointmentRegistry} from "./AppointmentRegistry.sol";
 ///      to press a button before a payment it is already permitted to make alone.
 ///
 ///      Field names follow SPEC 4.9 — `beneficiary`, `totalAmount` — because the clause is the
-///      vocabulary, and `settledAmount` is carried at zero until settlement so partial settlement can
-///      arrive later without a schema change.
+///      vocabulary.
 contract ObligationManager {
     error UnknownCompany(uint256 companyId);
     error NotController(uint256 companyId);
@@ -37,6 +44,9 @@ contract ObligationManager {
     error CategoryMismatch(bytes32 expected, bytes32 actual);
     error NotExecutionModule(uint256 companyId);
     error TreasuryUnderfunded(uint256 required, uint256 available);
+    error ZeroSettlementAmount();
+    /// @notice A settlement larger than what is still owed. This is the over-settlement guard.
+    error SettlementExceedsRemainder(uint256 amount, uint256 remaining);
 
     enum Status {
         None,
@@ -44,7 +54,8 @@ contract ObligationManager {
         Approved,
         Funded,
         Settled,
-        Cancelled
+        Cancelled,
+        PartiallySettled
     }
 
     struct Obligation {
@@ -81,6 +92,10 @@ contract ObligationManager {
     );
     event ObligationApproved(uint256 indexed obligationId, uint256 indexed companyId);
     event ObligationFunded(uint256 indexed obligationId, uint256 indexed companyId, uint256 available);
+    /// @dev Emitted for every settlement, partial or final. `settledAmount` is the CUMULATIVE figure
+    ///      after this settlement; `totalAmount` is unchanged, so `settledAmount == totalAmount` is
+    ///      the "this one finished it" test. The shape is unchanged from v3 on purpose: a partial
+    ///      settlement is a smaller cumulative number in the same event, not a new event.
     event ObligationSettled(
         uint256 indexed obligationId,
         uint256 indexed companyId,
@@ -133,28 +148,10 @@ contract ObligationManager {
         if (msg.sender != registry.controllerOf(companyId) && appointments.agentOfKey(companyId, msg.sender) == 0) {
             revert NotAgent(companyId);
         }
-        if (_obligationOfRequest[companyId][requestId] != 0) revert RequestIdTaken(requestId);
 
-        obligationId = ++obligationCount;
-        _obligations[obligationId] = Obligation({
-            obligationId: obligationId,
-            companyId: companyId,
-            beneficiary: beneficiary,
-            asset: asset,
-            totalAmount: totalAmount,
-            settledAmount: 0,
-            requestId: requestId,
-            category: category,
-            termsHash: termsHash,
-            createdBy: msg.sender,
-            dueDate: dueDate,
-            status: Status.Proposed,
-            createdAt: uint64(block.timestamp),
-            settledAt: 0
-        });
-        _obligationOfRequest[companyId][requestId] = obligationId;
-
-        emit ObligationProposed(obligationId, companyId, beneficiary, asset, totalAmount, requestId);
+        obligationId = _writeObligation(
+            companyId, requestId, beneficiary, asset, totalAmount, category, termsHash, dueDate, msg.sender, Status.Proposed
+        );
     }
 
     /// @notice Approve a proposed obligation. Controller only.
@@ -169,7 +166,7 @@ contract ObligationManager {
     /// @notice Attest that the treasury holds this obligation's total. Controller only.
     /// @dev Checks the balance at this moment and records it, so the state is evidence rather than a
     ///      label. It does not reserve funds and it does not gate settlement — a later payment can
-    ///      still drain the treasury, which `TrearyUnderfunded` would then catch at the transfer.
+    ///      still drain the treasury, which `TreasuryUnderfunded` would then catch at the transfer.
     function markFunded(uint256 obligationId) external {
         Obligation storage obligation = _require(obligationId);
         if (msg.sender != registry.controllerOf(obligation.companyId)) revert NotController(obligation.companyId);
@@ -182,34 +179,48 @@ contract ObligationManager {
         emit ObligationFunded(obligationId, obligation.companyId, available);
     }
 
-    /// @notice Mark an obligation settled. ExecutionModule only, and only once.
-    function markSettled(uint256 obligationId) external {
+    /// @notice Record a settlement of `amount` against an obligation. ExecutionModule only.
+    /// @dev `amount` is the size of THIS payment, not the obligation total. It accumulates into
+    ///      `settledAmount`; the status becomes `Settled` only when nothing remains, and
+    ///      `PartiallySettled` while a remainder does. A settlement of zero, or more than the
+    ///      remainder, reverts — so the sum of settlements can never exceed `totalAmount`.
+    function markSettled(uint256 obligationId, uint256 amount) external {
         Obligation storage obligation = _require(obligationId);
         uint256 companyId = obligation.companyId;
         if (msg.sender != registry.executionModuleOf(companyId)) revert NotExecutionModule(companyId);
-        if (obligation.status != Status.Approved && obligation.status != Status.Funded) {
-            revert InvalidStatus(obligationId, obligation.status);
+
+        Status current = obligation.status;
+        if (current != Status.Approved && current != Status.Funded && current != Status.PartiallySettled) {
+            revert InvalidStatus(obligationId, current);
         }
-        obligation.status = Status.Settled;
-        obligation.settledAmount = obligation.totalAmount;
+
+        uint256 remaining = obligation.totalAmount - obligation.settledAmount;
+        if (amount == 0) revert ZeroSettlementAmount();
+        if (amount > remaining) revert SettlementExceedsRemainder(amount, remaining);
+
+        uint256 settled = obligation.settledAmount + amount;
+        obligation.settledAmount = settled;
+        // The most recent settlement. It is the completion time once the status reaches `Settled`.
         obligation.settledAt = uint64(block.timestamp);
+        obligation.status = settled == obligation.totalAmount ? Status.Settled : Status.PartiallySettled;
+
         emit ObligationSettled(
-            obligationId,
-            companyId,
-            obligation.requestId,
-            obligation.beneficiary,
-            obligation.asset,
-            obligation.totalAmount,
-            obligation.settledAmount
+            obligationId, companyId, obligation.requestId, obligation.beneficiary, obligation.asset, obligation.totalAmount, settled
         );
     }
 
-    /// @notice Cancel a proposed, approved or funded obligation. Controller only, never after settlement.
+    /// @notice Cancel an obligation that still has something owed. Controller only.
+    /// @dev Reachable from Proposed, Approved, Funded and PartiallySettled. Cancelling a partially
+    ///      settled obligation abandons the remainder; the settlements already made are untouched,
+    ///      because they are money that has already moved.
     function cancel(uint256 obligationId) external {
         Obligation storage obligation = _require(obligationId);
         if (msg.sender != registry.controllerOf(obligation.companyId)) revert NotController(obligation.companyId);
         Status current = obligation.status;
-        if (current != Status.Proposed && current != Status.Approved && current != Status.Funded) {
+        if (
+            current != Status.Proposed && current != Status.Approved && current != Status.Funded
+                && current != Status.PartiallySettled
+        ) {
             revert InvalidStatus(obligationId, current);
         }
         obligation.status = Status.Cancelled;
@@ -236,28 +247,78 @@ contract ObligationManager {
         return _require(obligationId).category;
     }
 
-    /// @notice Verify that `obligationId` is settleable and matches the given terms exactly.
-    /// @dev Read-only; the ExecutionModule calls this before moving any funds.
+    /// @notice What is still owed. Zero for a settled or cancelled obligation.
+    function remainingOf(uint256 obligationId) external view returns (uint256) {
+        Obligation storage obligation = _require(obligationId);
+        if (obligation.status == Status.Settled || obligation.status == Status.Cancelled) return 0;
+        return obligation.totalAmount - obligation.settledAmount;
+    }
+
+    /// @notice Verify that `obligationId` can take a settlement of `amount` and matches the terms.
+    /// @dev Read-only; the ExecutionModule calls this before moving any funds. `amount` is the size
+    ///      of the settlement being attempted, and the check is against the REMAINDER, not the
+    ///      total, so a partially settled obligation is settleable up to what is still owned.
     function requireSettleable(
         uint256 obligationId,
         uint256 companyId,
         bytes32 requestId,
         address beneficiary,
         address asset,
-        uint256 totalAmount
+        uint256 amount
     ) external view {
         Obligation storage obligation = _require(obligationId);
         if (obligation.companyId != companyId) revert CompanyMismatch(obligationId);
-        if (obligation.status != Status.Approved && obligation.status != Status.Funded) {
-            revert InvalidStatus(obligationId, obligation.status);
+        Status current = obligation.status;
+        if (current != Status.Approved && current != Status.Funded && current != Status.PartiallySettled) {
+            revert InvalidStatus(obligationId, current);
         }
         if (obligation.requestId != requestId) revert RequestIdMismatch();
-        if (obligation.beneficiary != beneficiary || obligation.asset != asset || obligation.totalAmount != totalAmount) {
-            revert SettlementTermMismatch();
-        }
+        if (obligation.beneficiary != beneficiary || obligation.asset != asset) revert SettlementTermMismatch();
+
+        uint256 remaining = obligation.totalAmount - obligation.settledAmount;
+        if (amount == 0) revert ZeroSettlementAmount();
+        if (amount > remaining) revert SettlementExceedsRemainder(amount, remaining);
     }
 
     // --------------------------------------------------------------------- internal
+
+    /// @dev The one place an obligation is written, so `propose` and the schedule runner cannot drift
+    ///      apart in what they record.
+    function _writeObligation(
+        uint256 companyId,
+        bytes32 requestId,
+        address beneficiary,
+        address asset,
+        uint256 totalAmount,
+        bytes32 category,
+        bytes32 termsHash,
+        uint64 dueDate,
+        address createdBy,
+        Status status
+    ) private returns (uint256 obligationId) {
+        if (_obligationOfRequest[companyId][requestId] != 0) revert RequestIdTaken(requestId);
+
+        obligationId = ++obligationCount;
+        _obligations[obligationId] = Obligation({
+            obligationId: obligationId,
+            companyId: companyId,
+            beneficiary: beneficiary,
+            asset: asset,
+            totalAmount: totalAmount,
+            settledAmount: 0,
+            requestId: requestId,
+            category: category,
+            termsHash: termsHash,
+            createdBy: createdBy,
+            dueDate: dueDate,
+            status: status,
+            createdAt: uint64(block.timestamp),
+            settledAt: 0
+        });
+        _obligationOfRequest[companyId][requestId] = obligationId;
+
+        emit ObligationProposed(obligationId, companyId, beneficiary, asset, totalAmount, requestId);
+    }
 
     function _require(uint256 obligationId) private view returns (Obligation storage obligation) {
         obligation = _obligations[obligationId];

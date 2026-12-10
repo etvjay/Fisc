@@ -35,8 +35,10 @@ import {PaymentApprovalLib} from "./libraries/PaymentApprovalLib.sol";
 ///          an agent cannot bring an exceptional payment into existence even holding a signature.
 ///
 ///      The nonce is consumed and caps are charged before the transfer, and the obligation is marked
-///      settled after it; any revert unwinds all of it, so a partial settlement is impossible and a
-///      refused payment never consumes spend.
+///      settled after it; any revert unwinds all of it, so a refused payment never consumes spend.
+///      `approval.amount` is the size of THIS settlement: it is charged to the caps in full and
+///      recorded against the obligation's remainder, so an obligation larger than a per-tx cap can
+///      be paid down in slices, each slice gated on its own.
 contract ExecutionModule is EIP712, ReentrancyGuard {
     using PaymentApprovalLib for PaymentApprovalLib.PaymentApproval;
 
@@ -169,7 +171,7 @@ contract ExecutionModule is EIP712, ReentrancyGuard {
         nonceUsed[gate.signer][approval.nonce] = true;
 
         treasury.execute(approval.asset, approval.recipient, approval.amount);
-        obligations.markSettled(approval.obligationId);
+        obligations.markSettled(approval.obligationId, approval.amount);
         paidCount[approval.recipient] += 1;
 
         _recordEvidence(approval, gate, DECISION_ALLOWED);
