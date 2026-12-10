@@ -180,7 +180,9 @@ contract V4Live is Script {
         uint256 want = owed - held;
         require(usd.balanceOf(controller) >= want, "controller holds too little tUSD8 to fund the treasury");
 
+        bytes memory before_ = _snapshot(address(usd), abi.encodeCall(IERC20.balanceOf, (treasury)));
         _send(controllerKey, address(usd), abi.encodeCall(IERC20.transfer, (treasury, want)), 0);
+        _awaitAdvance(address(usd), abi.encodeCall(IERC20.balanceOf, (treasury)), before_);
 
         uint256 after_ = usd.balanceOf(treasury);
         _num("treasury tUSD8", after_);
@@ -204,9 +206,20 @@ contract V4Live is Script {
         address exec = vm.addr(execKey);
         uint256 agentId = appointments.agentOfKey(companyId, exec);
         if (agentId == 0) {
+            bytes memory countBefore = _snapshot(address(agents), abi.encodeWithSignature("agentCount()"));
             _send(controllerKey, address(agents), abi.encodeCall(AgentIdentity.register, (controller)), 0);
+            _awaitAdvance(address(agents), abi.encodeWithSignature("agentCount()"), countBefore);
             agentId = agents.agentCount();
+
+            bytes memory apBefore = _snapshot(
+                address(appointments), abi.encodeWithSignature("agentOfKey(uint256,address)", companyId, exec)
+            );
             _send(controllerKey, address(appointments), abi.encodeWithSignature("appoint(uint256,uint256,address)", companyId, agentId, exec), 0);
+            _awaitAdvance(
+                address(appointments),
+                abi.encodeWithSignature("agentOfKey(uint256,address)", companyId, exec),
+                apBefore
+            );
         } else {
             _say("agent already appointed, skipping");
         }
@@ -239,10 +252,17 @@ contract V4Live is Script {
                 ),
                 0
             );
+            // issue moves the id off zero; that is the read the rest of this step depends on.
+            _awaitAdvance(
+                address(mandates),
+                abi.encodeCall(MandateRegistry.currentMandateId, (companyId)),
+                abi.encode(uint256(0))
+            );
         } else {
             MandateRegistry.Mandate memory m = mandates.mandateOf(mandateId);
             if (m.perTxCap != PER_TX_CAP || m.dailyCap != DAILY_CAP || m.autonomousLimit != AUTONOMOUS_LIMIT) {
                 _say("existing mandate has different caps; revising it");
+                bytes memory reviseBefore = _snapshot(address(mandates), abi.encodeCall(MandateRegistry.mandateOf, (mandateId)));
                 _send(
                     controllerKey,
                     address(mandates),
@@ -260,6 +280,7 @@ contract V4Live is Script {
                     ),
                     0
                 );
+                _awaitAdvance(address(mandates), abi.encodeCall(MandateRegistry.mandateOf, (mandateId)), reviseBefore);
             } else {
                 _say("mandate already issued with these caps, skipping");
             }
@@ -294,6 +315,11 @@ contract V4Live is Script {
                     CATEGORY
                 ),
                 0
+            );
+            _awaitAdvance(
+                address(obligations),
+                abi.encodeCall(ObligationManager.obligationIdOfRequest, (companyId, REQUEST)),
+                abi.encode(uint256(0))
             );
             obligationId = obligations.obligationIdOfRequest(companyId, REQUEST);
             require(obligationId != 0, "the obligation was not created");
@@ -363,6 +389,11 @@ contract V4Live is Script {
 
         if (!module.evidence().isRecorded(digest)) {
             _send(execKey, address(module), abi.encodeCall(ExecutionModule.recordDenial, (approval, abi.encodePacked(r, s, v))), 0);
+            _awaitAdvance(
+                address(module.evidence()),
+                abi.encodeCall(EvidenceRegistry.isRecorded, (digest)),
+                abi.encode(false)
+            );
         } else {
             _say("refusal already recorded, skipping");
         }
@@ -414,11 +445,18 @@ contract V4Live is Script {
             PaymentApprovalLib.PaymentApproval memory approval = _approval(obligationId, SLICE, nonce, address(usd));
             (uint8 v, bytes32 r, bytes32 s) = vm.sign(controllerKey, module.approvalDigest(approval));
 
+            bytes memory obligationBefore =
+                _snapshot(address(obligations), abi.encodeCall(ObligationManager.obligationOf, (obligationId)));
             _send(
                 execKey,
                 address(module),
                 abi.encodeCall(ExecutionModule.executePayment, (approval, abi.encodePacked(r, s, v))),
                 0
+            );
+            _awaitAdvance(
+                address(obligations),
+                abi.encodeCall(ObligationManager.obligationOf, (obligationId)),
+                obligationBefore
             );
 
             ObligationManager.Obligation memory o = obligations.obligationOf(obligationId);
@@ -492,6 +530,7 @@ contract V4Live is Script {
 
         uint256 now_ = _chainTimestamp();
         if (sid == 0) {
+            bytes memory countBefore = _snapshot(address(obligations), abi.encodeWithSignature("scheduleCount()"));
             _send(
                 controllerKey,
                 address(obligations),
@@ -501,6 +540,7 @@ contract V4Live is Script {
                 ),
                 0
             );
+            _awaitAdvance(address(obligations), abi.encodeWithSignature("scheduleCount()"), countBefore);
             sid = obligations.scheduleCount();
             _num("schedule id", sid);
         } else {
@@ -513,7 +553,9 @@ contract V4Live is Script {
         uint256 payeeBefore = usd.balanceOf(payee);
 
         if (before_.runsDone == 0) {
+            bytes memory schedBefore = _snapshot(address(obligations), abi.encodeCall(ObligationManager.scheduleOf, (sid)));
             _send(controllerKey, address(obligations), abi.encodeCall(ObligationManager.runSchedule, (sid)), 0);
+            _awaitAdvance(address(obligations), abi.encodeCall(ObligationManager.scheduleOf, (sid)), schedBefore);
         } else {
             _say("schedule already ran, skipping the run");
         }
@@ -560,6 +602,11 @@ contract V4Live is Script {
                 abi.encodeCall(AcquisitionManager.propose, (companyId, acquirer, address(0), 0, TERMS, uint64(now_ + 2 days))),
                 0
             );
+            _awaitAdvance(
+                address(acquisition),
+                abi.encodeCall(AcquisitionManager.liveProposalOf, (companyId)),
+                abi.encode(address(0))
+            );
             proposalId = acquisition.liveProposalOf(companyId);
             require(proposalId != 0, "the acquisition was not created");
             _num("proposal id", proposalId);
@@ -577,8 +624,16 @@ contract V4Live is Script {
                 abi.encodeCall(AcquisitionManager.grantDueDiligence, (companyId, acquirer, DILIGENCE_SCOPE, uint64(now_ + 1 days))),
                 0
             );
+            _awaitAdvance(
+                address(acquisition),
+                abi.encodeCall(AcquisitionManager.isDueDiligenceLive, (proposalId, acquirer, DILIGENCE_SCOPE)),
+                abi.encode(false)
+            );
             _bool("due diligence live", acquisition.isDueDiligenceLive(proposalId, acquirer, DILIGENCE_SCOPE));
+
+            bytes memory phaseBefore = _snapshot(address(acquisition), abi.encodeCall(AcquisitionManager.proposalOf, (proposalId)));
             _send(controllerKey, address(acquisition), abi.encodeCall(AcquisitionManager.approve, (companyId)), 0);
+            _awaitAdvance(address(acquisition), abi.encodeCall(AcquisitionManager.proposalOf, (proposalId)), phaseBefore);
             p = acquisition.proposalOf(proposalId);
             _num("approval epoch", p.approvalEpoch);
             _phase(proposalId, AcquisitionManager.Phase.Approved);
@@ -587,12 +642,15 @@ contract V4Live is Script {
 
         if (p.phase == AcquisitionManager.Phase.Approved) {
             bytes32 considerationHash = keccak256("fisc.v4.consideration.offchain-reference");
+            bytes memory beforeConsideration =
+                _snapshot(address(acquisition), abi.encodeCall(AcquisitionManager.proposalOf, (proposalId)));
             _send(
                 controllerKey,
                 address(acquisition),
                 abi.encodeCall(AcquisitionManager.recordConsideration, (companyId, address(0), 0, false, considerationHash)),
                 0
             );
+            _awaitAdvance(address(acquisition), abi.encodeCall(AcquisitionManager.proposalOf, (proposalId)), beforeConsideration);
             p = acquisition.proposalOf(proposalId);
             _bytes32("consideration hash", p.considerationHash);
             _phase(proposalId, AcquisitionManager.Phase.SettlementPending);
@@ -601,14 +659,20 @@ contract V4Live is Script {
         if (p.phase == AcquisitionManager.Phase.SettlementPending) {
             _retireLiveAppointments();
 
+            bytes memory beforeReconcile =
+                _snapshot(address(acquisition), abi.encodeCall(AcquisitionManager.proposalOf, (proposalId)));
             _send(controllerKey, address(acquisition), abi.encodeCall(AcquisitionManager.reconcile, (companyId)), 0);
+            _awaitAdvance(address(acquisition), abi.encodeCall(AcquisitionManager.proposalOf, (proposalId)), beforeReconcile);
             p = acquisition.proposalOf(proposalId);
             _bytes32("reconciliation hash", p.reconciliationHash);
             _num("open obligations at reconciliation", p.reconciledObligations);
             _phase(proposalId, AcquisitionManager.Phase.Reconciled);
 
             if (p.authoritiesFrozenAt == 0) {
+                bytes memory beforeFreeze =
+                    _snapshot(address(acquisition), abi.encodeCall(AcquisitionManager.proposalOf, (proposalId)));
                 _send(controllerKey, address(acquisition), abi.encodeCall(AcquisitionManager.freezeAuthorities, (companyId)), 0);
+                _awaitAdvance(address(acquisition), abi.encodeCall(AcquisitionManager.proposalOf, (proposalId)), beforeFreeze);
             } else {
                 _say("authorities already frozen, skipping");
             }
@@ -624,6 +688,11 @@ contract V4Live is Script {
             _say("proposing a nominee the live approval does not name: the gate must refuse it");
             if (pending == address(0)) {
                 _send(controllerKey, address(governance), abi.encodeCall(FounderGovernance.proposeFounder, (companyId, rogue)), 0);
+                _awaitAdvance(
+                    address(governance),
+                    abi.encodeCall(FounderGovernance.pendingFounderOf, (companyId)),
+                    abi.encode(address(0))
+                );
             } else {
                 _say("the wrong nominee is already proposed, resuming");
             }
@@ -657,6 +726,11 @@ contract V4Live is Script {
             require(governance.pendingFounderOf(companyId) == rogue, "a refused acceptance cleared the proposal");
 
             _send(controllerKey, address(governance), abi.encodeCall(FounderGovernance.cancelFounderTransfer, (companyId)), 0);
+            _awaitAdvance(
+                address(governance),
+                abi.encodeCall(FounderGovernance.pendingFounderOf, (companyId)),
+                abi.encode(rogue)
+            );
             require(governance.pendingFounderOf(companyId) == address(0), "the wrong proposal was not withdrawn");
         }
 
@@ -665,11 +739,21 @@ contract V4Live is Script {
             if (governance.pendingFounderOf(companyId) != acquirer) {
                 if (_nativeBalance(acquirer) < 0.002 ether) _fundGas(acquirer, 0.004 ether);
                 _send(controllerKey, address(governance), abi.encodeCall(FounderGovernance.proposeFounder, (companyId, acquirer)), 0);
+                _awaitAdvance(
+                    address(governance),
+                    abi.encodeCall(FounderGovernance.pendingFounderOf, (companyId)),
+                    abi.encode(address(0))
+                );
                 _addr("pending nominee", governance.pendingFounderOf(companyId));
             }
             _waitForReadyAt(companyId);
             string memory handover =
                 _send(acquirerKey, address(governance), abi.encodeCall(FounderGovernance.acceptFounder, (companyId)), 0);
+            _awaitAdvance(
+                address(registry),
+                abi.encodeCall(CompanyRegistry.controllerOf, (companyId)),
+                abi.encode(controller)
+            );
             _addr("controller after the handover", registry.controllerOf(companyId));
             require(registry.controllerOf(companyId) == acquirer, "the handover did not move control");
             _num("controlVersion after the handover", registry.controlVersion(companyId));
@@ -682,6 +766,8 @@ contract V4Live is Script {
         MandateRegistry.Mandate memory current = mandates.mandateOf(mandates.currentMandateId(companyId));
         if (current.issuedAtControlVersion <= p.approvalEpoch) {
             uint256 now_ = _chainTimestamp();
+            bytes memory charterBefore =
+                _snapshot(address(mandates), abi.encodeCall(MandateRegistry.currentMandateId, (companyId)));
             _send(
                 acquirerKey,
                 address(mandates),
@@ -699,6 +785,11 @@ contract V4Live is Script {
                 ),
                 0
             );
+            _awaitAdvance(
+                address(mandates),
+                abi.encodeCall(MandateRegistry.currentMandateId, (companyId)),
+                charterBefore
+            );
             current = mandates.mandateOf(mandates.currentMandateId(companyId));
             _num("re-chartered mandate id", current.mandateId);
             _num("re-chartered at control version", current.issuedAtControlVersion);
@@ -708,6 +799,11 @@ contract V4Live is Script {
         if (acquisition.phaseOf(proposalId) == AcquisitionManager.Phase.Reconciled) {
             _retireLiveAppointments();
             string memory completed = _send(acquirerKey, address(acquisition), abi.encodeCall(AcquisitionManager.complete, (companyId)), 0);
+            _awaitAdvance(
+                address(acquisition),
+                abi.encodeCall(AcquisitionManager.phaseOf, (proposalId)),
+                abi.encode(uint8(AcquisitionManager.Phase.Reconciled))
+            );
             _phase(proposalId, AcquisitionManager.Phase.Completed);
             AcquisitionManager.Proposal memory done = acquisition.proposalOf(proposalId);
             _num("transfer epoch", done.transferEpoch);
@@ -775,7 +871,9 @@ contract V4Live is Script {
 
         _waitForReadyAt(id);
         uint256 treasuryBefore = usd.balanceOf(treasury2);
+        bytes memory controllerBefore = _snapshot(address(registry), abi.encodeCall(CompanyRegistry.controllerOf, (id)));
         string memory hash = _send(rotationKey, address(governance), abi.encodeCall(FounderGovernance.acceptFounder, (id)), 0);
+        _awaitAdvance(address(registry), abi.encodeCall(CompanyRegistry.controllerOf, (id)), controllerBefore);
 
         _addr("controller of company 2", registry.controllerOf(id));
         _num("controlVersion of company 2", registry.controlVersion(id));
@@ -1011,6 +1109,35 @@ contract V4Live is Script {
     ///      including `block.timestamp`, so no assertion rests on this script's own bookkeeping.
     function _refresh() internal {
         vm.createSelectFork(rpcUrl);
+    }
+
+    /// @dev Reads a call's raw return, for the pre-send baselines below.
+    function _snapshot(address to, bytes memory callData) internal view returns (bytes memory) {
+        (bool ok, bytes memory ret) = to.staticcall(callData);
+        require(ok, string.concat("read failed at ", vm.toString(to)));
+        return ret;
+    }
+
+    /// @dev After a send, waits until the exact value the next assertion will check has moved, then
+    ///      returns it. The node is load balanced, so a read can be answered by a replica that has
+    ///      not yet seen the block the transaction just landed in: awaiting the sender's nonce is not
+    ///      enough, because the read that follows can be served by a different replica than the one
+    ///      that answered the nonce. Polling the value itself is the only read that proves the block
+    ///      is being served. The assertion that follows is untouched and still demands the exact
+    ///      figure, so a payment that never landed still fails — this only waits for the answer.
+    function _awaitAdvance(address to, bytes memory callData, bytes memory before)
+        internal
+        returns (bytes memory)
+    {
+        for (uint256 t = 0; t < 120; ++t) {
+            _refresh();
+            (bool ok, bytes memory now_) = to.staticcall(callData);
+            if (ok && keccak256(now_) != keccak256(before)) return now_;
+            // A cheap round trip on the same connection, so the loop cannot spin on one cached view.
+            _rpc("eth_blockNumber", "[]");
+            vm.sleep(1_000);
+        }
+        revert(string.concat("the node never served the block that moved ", vm.toString(to)));
     }
 
     function _estimateGas(address from, address to, bytes memory data) internal returns (uint256) {
