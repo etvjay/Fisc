@@ -934,8 +934,8 @@ contract V4Live is Script {
         bytes[] memory signed = new bytes[](9);
         for (uint256 i = 0; i < 6; ++i) signed[i] = fields[i];
         signed[6] = _rlpUint(vChain);
-        signed[7] = _rlpBytes(abi.encodePacked(r));
-        signed[8] = _rlpBytes(abi.encodePacked(s));
+        signed[7] = _rlpUint(uint256(r));
+        signed[8] = _rlpUint(uint256(s));
 
         bytes memory hashBytes = _rpc("eth_sendRawTransaction", string.concat("[\"", vm.toString(_rlpList(signed)), "\"]"));
         string memory hash = vm.toString(abi.decode(hashBytes, (bytes32)));
@@ -1165,8 +1165,8 @@ contract V4Live is Script {
         bytes[] memory signed = new bytes[](9);
         for (uint256 i = 0; i < 6; ++i) signed[i] = fields[i];
         signed[6] = _rlpUint(block.chainid * 2 + 35 + (v - 27));
-        signed[7] = _rlpBytes(abi.encodePacked(r));
-        signed[8] = _rlpBytes(abi.encodePacked(s));
+        signed[7] = _rlpUint(uint256(r));
+        signed[8] = _rlpUint(uint256(s));
         bytes memory hashBytes = _rpc("eth_sendRawTransaction", string.concat("[\"", vm.toString(_rlpList(signed)), "\"]"));
         string memory hash = vm.toString(abi.decode(hashBytes, (bytes32)));
         _awaitNonce(from, nonce);
