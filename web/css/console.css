@@ -350,3 +350,7 @@ button.nofn { border-style: dashed; }
 /* The loading skeleton keeps the geometry of the cards it becomes: the figure line and the three
  * label rows are the same heights the rendered card uses, so a slow read does not reflow the grid. */
 .card.sk-card { min-height: 297px; }
+
+/* A first child's top margin must not collapse through the screen box: that silent 9px is the only
+ * layout shift left between the skeleton and the rendered screen. */
+#screen { display: flow-root; }

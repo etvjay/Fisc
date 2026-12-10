@@ -181,7 +181,8 @@ Rendered headlessly with Chromium at 1440 px and 390 px, on both companies, with
 
 - zero page errors, zero console errors, no failed requests beyond the favicon;
 - no horizontal page overflow and no overlapping cards at either width;
-- no clipped table cell, no text below 11 px;
+- no clipped table cell, no text below 11 px; CLS 0.0000 on the console (the skeleton's card boxes and
+  the rendered card boxes are the same rectangles), down from 0.0002 / 1 shift;
 - **contrast measured from the rendered DOM, not the palette.** `node web/tools/render-check.mjs
   --pairs` walks every text node in both pages, composites its colour onto the opaque background
   behind it (a `data-contrast-bg` declaration covers the two gradient surfaces), and fails below
