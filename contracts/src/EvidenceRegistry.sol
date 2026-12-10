@@ -38,6 +38,12 @@ contract EvidenceRegistry {
         uint8 decision;
         uint8 authorityClass;
         uint64 recordedAt;
+        /// @dev The governance rule set in force (rotation delay, controller topology) at the moment
+        ///      of the decision. Version kinds 4 and 6 of SPEC 9 that are not in the approval digest.
+        uint64 governanceVersion;
+        /// @dev The agent software/configuration the controller approved for this appointment. A
+        ///      settlement names the software that proposed it, not only the key that submitted it.
+        bytes32 agentImplementationVersion;
     }
 
     CompanyRegistry public immutable registry;
@@ -79,7 +85,9 @@ contract EvidenceRegistry {
             storageRef: e.storageRef,
             decision: e.decision,
             authorityClass: e.authorityClass,
-            recordedAt: uint64(block.timestamp)
+            recordedAt: uint64(block.timestamp),
+            governanceVersion: e.governanceVersion,
+            agentImplementationVersion: e.agentImplementationVersion
         });
         _byCompany[e.companyId].push(e.settlementDigest);
         recordCount += 1;

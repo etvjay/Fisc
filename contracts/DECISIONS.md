@@ -69,3 +69,77 @@ remote; a judge on a locked-down machine should not have to fight that.
 **Cost to reverse.** Trivial; delete `lib/` and `forge install` again.
 
 **Guard.** `VERSIONS.md` records exact commits; `test/Meta.t.sol` pins the EIP-712 typehash string.
+
+## D6 — A contract controller is verified through EIP-1271, and the verifier is chosen by the authority
+
+**Why.** `ecrecover` alone meant a company could only be owned by a key, so a Safe or a board could
+not hold a company at all. The replacement is not "try EIP-1271, else fall back to `ecrecover`": the
+authority's own shape decides. An address with code is asked through EIP-1271 and nothing else; an
+address without code must have produced an ECDSA signature. A fallback in either direction is the
+classic confusion — a 65-byte blob offered to a contract read as a key signature, or a contract made
+to stand in for a key it does not hold.
+
+**Evidence.** `test_a_65_byte_signature_cannot_satisfy_a_contract_controller`,
+`test_a_contract_returning_the_wrong_magic_value_is_refused`, `test_a_contract_that_reverts_is_refused`,
+`test_a_contract_with_no_return_value_is_refused`, `test_a_contract_without_the_interface_is_refused`,
+`test_an_address_with_no_code_is_held_to_ecdsa`.
+
+**Cost to reverse.** Local change in `AuthoritySignature`, which every signature check goes through.
+
+**Guard.** The verifier lives in one library with no other callers than `ExecutionModule._verifiedSigner`;
+the truth-table test asserts both directions of the rule.
+
+## D7 — Founder rotation matures for a delay, and each proposal snapshots its own window
+
+**Why.** Two-step rotation with no delay is a one-step transfer with extra steps: the nominee accepts
+the instant it is named. The delay is the window in which a founder can see a proposal they did not
+make and withdraw it.
+
+**Why the window is snapshotted rather than read at acceptance.** If acceptance read the live delay, a
+founder could propose at the long delay and cut it to zero before the nominee accepted — minting an
+instant transfer out of a slow one. `test_a_shorter_timelock_does_not_shorten_a_live_proposal` fails
+if the snapshot is removed.
+
+**Cost to reverse.** Local change in `FounderGovernance`; existing proposals expire rather than migrate.
+
+**Guard.** `test_accept_before_the_delay_reverts`, `test_accept_after_expiry_reverts`,
+`test_an_expired_proposal_cannot_be_revived_by_the_nominee`.
+
+## D8 — `governanceVersion` is committed per settlement, not into the approval digest
+
+**Why.** SPEC 9 asks for a governance version that moves when the rules change. Binding it to what a
+controller signs would require either a new `PaymentApproval` field or a domain version bump, and both
+void every approval already signed — `MetaTest` freezes the typehash and the domain for that reason.
+
+It is also the wrong binding. A governance change (a rotation delay, a controller topology) does not
+move authority: no approval it invalidates would have been unsafe to honour. The control epoch already
+covers the case where authority *does* move.
+
+**What is done instead.** The registry holds `governanceVersion(companyId)`; the module exposes it as
+`governanceVersion()`; every `EvidenceRegistry` record carries the version in force at that decision,
+so "which rules governed this payment" is answerable from the chain.
+
+**Cost to reverse.** A domain version bump and a re-signing campaign for every outstanding approval.
+
+**Guard.** `test_a_governance_change_does_not_stale_a_signed_approval` pins the current choice; making
+the binding real requires changing that test on purpose.
+
+## D9 — The agent implementation version is set by the controller, on the appointment
+
+**Why.** It is a statement the company makes about the software it permits to propose payments, not a
+claim the agent makes about itself, so the controller sets it. It sits on the appointment rather than
+on `AgentIdentity` because the grant is company-scoped: the same agent can be approved for a different
+software version at two companies, and only the appointing company should be able to say which.
+
+It does not bump the control epoch — the authority the appointment carries is unchanged — so it cannot
+invalidate approvals. Re-appointing the same agent carries the version forward: a new execution key is
+not new software.
+
+**Evidence.** `test_evidence_records_the_agent_implementation_version`,
+`test_reappointment_keeps_the_implementation_version`,
+`test_setting_the_implementation_version_does_not_stale_an_approval`.
+
+**Cost to reverse.** Local change plus a redeploy.
+
+**Guard.** `test_the_controller_sets_the_agent_implementation_version` proves the operator of the
+agent cannot set it.

@@ -105,3 +105,44 @@ event AssetCapSet(uint256 indexed mandateId, address indexed asset, uint256 cap)
 and `conditionalLimit = perTxCap`, which is exactly v1's "the controller signs every payment". The
 89 v1 tests run against v2 unchanged because of this, which is the cheapest proof that the
 compatibility shim is faithful rather than approximately right.
+
+---
+
+# Authority layer — EIP-1271 controllers, rotation timelock, version kinds
+
+Everything below is additive to v3 except the two items marked breaking. The payment path is
+unchanged: `PaymentApproval` keeps its v2 shape and typehash, the EIP-712 domain stays
+`ProgrammableCompanyOS` / `1`, and `PaymentSettled` keeps its argument order.
+
+## Breaking
+
+| # | Contract | Change | What a client must do |
+|---|---|---|---|
+| 1 | `EvidenceRegistry` | `Evidence` gains `uint64 governanceVersion` and `bytes32 agentImplementationVersion` at the end. | Re-decode `evidenceOf` / `record`: 14 fields instead of 12. Both sit after `recordedAt`. |
+| 2 | `FounderGovernance` | `acceptFounder` no longer succeeds immediately. A proposal must mature for `proposeDelay` and expires after `proposalWindow`. | Read `pendingTransferOf(companyId)` for `readyAt`/`expiresAt` and wait for the first before accepting. A client that proposes and accepts in one step now gets `RotationNotYetDue`. |
+
+## Additive
+
+| # | Contract | Added |
+|---|---|---|
+| 3 | `ExecutionModule` | Contract controllers: a controller address with code is verified through EIP-1271 (`isValidSignature` returning `0x1626ba7e`) instead of `ecrecover`. New view `governanceVersion()`. Errors: a contract refusal is `InvalidApprovalSignature`; a well-formed signature by a key that is not the required authority is still `WrongSigner`. |
+| 4 | `CompanyRegistry` | `governanceVersion(companyId)`, `bumpGovernanceVersion(companyId)`; event `GovernanceVersionBumped`. Starts at 1 for every company. |
+| 5 | `FounderGovernance` | `setRotationTimelock(companyId, proposeDelay, proposalWindow)`, `timelockOf`, `pendingTransferOf`; `DEFAULT_PROPOSE_DELAY = 2 days`, `DEFAULT_PROPOSAL_WINDOW = 7 days`; errors `RotationNotYetDue`, `RotationExpired`, `InvalidTimelock`; event `RotationTimelockSet`. |
+| 6 | `AppointmentRegistry` | `setAgentImplementation(companyId, agentId, bytes32)`, `implementationVersionOf(companyId, agentId)`; event `AgentImplementationSet`. |
+| 7 | `libraries/AuthoritySignature` | `isValid(digest, signature, authority)` and `recoverOrZero(digest, signature)`. |
+| 8 | `interfaces/IERC1271` | The minimal standard interface. |
+
+## Why the governance version is not in the approval digest
+
+`PaymentApproval` is frozen (`test/Meta.t.sol` pins both the typehash and the domain), and a domain
+version bump would void every approval already signed. It is also the wrong binding: a governance
+rule change does not move authority, so it should not stale approvals the way a control-epoch change
+does. The version is readable at `CompanyRegistry.governanceVersion`, mirrored on the module as
+`governanceVersion()`, and committed per decision in the evidence record. See `DECISIONS.md` D8.
+
+## Controller signatures
+
+A company can now be owned by a contract. `controllerOf` returns that contract, so the controller-only
+calls (`pause`, `appoint`, `issue`, `propose`) must be invoked by the contract itself, typically
+through its own proposal/execution path. On the payment path the contract answers EIP-1271; the module
+never asks `ecrecover` about an address with code, and never asks EIP-1271 about an address without.

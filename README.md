@@ -24,7 +24,7 @@ The fastest way to judge this project needs no keys, no wallet and no network:
 
 ```bash
 git clone https://github.com/etvjay/Fisc.git && cd Fisc
-(cd contracts && forge test)                 # 164 tests, 17 suites, 5 invariants
+(cd contracts && forge test)                 # 199 tests, 20 suites, 5 invariants
 (cd cfo-runtime && pnpm install && pnpm verify)   # 182 tests, 52 suites
 (cd cfo-runtime && pnpm demo)                # the whole Northstar scenario, offline
 ```
@@ -527,7 +527,7 @@ web/
 ## Run it
 
 ```bash
-# Contracts. 164 tests, 17 suites, 5 invariants over a stateful fuzz campaign.
+# Contracts. 199 tests, 20 suites, 5 invariants over a stateful fuzz campaign.
 cd contracts && forge test
 
 # The runtime. 182 tests, 52 suites, plus a typecheck.
