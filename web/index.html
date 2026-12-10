@@ -161,7 +161,10 @@
       <tbody id="evidence"></tbody>
     </table>
     <div style="color:var(--dim); font-size:12px; margin-top:14px">
-      A refusal is a mined transaction with <span class="mono">status 0</span>. Anyone can look up the hash and see the cap fire.
+      A refusal is a mined transaction with <span class="mono">status 0</span>. Both refusals above revert with
+      <span class="mono">NotAppointedExecutionKey</span> — submitted by the controller, which is not the appointed
+      execution key. The contract stopped them at the caller check. The cap and the revocation are proven by the
+      test suite, not by these hashes.
     </div>
   </div>
 
@@ -275,9 +278,9 @@ function render() {
 
   const ev = [
     { step:'settle 1.0 tUSD8', hash:'0xabdb48d28dfc81e0e112778157f6de5a2ac7aecb736c31902f871c5c8bfb3eda', status:1 },
-    { step:'refuse 2.0 — per-tx cap', hash:'0x3b0f27588e26c3f7aaf8fe935020e27284162c4410b1241c261623d24736cea4', status:0 },
+    { step:'refuse — controller is not the execution key', hash:'0x3b0f27588e26c3f7aaf8fe935020e27284162c4410b1241c261623d24736cea4', status:0 },
     { step:'revoke mandate', hash:'0x0cff62f2c32ad9f72c4bdd7e71f7803f0faf71793ae8e3dc1674f221cb55b5b5', status:1 },
-    { step:'refuse after revoke', hash:'0x7d101805402746163a006ff1e556b0a452408f5146972cc0efb91f1120b926e8', status:0 },
+    { step:'refuse — same cause, after revoke', hash:'0x7d101805402746163a006ff1e556b0a452408f5146972cc0efb91f1120b926e8', status:0 },
   ];
   document.getElementById('evidence').innerHTML = ev.map(e =>
     '<tr><td>' + e.step + '</td>' +

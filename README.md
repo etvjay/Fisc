@@ -34,11 +34,19 @@ All nine verified (`solc 0.8.24+commit.e11b9ed9`) on
 | step | tx | status |
 |---|---|---|
 | settle 1.0 tUSD8 | [`0xabdb48d2…`](https://explorer-test.qday.info/tx/0xabdb48d28dfc81e0e112778157f6de5a2ac7aecb736c31902f871c5c8bfb3eda) | **1** |
-| refuse 2.0 (per-tx cap) | [`0x3b0f2758…`](https://explorer-test.qday.info/tx/0x3b0f27588e26c3f7aaf8fe935020e27284162c4410b1241c261623d24736cea4) | **0** |
+| refuse — signed by the controller, not the agent | [`0x3b0f2758…`](https://explorer-test.qday.info/tx/0x3b0f27588e26c3f7aaf8fe935020e27284162c4410b1241c261623d24736cea4) | **0** |
 | revoke mandate | [`0x0cff62f2…`](https://explorer-test.qday.info/tx/0x0cff62f2c32ad9f72c4bdd7e71f7803f0faf71793ae8e3dc1674f221cb55b5b5) | 1 |
-| refuse after revoke | [`0x7d101805…`](https://explorer-test.qday.info/tx/0x7d101805402746163a006ff1e556b0a452408f5146972cc0efb91f1120b926e8) | **0** |
+| refuse — same cause, after revoke | [`0x7d101805…`](https://explorer-test.qday.info/tx/0x7d101805402746163a006ff1e556b0a452408f5146972cc0efb91f1120b926e8) | **0** |
 
 A refusal is a mined transaction with `status 0`. Anyone can look it up.
+
+**What these two refusals actually prove, precisely.** Both revert with
+`NotAppointedExecutionKey(1, 0x001c53…6BEd)` — they were submitted by the **controller**, and the controller
+is not the appointed execution key, so the contract rejected them at the caller check, before reaching the
+cap or the revocation. That is a real refusal and a real authorisation boundary, but it is **not** the cap
+firing and **not** the revocation firing. The cap refusal and the post-revocation refusal are proven by the
+test suite (`AcceptanceTest`, `CapFuzz`) and by the offline demo; they have not been reproduced as live
+transactions. Do not read these hashes as cap evidence.
 
 ## Repository layout
 

@@ -30,7 +30,7 @@ intending it.
 |---|---|---|
 | Contracts (`contracts/src/`, `contracts/test/`, `contracts/script/`) | **Working and tested.** 89 tests across 8 suites, plus 5 invariants over a stateful fuzz campaign. | `forge test` output in [Testing](#testing) |
 | Northstar scenario, local chain | **Runs end to end.** Treasury 100 → settles 15 → 85, refuses 30 on the per-tx cap, refuses again after revocation. | [Reproduce](#reproduce) |
-| Live Aevum deployment | **Deployed, verified, and exercised.** Nine contracts on Aevum testnet 44005, every one `is_verified: true` with `solc 0.8.24`. The Northstar scenario ran against it: 1.0 tUSD8 settled, a 2.0 payment refused, the mandate revoked, the next payment refused — the two refusals are **mined transactions with `status: 0`**. | [Deployed addresses](#deployed-addresses) |
+| Live Aevum deployment | **Deployed, verified, and exercised.** Nine contracts on Aevum testnet 44005, every one `is_verified: true` with `solc 0.8.24`. A real 1.0 tUSD8 settlement and a real revocation are onchain. Two further transactions reverted onchain (`status: 0`) at the **caller** check, not at the cap — see [the precise reading](#the-refusals-are-real-but-they-are-not-cap-evidence). The cap and revocation refusals are covered by tests, not yet by live transactions. | [Deployed addresses](#deployed-addresses) |
 | AI CFO runtime (LLM → policy engine → executor) | **Built and tested in its own package** (139 tests). It is in `cfo-runtime/` in this repo. | Component status below |
 | Web interface | **In progress** in its own package. | Component status below |
 
@@ -411,13 +411,33 @@ Every hash below was read back from the chain with `eth_getTransactionReceipt`, 
 | Appoint execution key | [`0x64c05af80642e3c4d4d46f838759a625d14b97b91d4d120a2cfbad99fc2dae3a`](https://explorer-test.qday.info/tx/0x64c05af80642e3c4d4d46f838759a625d14b97b91d4d120a2cfbad99fc2dae3a) | ok | company-scoped key |
 | Issue mandate (cap 1.0) | [`0x13abfbc2e92365e3767e3a8eddd96543c9d86e26419b0d7f0714d3a5d7b1dc95`](https://explorer-test.qday.info/tx/0x13abfbc2e92365e3767e3a8eddd96543c9d86e26419b0d7f0714d3a5d7b1dc95) | ok | issued at control epoch 3 |
 | **Settle 1.0 tUSD8** | [`0xabdb48d28dfc81e0e112778157f6de5a2ac7aecb736c31902f871c5c8bfb3eda`](https://explorer-test.qday.info/tx/0xabdb48d28dfc81e0e112778157f6de5a2ac7aecb736c31902f871c5c8bfb3eda) | **ok** | treasury 5.0 → 4.0, contractor +1.0 |
-| **Refuse 2.0 on the per-tx cap** | [`0x3b0f27588e26c3f7aaf8fe935020e27284162c4410b1241c261623d24736cea4`](https://explorer-test.qday.info/tx/0x3b0f27588e26c3f7aaf8fe935020e27284162c4410b1241c261623d24736cea4) | **0 (failed)** | a real status-0 transaction on Aevum |
+| **Refused: caller is not the execution key** | [`0x3b0f27588e26c3f7aaf8fe935020e27284162c4410b1241c261623d24736cea4`](https://explorer-test.qday.info/tx/0x3b0f27588e26c3f7aaf8fe935020e27284162c4410b1241c261623d24736cea4) | **0 (failed)** | reverts `NotAppointedExecutionKey(1, 0x001c53…6BEd)` — sent by the controller, stopped at the caller check |
 | Revoke the mandate | [`0x0cff62f2c32ad9f72c4bdd7e71f7803f0faf71793ae8e3dc1674f221cb55b5b5`](https://explorer-test.qday.info/tx/0x0cff62f2c32ad9f72c4bdd7e71f7803f0faf71793ae8e3dc1674f221cb55b5b5) | ok | status → Revoked, epoch → 4 |
-| **Refuse after revocation** | [`0x7d101805402746163a006ff1e556b0a452408f5146972cc0efb91f1120b926e8`](https://explorer-test.qday.info/tx/0x7d101805402746163a006ff1e556b0a452408f5146972cc0efb91f1120b926e8) | **0 (failed)** | a real status-0 transaction on Aevum |
+| **Refused: same cause, after revoke** | [`0x7d101805402746163a006ff1e556b0a452408f5146972cc0efb91f1120b926e8`](https://explorer-test.qday.info/tx/0x7d101805402746163a006ff1e556b0a452408f5146972cc0efb91f1120b926e8) | **0 (failed)** | same revert, same cause — the revocation was not what stopped it |
 
-**The refusals are mined transactions with `status: 0`, not simulations.** Both resolve on the
-explorer. That is the strongest available answer to "show verifiable onchain activity", because a
-denial you can look up is evidence and a denial you were told about is a claim.
+**Read the refusals precisely — they are real, but they are not cap evidence.**
+
+Both mined transactions have `status: 0` and both resolve on the explorer. But replaying each at
+`block − 1` returns the same revert:
+
+```
+NotAppointedExecutionKey(1, 0x001c53d03b30014d40bEB873E391307993c16BEd)
+```
+
+They were submitted by the **controller**, and the controller is not the appointed execution key, so
+`executePayment` rejected them at the caller check — the *first* authorisation gate — before it ever
+reached the per-transaction cap or the mandate's revoked state. Writing them up as "denied on the cap"
+and "denied after revocation" would have been false, and a judge who followed the explorer link would
+have caught it.
+
+What they genuinely demonstrate is the authorisation boundary: an unappointed caller cannot move company
+funds, and the contract fails closed. What they do **not** demonstrate is the cap or the revocation
+firing onchain.
+
+**Those two properties are proven by the test suite, not by these hashes.** `AcceptanceTest` covers the
+per-transaction cap refusal and the post-revocation refusal, `CapFuzz` covers cap-bypass by splitting,
+and the offline `pnpm demo` prints both denial reasons. That is a weaker form of evidence than a live
+transaction, and this document says so instead of borrowing credibility the hashes do not carry.
 
 **The chain is currently in the revoked state, and that is the demo.** Store state read after the
 run:
