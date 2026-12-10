@@ -1,0 +1,432 @@
+# Company API
+
+The read surface over the Fisc financial indexer, plus one command that proposes a payment.
+
+Eight endpoints and `/health`, per `docs/INTERFACES.md` section 8. Read-only except
+`POST /companies/:id/run`, which does not decide anything: it forwards to the CFO runtime, which
+proposes; the policy engine and the contract decide.
+
+**Chain state is authoritative. Every cached number says so.** A response that comes from the
+indexer is labelled `"source": "projection"` and carries the block it is current to, so a caller can
+tell a cache from a fact. A caller must never treat this API as the thing that permits a payment: the
+`ExecutionModule` re-checks the appointment, mandate, caps, nonce and signature at settlement time.
+
+Every example below was captured from the live server against QDay Aevum testnet (chain `44005`) at
+block 5355684. Amounts are integer base units of `tUSD8`, **6 decimals**; `1 000 000` is `1.0 tUSD8`.
+Timestamps are RFC 3339 UTC.
+
+## Run it
+
+```bash
+cd services && pnpm install
+FISC_DB=.data/fisc.sqlite pnpm index     # backfill from block 5354230 and catch up
+FISC_DB=.data/fisc.sqlite pnpm serve     # http://127.0.0.1:8788
+```
+
+| Variable | Meaning |
+|---|---|
+| `FISC_DEPLOYMENT` | Deployment manifest. Default `deployments/aevum-testnet.json`. |
+| `FISC_DB` | SQLite file. Default `.data/fisc.sqlite`. |
+| `FISC_RPC` | Override the manifest's RPC URL. |
+| `FISC_PORT` | API port. Default `8788`. |
+| `FISC_RUNTIME_URL` | CFO runtime base URL, for `POST /companies/:id/run`. Absent disables it. |
+| `FISC_NO_CHAIN` | `1` serves strictly from the projection. |
+
+No key is read and none is needed.
+
+---
+
+## `GET /health`
+
+Liveness plus the indexer's position. `lagBlocks` is stated rather than hidden, because a caller
+deciding something needs to know how stale the projection is.
+
+```json
+{
+  "ok": true,
+  "chainId": 44005,
+  "network": "QDay Aevum Testnet",
+  "uptimeSeconds": 9,
+  "indexer": {
+    "cursorBlock": 5355684,
+    "cursorHash": "0x6c91bc5782fb23a5bceab48065ea65be030bb33783949454cd69ba671c7d2dcd",
+    "headBlock": 5355685,
+    "lagBlocks": 1,
+    "events": 35,
+    "unrecognizedEvents": 0,
+    "rpcReachable": true
+  },
+  "authority": {
+    "statement": "chain state is authoritative; projections and headroom are advisory"
+  },
+  "runtime": { "configured": true }
+}
+```
+
+`unrecognizedEvents` counts logs whose `topic0` matches no signature in the ABI table. They are kept
+raw in `chain_events` rather than dropped, so an event the indexer does not understand is visible.
+
+---
+
+## `GET /companies`
+
+Both live companies, newest id last. The full identity of a company is `GET /companies/:id`.
+
+```json
+{
+  "companies": [
+    { "companyId": "1", "tokenId": "1", "name": "Northstar Labs", "controller": "0x001c53d03b30014d40bEB873E391307993c16BEd",
+      "treasury": "0x830efE27a5ebF614de6E189e448cF60712A955EE", "executionModule": "0xBe87768E818EF642A615150FD2f5D6F64b2a3f2e",
+      "manifestVersion": 2, "createdAt": "2026-12-10T14:38:14Z", "createdBlock": 5354230,
+      "createdTx": "0xd302e2e5c4fc51f727808729b34bd838f131aa7ee6e65fe7001ed305fe337a8f" },
+    { "companyId": "2", "tokenId": "2", "name": "Northstar Ops", "...": "..." }
+  ],
+  "provenance": { "source": "projection", "indexedThroughBlock": 5355684, "lagBlocks": 0 }
+}
+```
+
+---
+
+## `GET /companies/:id`
+
+Identity, governance, control epoch, treasury and manifest version. Real response for company 1, the
+revoked exhibit:
+
+```json
+{
+  "companyId": "1",
+  "tokenId": "1",
+  "name": "Northstar Labs",
+  "controller": "0x001c53d03b30014d40bEB873E391307993c16BEd",
+  "governance": null,
+  "treasury": "0x830efE27a5ebF614de6E189e448cF60712A955EE",
+  "executionModule": "0xBe87768E818EF642A615150FD2f5D6F64b2a3f2e",
+  "manifestVersion": 2,
+  "controlVersion": "4",
+  "createdAt": "2026-12-10T14:38:14Z",
+  "createdBlock": 5354230,
+  "createdTx": "0xd302e2e5c4fc51f727808729b34bd838f131aa7ee6e65fe7001ed305fe337a8f",
+  "provenance": { "source": "projection", "indexedThroughBlock": 5355684, "indexedThroughHash": "0x6c91bc57…", "lagBlocks": 0 }
+}
+```
+
+`controlVersion` is an **epoch, not a constant**. It moves on every appointment, mandate issue,
+revocation or founder rotation, and every signed approval names the epoch it was signed under.
+Do not cache it and quote it later. It is `"4"` for company 1 because the revocation bumped it.
+`governance` is `null` on v1, which has no governance module — v2 adds one.
+
+---
+
+## `GET /companies/:id/agents`
+
+Appointments and the mandate summary, including the v2 authority-class fields. Company 2, live:
+
+```json
+{
+  "companyId": "2",
+  "agents": [
+    {
+      "agentId": "1",
+      "operator": "0x001c53d03b30014d40bEB873E391307993c16BEd",
+      "executionKey": "0x24eEAf419f14Ec8EBb30C9e7110111D862246199",
+      "status": "active",
+      "appointedAtControlVersion": "2",
+      "revokedBlock": null,
+      "mandate": {
+        "mandateId": "2", "version": "1",
+        "asset": "0x456569838f1d43009A91ebA4263147Afd7233483",
+        "perTxCap": "1000000", "dailyCap": "4000000", "monthlyCap": "4000000",
+        "validFrom": "2026-12-10T14:54:09Z", "validUntil": "2027-01-09T14:54:09Z",
+        "status": "active", "authorityClass": "none",
+        "autonomousLimit": null, "conditionalLimit": null
+      }
+    }
+  ],
+  "provenance": { "source": "projection" }
+}
+```
+
+`authorityClass: "none"` and null limits mean v1 semantics: no autonomous spending, the controller
+signs every payment. On v2 these carry the mandate's actual limits.
+
+The execution key is a plain EOA that submits settlements and pays gas. A stolen key cannot
+authorise anything — it can only submit a signature the controller already made.
+
+---
+
+## `GET /companies/:id/treasury`
+
+Balance, asset, decimals, settled total, spend counters and cap headroom for the current UTC window.
+
+```json
+{
+  "companyId": "2",
+  "treasury": "0x08EFc6E91FB293E557FF8D244e3b07AF0fA91c3F",
+  "balances": [
+    {
+      "asset": "0x456569838f1d43009A91ebA4263147Afd7233483",
+      "symbol": "tUSD8",
+      "decimals": 6,
+      "balance": "4000000",
+      "balanceSource": "chain",
+      "settledTotal": "0"
+    }
+  ],
+  "spend": { "daySpent": "0", "monthSpent": "0", "source": "projection" },
+  "headroom": {
+    "perTxCap": "1000000", "dailyCap": "4000000", "monthlyCap": "4000000",
+    "dailyRemaining": "4000000", "monthlyRemaining": "4000000",
+    "mandateStatus": "active", "source": "projection"
+  },
+  "provenance": { "source": "projection", "indexedThroughBlock": 5355684, "lagBlocks": 1 }
+}
+```
+
+`balance` is re-read from the chain with `balanceOf` at the latest block and labelled
+`"balanceSource": "chain"`. Verified independently: a direct `eth_call` of
+`balanceOf(0x08EFc6E9…)` on the tUSD8 contract returns `0x3d0900` = 4 000 000, matching the response.
+When no RPC is configured the field reads `"unavailable"` and `balanceSource` is `"projection"` — it
+does not print zero, because zero is a number someone would act on.
+
+`headroom` is computed from projected spend counters and the mandate's caps. **It is advice, not
+permission.** The contract re-checks the caps at settlement, and that check is the one that counts.
+
+---
+
+## `GET /companies/:id/obligations`
+
+```json
+{
+  "companyId": "2",
+  "obligations": [
+    {
+      "obligationId": "3",
+      "companyId": "2",
+      "beneficiary": "0x825B1cb213D9e42710Ad56323af68284aBe6fedd",
+      "asset": "0x456569838f1d43009A91ebA4263147Afd7233483",
+      "amount": "1000000",
+      "requestId": "0x96704d00277e6d9dab4921129ea942dfb56d641218e1e00e1f119c4b1955109c",
+      "status": "approved",
+      "createdBy": null,
+      "category": null,
+      "createdAt": "2026-12-10T14:57:38Z",
+      "createdBlock": 5354681,
+      "settledAt": null,
+      "settledBlock": null,
+      "settledTx": null
+    }
+  ],
+  "provenance": { "source": "projection" }
+}
+```
+
+`status` is one of `proposed`, `approved`, `settled`, `cancelled`. Obligation 3 is deliberately
+`approved` and unpaid on the live chain: the console's Run CFO needs work to do. `createdBy` and
+`category` are `null` on v1, which records neither; v2 adds both (`docs/INTERFACES.md` 3a).
+
+---
+
+## `GET /companies/:id/approvals`
+
+Settlements with the exact bound tuple the approval committed to. This is the endpoint an auditor
+needs: an approval that does not name every one of these fields is not verifiable after the fact.
+
+```json
+{
+  "companyId": "1",
+  "approvals": [
+    {
+      "settlementDigest": "0xf37b4cb1f919818e4f411cc12076ed4c3932b0d38baa6a27b4c900e813a15857",
+      "companyId": "1",
+      "obligationId": "1",
+      "requestId": "0x4320f39051b235f81269511ac0526082a1ad65e86227b4950c62790e1326157d",
+      "bound": {
+        "companyId": "1",
+        "obligationId": "1",
+        "requestId": "0x4320f39051b235f81269511ac0526082a1ad65e86227b4950c62790e1326157d",
+        "recipient": "0x825B1cb213D9e42710Ad56323af68284aBe6fedd",
+        "asset": "0x456569838f1d43009A91ebA4263147Afd7233483",
+        "amount": "1000000",
+        "mandateId": "1",
+        "mandateVersion": "1",
+        "controlVersion": "3",
+        "nonce": "1",
+        "category": null
+      },
+      "authorityClass": "human",
+      "state": "settled",
+      "settledAt": "2026-12-10T14:41:33Z",
+      "transactionHash": "0xabdb48d28dfc81e0e112778157f6de5a2ac7aecb736c31902f871c5c8bfb3eda",
+      "blockNumber": 5354328,
+      "beneficiary": "0x825B1cb213D9e42710Ad56323af68284aBe6fedd",
+      "termsMatch": true
+    }
+  ],
+  "provenance": { "source": "projection" }
+}
+```
+
+`state` is `settled` only for approvals that produced a `PaymentSettled` event. An approval that
+exists only offchain has no row here — this endpoint never reports a pending payment as settled.
+`termsMatch` is `true` when the settled recipient and amount equal the obligation's; it is `null` when
+the obligation is not indexed.
+
+---
+
+## `GET /companies/:id/activity?limit=100`
+
+The merged event timeline, newest first. `limit` is clamped to 1–1000.
+
+```json
+{
+  "companyId": "1",
+  "activity": [
+    {
+      "blockNumber": 5354349,
+      "logIndex": 1,
+      "transactionHash": "0x0cff62f2c32ad9f72c4bdd7e71f7803f0faf71793ae8e3dc1674f221cb55b5b5",
+      "event": "MandateRevokedEvent",
+      "contract": "MandateRegistry",
+      "at": "2026-12-10T14:42:41Z",
+      "args": { "mandateId": "1", "companyId": "1", "controlVersion": "4" }
+    },
+    {
+      "blockNumber": 5354349,
+      "logIndex": 0,
+      "transactionHash": "0x0cff62f2c32ad9f72c4bdd7e71f7803f0faf71793ae8e3dc1674f221cb55b5b5",
+      "event": "ControlVersionBumped",
+      "contract": "CompanyRegistry",
+      "at": "2026-12-10T14:42:41Z",
+      "args": { "companyId": "1", "by": "0x4ea8f85094764a5a0460aC08BB7d1EA5ce05754a", "newVersion": "4" }
+    }
+  ],
+  "provenance": { "source": "projection" }
+}
+```
+
+`at` is the indexed block's timestamp, not the time the indexer ran. A block the indexer has not
+recorded reports `"at": "block:5354349"` rather than an invented time.
+
+---
+
+## `GET /settlements/:digest/evidence`
+
+The onchain Evidence record beside the offchain context it commits to. `:digest` is the settlement
+digest, the EIP-712 digest the execution module verified and emitted as `approvalDigest`.
+
+```json
+{
+  "settlementDigest": "0xf37b4cb1f919818e4f411cc12076ed4c3932b0d38baa6a27b4c900e813a15857",
+  "onchain": {
+    "transactionHash": "0xabdb48d28dfc81e0e112778157f6de5a2ac7aecb736c31902f871c5c8bfb3eda",
+    "blockNumber": 5354328,
+    "blockHash": "0xd8fd613309f7e94b866546d1cbf57c4938f7696255019da5961561985d1fc848",
+    "amount": "1000000",
+    "recipient": "0x825B1cb213D9e42710Ad56323af68284aBe6fedd",
+    "asset": "0x456569838f1d43009A91ebA4263147Afd7233483",
+    "authorityClass": "human",
+    "settledAt": "2026-12-10T14:41:33Z"
+  },
+  "offchain": {
+    "contextHash": "0x9bf5a3fde3109b1bc58c7a74ee60aaceff5c1d9747d3077888dcd1730be3175c",
+    "policyVersion": "policy-v1",
+    "source": "runtime-trail",
+    "storedAt": "2026-12-10T15:34:12.979Z",
+    "context": {
+      "companyId": "1",
+      "decision": "allow",
+      "obligationId": "1",
+      "rationale": "Contractor invoice approved under mandate 1; per-tx cap 1.0 allows 1.0.",
+      "requestId": "0x4320f39051b235f81269511ac0526082a1ad65e86227b4950c62790e1326157d"
+    }
+  },
+  "verified": true
+}
+```
+
+**The hash is verified on every read.** `contextHash` is `sha256` over the canonical JSON of
+`context` (keys sorted). If the stored document no longer reproduces its recorded hash, the service
+refuses to serve it:
+
+```json
+{
+  "error": "evidence_mismatch",
+  "settlement": { "settlementDigest": "0xf37b4cb1…", "...": "..." },
+  "reason": "stored context no longer hashes to its recorded digest (recorded 0x9bf5a3fd…, recomputed 0x…)"
+}
+```
+
+| Status | When |
+|---|---|
+| `200` | Evidence stored and the hash reproduces the commitment. |
+| `404` | No settlement with that digest has been indexed. |
+| `409` | The settlement exists; the evidence does not match it. The body says which half failed. |
+
+Storing a *different* context for a digest that already has one is refused, because that is either a
+bug or an attempt to rewrite history.
+
+`source` records where the context came from — `runtime-trail` when the CFO runtime recorded it,
+`api` when posted directly. It is provenance, not proof: the chain half of the response is the proof.
+
+---
+
+## `POST /companies/:id/run`
+
+Runs the CFO cycle: the runtime builds context, proposes intents, the policy engine decides, and the
+settled ones execute. Body is forwarded to the runtime (`{ "mandateId": "2" }`, optional).
+
+```bash
+curl -X POST localhost:8788/companies/2/run -H 'content-type: application/json' -d '{}'
+```
+
+The response is the runtime's, unmodified: intents with rationale, the policy verdict with its
+reason, and the transaction hash for anything that settled. The policy decision is authoritative for
+*proposing*; the contract's re-check is authoritative for *paying*.
+
+The API supplies the company's identity (`companyId`, `tokenId`, `treasury`, `executionModule`) and
+**checks the echo**. A runtime that does not recognise the company answers for its own fixture
+instead; passing that through would attribute another company's run to this one, so it is refused:
+
+```json
+{
+  "error": "runtime_company_mismatch",
+  "message": "the CFO runtime answered for a different company than the one requested; its output is not this company's run",
+  "requested": "2",
+  "answered": "0x1100a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2",
+  "runtimeStatus": 200
+}
+```
+
+This is the exact failure this project already paid for once — a plausible payload attributed to the
+wrong subject. Status is `502`, not `200`, so no caller can mistake it for a result.
+
+| Status | When |
+|---|---|
+| `200` | The runtime answered for this company. |
+| `404` | The company is not indexed. |
+| `502` | The runtime answered for a different company. |
+| `503` | No runtime is configured; nothing here can propose a payment on its own. |
+
+---
+
+## Error shape
+
+```json
+{ "error": "not_found", "message": "company 9 is not indexed" }
+```
+
+An unknown path returns `404` with the endpoint list in `paths`.
+
+---
+
+## What is not here
+
+- **No writes except `run`.** Every other endpoint reads. There is no `POST /obligations`, because an
+  obligation is created by a transaction the controller signs, not by an API call.
+- **No authentication.** This is a testnet demo surface bound to loopback. A deployment that faces
+  anything else needs auth and company-scoped authorisation first; `00-CURRENT-BASELINE` invariant 15
+  is about the indexer, and invariant 16 (no private data in public metadata) is not addressed by
+  this service at all.
+- **No v2 settlement decoding yet.** `docs/INTERFACES.md` changes the `PaymentSettled` argument list
+  but does not publish the new signature. Those logs would be stored raw and counted in
+  `unrecognizedEvents` rather than decoded against a guessed layout. See the completion report.
