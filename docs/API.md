@@ -373,7 +373,11 @@ established-payee-only. That refusal is `gate: "recipient-not-established"`, and
 `test_a_new_payee_cannot_be_paid_inside_the_autonomous_band` in the contracts suite.
 
 Showing that band with its limits, and the payee rule beside it, is the honest rendering. A screen
-that implies an agent can pay a stranger is wrong.
+that implies an agent can pay a stranger is wrong. `docs/ROADMAP.md` records this under **Known
+defects**: the class says the agent signs alone, the payee rule says established-payee-only, so a
+never-paid payee cannot be paid inside the band at all and the transaction reverts whichever signature
+it carries. The API does not paper over it — `GET /companies/:id/agents` returns the band's limits as
+the chain holds them, and a refusal of this kind reads `gate: "recipient-not-established"`.
 
 ## `GET /settlements/:digest/evidence`
 
