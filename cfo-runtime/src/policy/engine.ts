@@ -1,5 +1,7 @@
 import type {
   Asset,
+  ExecutableAuthorityClass,
+  Instrument,
   Mandate,
   Obligation,
   PaymentIntent,
@@ -9,6 +11,7 @@ import type {
   ViolationCode,
 } from '../domain/types.ts';
 import { formatAmount } from '../util/money.ts';
+import { ZERO_CATEGORY } from '../domain/constants.ts';
 
 /**
  * The policy engine. Zero LLM involvement, zero I/O, no clock reads, no arrays
@@ -41,6 +44,27 @@ export interface PolicyInput {
    */
   readonly authorizedThisRun: ReadonlyMap<string, bigint>;
   readonly assetOf: (address: `0x${string}`) => Asset | undefined;
+  /**
+   * Addresses this company has already settled a payment to, at least once.
+   * `ExecutionModule.paidCount(recipient) > 0`, read fresh. This is what makes
+   * the autonomous path narrow: a hijacked agent cannot pay a stranger
+   * autonomously, because a stranger has never been paid.
+   */
+  readonly paidRecipients?: ReadonlySet<string>;
+  /**
+   * Active instruments this company has issued. A compensation instrument's
+   * terms (here its terms commitment and accrued entitlement) are what the
+   * obligation is checked against.
+   */
+  readonly instruments?: readonly Instrument[];
+  /** The company's controller. Required by the Human authority class. */
+  readonly controller?: `0x${string}`;
+  /** Recipient spend already settled today, per lowercased recipient. */
+  readonly recipientSpent?: ReadonlyMap<string, bigint>;
+  /** Category spend already settled today, per lowercased bytes32 category. */
+  readonly categorySpent?: ReadonlyMap<string, bigint>;
+  /** Amount already settled against each instrument, keyed by instrument id. */
+  readonly instrumentSettled?: ReadonlyMap<string, bigint>;
 }
 
 export function evaluate(input: PolicyInput): PolicyDecision {
@@ -52,16 +76,38 @@ export function evaluate(input: PolicyInput): PolicyDecision {
   };
 
   if (!mandate) {
-    return decision(false, 'MANDATE_NOT_FOUND', 'no mandate with this id exists for the company');
+    return {
+      ...decision(false, 'MANDATE_NOT_FOUND', 'no mandate with this id exists for the company'),
+      authorityClass: 'none',
+      authorityReason: 'no mandate governs this payment, so no signer is entitled to execute it',
+    };
   }
+
+  /**
+   * Derive the class up front, from the mandate and chain state only. It is
+   * recorded on every verdict — including a denial — because "what would this
+   * have required" is part of the evidence, and because the model must never be
+   * able to influence it.
+   */
+  const authority = deriveAuthority(input, mandate, obligation, asset);
+
+  // Every terminal verdict below carries the class it would have required, so a
+  // denial is evidence about authority and not only about the violated cap.
+  const refuse = (code: ViolationCode, message: string): PolicyDecision => ({
+    allowed: false,
+    code,
+    reason: message,
+    violations: [{ code, message }],
+    authorityClass: authority.class,
+    authorityReason: authority.reason,
+  });
 
   // --- Authority first: is this agent still allowed to act at all? ----------
   if (input.companyHalted) {
     // `MandateRegistry.revoke` sets a durable per-company latch, not just a
     // mandate status: once halted, no mandate can be issued or used again.
     const revokedAt = mandate.revokedAt ? ` at ${isoSeconds(mandate.revokedAt)}` : '';
-    return decision(
-      false,
+    return refuse(
       'COMPANY_HALTED',
       mandate.revoked
         ? `mandate ${shortId(mandate.mandateId)} was revoked${revokedAt}; spending for this company is permanently halted`
@@ -69,37 +115,32 @@ export function evaluate(input: PolicyInput): PolicyDecision {
     );
   }
   if (mandate.suspended) {
-    return decision(
-      false,
+    return refuse(
       'MANDATE_SUSPENDED',
       `mandate ${shortId(mandate.mandateId)} is suspended; payments resume only when it is resumed`,
     );
   }
   if (mandate.revoked) {
     const at = mandate.revokedAt ? ` at ${isoSeconds(mandate.revokedAt)}` : '';
-    return decision(
-      false,
+    return refuse(
       'MANDATE_REVOKED',
       `mandate ${shortId(mandate.mandateId)} was revoked${at}; the agent can no longer move treasury funds`,
     );
   }
   if (now < mandate.validFrom) {
-    return decision(
-      false,
+    return refuse(
       'MANDATE_NOT_YET_VALID',
       `mandate is not valid until ${isoSeconds(mandate.validFrom)}`,
     );
   }
   if (now > mandate.validUntil) {
-    return decision(
-      false,
+    return refuse(
       'MANDATE_EXPIRED',
       `mandate expired at ${isoSeconds(mandate.validUntil)}`,
     );
   }
   if (mandate.issuedAtControlVersion !== input.controlVersion) {
-    return decision(
-      false,
+    return refuse(
       'CONTROL_VERSION_STALE',
       `mandate was issued against control version ${mandate.issuedAtControlVersion}, but the company is at ${input.controlVersion}; re-read the mandate before paying`,
     );
@@ -107,22 +148,19 @@ export function evaluate(input: PolicyInput): PolicyDecision {
 
   // --- The obligation and the intent must agree, field by field. ------------
   if (!obligation) {
-    return decision(
-      false,
+    return refuse(
       'OBLIGATION_NOT_FOUND',
       `no obligation ${shortId(intent.obligationId)} exists for this company`,
     );
   }
   if (obligation.company !== mandate.company) {
-    return decision(
-      false,
+    return refuse(
       'OBLIGATION_NOT_FOUND',
       `obligation ${shortId(obligation.obligationId)} belongs to a different company`,
     );
   }
   if (obligation.status === 'settled') {
-    return decision(
-      false,
+    return refuse(
       'OBLIGATION_ALREADY_SETTLED',
       `obligation ${shortId(obligation.obligationId)} is already settled${
         obligation.settlementId ? ` by ${shortId(obligation.settlementId)}` : ''
@@ -130,8 +168,7 @@ export function evaluate(input: PolicyInput): PolicyDecision {
     );
   }
   if (obligation.status !== 'approved') {
-    return decision(
-      false,
+    return refuse(
       'OBLIGATION_NOT_APPROVED',
       `obligation ${shortId(obligation.obligationId)} is "${obligation.status}"; only approved obligations may be paid`,
     );
@@ -236,6 +273,78 @@ export function evaluate(input: PolicyInput): PolicyDecision {
     );
   }
 
+  // --- Optional per-recipient and per-category ceilings. -------------------
+  // A cap of 0 means "no specific cap"; the per-tx and window caps still apply.
+  const recipientKey = obligation.beneficiary.toLowerCase();
+  const recipientCap = mandate.recipientCaps?.get(recipientKey) ?? 0n;
+  if (recipientCap > 0n) {
+    const projected = (input.recipientSpent?.get(recipientKey) ?? 0n) + intent.amount;
+    if (projected > recipientCap) {
+      deny(
+        'RECIPIENT_CAP_EXCEEDED',
+        `${display(projected, asset)} to ${shortAddr(obligation.beneficiary)} would exceed that recipient's ${display(
+          recipientCap,
+          asset,
+        )} cap`,
+      );
+    }
+  }
+  const category = obligation.category ?? ZERO_CATEGORY;
+  const categoryCap = mandate.categoryCaps?.get(category.toLowerCase()) ?? 0n;
+  if (categoryCap > 0n) {
+    const projected = (input.categorySpent?.get(category.toLowerCase()) ?? 0n) + intent.amount;
+    if (projected > categoryCap) {
+      deny(
+        'CATEGORY_CAP_EXCEEDED',
+        `${display(projected, asset)} in category ${shortCategory(category)} would exceed that category's ${display(
+          categoryCap,
+          asset,
+        )} cap`,
+      );
+    }
+  }
+
+  // --- Participation: a compensation instrument's terms bound the obligation.
+  const instrumentCheck = checkInstrument(input, obligation, intent.amount, asset);
+  if (instrumentCheck) deny(instrumentCheck.code, instrumentCheck.message);
+
+  // --- The authority class the payment would run under, and its conditions.
+  /**
+   * `ExecutionModule._validate` requires the agent's own signature for the
+   * Autonomous band and reverts `RecipientNotEstablished` when this company has
+   * never paid the recipient; the controller's signature is refused there too
+   * (`WrongSigner`). So a payment inside the autonomous band to a stranger has
+   * no signer at all, and refusing it here is the honest verdict rather than
+   * routing it to a key the contract will reject.
+   */
+  if (authority.class === 'autonomous' && !authority.recipientKnown) {
+    deny(
+      'AUTONOMOUS_STRANGER',
+      `autonomous spending is refused: ${shortAddr(
+        obligation.beneficiary,
+      )} has never been paid by this company, and the contract accepts neither the agent's signature nor the controller's for a payment at or below the ${display(
+        mandate.autonomousLimit,
+        asset,
+      )} autonomous limit`,
+    );
+  }
+  if (
+    authority.class === 'human' &&
+    obligation.createdBy !== undefined &&
+    input.controller !== undefined &&
+    obligation.createdBy.toLowerCase() !== input.controller.toLowerCase()
+  ) {
+    deny(
+      'HUMAN_CLASS_REQUIRES_CONTROLLER_OBLIGATION',
+      `a payment above the ${display(
+        mandate.conditionalLimit,
+        asset,
+      )} conditional limit must be proposed by the controller; obligation ${shortId(
+        obligation.obligationId,
+      )} was proposed by ${shortAddr(obligation.createdBy)}`,
+    );
+  }
+
   if (violations.length > 0) {
     const first = violations[0]!;
     return {
@@ -243,6 +352,8 @@ export function evaluate(input: PolicyInput): PolicyDecision {
       code: first.code,
       reason: first.message,
       violations,
+      authorityClass: authority.class,
+      authorityReason: authority.reason,
     };
   }
 
@@ -256,22 +367,170 @@ export function evaluate(input: PolicyInput): PolicyDecision {
     code: 'ALLOW',
     reason: `${display(intent.amount, asset)} to ${shortAddr(obligation.beneficiary)} for obligation ${shortId(
       obligation.obligationId,
-    )} is inside the mandate`,
+    )} is inside the mandate (${authority.class} authority)`,
     violations: [],
+    authorityClass: authority.class,
+    authorityReason: authority.reason,
     authorized: {
       obligationId: obligation.obligationId,
       recipient: obligation.beneficiary,
       asset: obligation.asset,
       amount: intent.amount,
+      category: obligation.category ?? ZERO_CATEGORY,
       validUntil: Math.min(mandate.validUntil, input.now + 900),
       controlVersion: input.controlVersion,
       mandateVersion: mandate.version,
+      authorityClass: authority.class,
     },
   };
 }
 
+interface DerivedAuthority {
+  readonly class: ExecutableAuthorityClass;
+  readonly reason: string;
+  /** Whether this company has settled a payment to this recipient before. */
+  readonly recipientKnown: boolean;
+}
+
+/**
+ * The class decision. Deterministic, from the mandate and chain state only.
+ *
+ * Order matters and mirrors `ExecutionModule`:
+ *   - at or below `autonomousLimit`, the agent's own key may sign — but only for
+ *     a recipient the company has already paid. A stranger falls through to the
+ *     controller, which is what stops a hijacked agent paying an attacker.
+ *   - at or below `conditionalLimit`, the controller's signature suffices.
+ *   - above it, the payment is Human: controller signature, and the obligation
+ *     must have been proposed by the controller.
+ *
+ * `autonomousLimit = 0` reproduces v1 exactly: every payment is at least
+ * conditional, and the agent never signs alone.
+ */
+function deriveAuthority(
+  input: PolicyInput,
+  mandate: Mandate,
+  obligation: Obligation | null,
+  asset: Asset | undefined,
+): DerivedAuthority {
+  const amount = input.intent.amount;
+  // The class describes the payment that was proposed, so it names the address
+  // the intent pays — not the obligation's beneficiary. For an allowed payment
+  // those are the same address; for a mismatched one the honest answer is about
+  // the recipient the agent tried to pay.
+  const recipient = input.intent.recipient.toLowerCase();
+  const recipientKnown = input.paidRecipients?.has(recipient) ?? false;
+
+  if (amount > 0n && amount <= mandate.autonomousLimit) {
+    return {
+      class: 'autonomous',
+      recipientKnown,
+      reason: recipientKnown
+        ? `${display(amount, asset)} is within the ${display(mandate.autonomousLimit, asset)} autonomous limit and this company has paid this recipient before, so the agent's own signature suffices`
+        : `${display(amount, asset)} is within the ${display(mandate.autonomousLimit, asset)} autonomous limit, but ${shortAddr(
+            input.intent.recipient,
+          )} has never been paid by this company; the contract accepts neither the agent's signature nor the controller's in this band`,
+    };
+  }
+  if (amount <= mandate.conditionalLimit) {
+    return {
+      class: 'conditional',
+      recipientKnown,
+      reason: `${display(amount, asset)} is within the ${display(mandate.conditionalLimit, asset)} conditional limit, so the controller's signature is required`,
+    };
+  }
+  return {
+    class: 'human',
+    recipientKnown,
+    reason: `${display(amount, asset)} is above the ${display(
+      mandate.conditionalLimit,
+      asset,
+    )} conditional limit, so this is a human-authorised payment`,
+  };
+}
+
+/**
+ * A compensation instrument is the terms an obligation is checked against: the
+ * obligation names the instrument's terms commitment, and the payment may not
+ * exceed what that instrument has accrued. A terminated instrument keeps its
+ * accrual payable; a suspended one does not pay at all.
+ */
+function checkInstrument(
+  input: PolicyInput,
+  obligation: Obligation,
+  amount: bigint,
+  asset: Asset | undefined,
+): { code: ViolationCode; message: string } | null {
+  const instruments = input.instruments ?? [];
+  const linked = instruments.find((i) => instrumentMatches(i, obligation));
+  if (linked) {
+    if (linked.status === 'suspended') {
+      return {
+        code: 'INSTRUMENT_SUSPENDED',
+        message: `instrument ${shortId(linked.instrumentId)} is suspended, so its obligations do not pay`,
+      };
+    }
+    if (linked.status === 'proposed' || linked.status === 'expired') {
+      return {
+        code: 'INSTRUMENT_NOT_ACTIVE',
+        message: `instrument ${shortId(linked.instrumentId)} is ${linked.status}, so it does not pay`,
+      };
+    }
+    const paidAgainst = input.instrumentSettled?.get(linked.instrumentId) ?? 0n;
+    if (paidAgainst + amount > linked.accruedAmount) {
+      return {
+        code: 'INSTRUMENT_OVERPAID',
+        message: `${display(paidAgainst + amount, asset)} against instrument ${shortId(
+          linked.instrumentId,
+        )} exceeds the ${display(linked.accruedAmount, asset)} it has accrued`,
+      };
+    }
+    return null;
+  }
+
+  // An obligation that names an instrument's terms but has no such instrument,
+  // or whose participant is not the beneficiary, is not payable as compensation.
+  if (!obligation.termsHash) return null;
+  const byTerms = instruments.find(
+    (i) => i.termsHash.toLowerCase() === obligation.termsHash!.toLowerCase(),
+  );
+  if (!byTerms) {
+    return {
+      code: 'INSTRUMENT_NOT_ACTIVE',
+      message: `obligation ${shortId(
+        obligation.obligationId,
+      )} was created under terms ${shortId(obligation.termsHash)} but no participation instrument carries them, so its entitlement cannot be verified`,
+    };
+  }
+  if (byTerms.participant.toLowerCase() !== obligation.beneficiary.toLowerCase()) {
+    return {
+      code: 'INSTRUMENT_PARTICIPANT_MISMATCH',
+      message: `obligation ${shortId(obligation.obligationId)} pays ${shortAddr(
+        obligation.beneficiary,
+      )}, but instrument ${shortId(byTerms.instrumentId)} names ${shortAddr(byTerms.participant)}`,
+    };
+  }
+  return null;
+}
+
+function instrumentMatches(instrument: Instrument, obligation: Obligation): boolean {
+  if (instrument.participant.toLowerCase() !== obligation.beneficiary.toLowerCase()) return false;
+  if (!obligation.termsHash) return false;
+  return instrument.termsHash.toLowerCase() === obligation.termsHash.toLowerCase();
+}
+
+function shortCategory(category: string): string {
+  return category.length > 12 ? `${category.slice(0, 10)}…` : category;
+}
+
 function decision(allowed: boolean, code: PolicyDecision['code'], reason: string): PolicyDecision {
-  return { allowed, code, reason, violations: [{ code: code as ViolationCode, message: reason }] };
+  return {
+    allowed,
+    code,
+    reason,
+    violations: [{ code: code as ViolationCode, message: reason }],
+    authorityClass: 'none',
+    authorityReason: 'no mandate governs this payment, so no signer is entitled to execute it',
+  };
 }
 
 function display(amount: bigint, asset: Asset | undefined): string {

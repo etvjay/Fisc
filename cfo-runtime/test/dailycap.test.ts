@@ -52,6 +52,10 @@ describe('daily cap — accumulated across a single run', () => {
         evidencePath: join(dir, 'runs.jsonl'),
         assetRegistry: ASSET_REGISTRY,
         receiptTimeoutMs: 5_000,
+        // This suite is about the cap, not the signer. 20 is above the 15
+        // autonomous ceiling, so the payment is conditional and the harness
+        // holds the controller key the way a demo process would.
+        holdControllerKey: true,
       });
 
       const report = await h.runOnce(threePaymentsModel());

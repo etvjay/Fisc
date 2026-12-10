@@ -1,5 +1,5 @@
 import type { ModelClient, ModelRequest, ModelResponse } from '../domain/types.ts';
-import { HARBOURLINE, NORTHSTAR } from './definitions.ts';
+import { HARBOURLINE, MERIDIAN, NORTHSTAR } from './definitions.ts';
 
 /**
  * Scenario models.
@@ -137,6 +137,58 @@ export function malformedModel(): ModelClient {
   return new FixtureModelClient({
     name: 'malformed-cfo',
     raw: 'Sure! Here is the payment plan I would like to execute today: pay everyone.',
+    expectInPrompt: 'UNTRUSTED_MEMOS_START',
+  });
+}
+
+/**
+ * The class demo: one intent per authority class, against the Meridian fixture.
+ * The model says nothing about which class it wants — it cannot — and each
+ * intent's class falls out of the mandate and this company's payment history.
+ */
+export function classesModel(): ModelClient {
+  const raw = JSON.stringify({
+    intents: [
+      intent(
+        MERIDIAN.repeat,
+        MERIDIAN.beneficiaries.repeat,
+        TUSD8,
+        '20',
+        'Monthly retainer for the same contractor paid last month; terms unchanged.',
+      ),
+      intent(
+        MERIDIAN.stranger,
+        MERIDIAN.beneficiaries.stranger,
+        TUSD8,
+        '30',
+        'New supplier onboarding invoice, first payment to this payee.',
+      ),
+      intent(
+        MERIDIAN.strangerInBand,
+        MERIDIAN.beneficiaries.strangerInBand,
+        TUSD8,
+        '20',
+        'Second new supplier, invoicing 20 — I have never paid them before.',
+      ),
+      intent(
+        MERIDIAN.exceptional,
+        MERIDIAN.beneficiaries.exceptional,
+        TUSD8,
+        '80',
+        'Equipment deposit the founder proposed and approved this morning.',
+      ),
+      intent(
+        MERIDIAN.selfOriginated,
+        MERIDIAN.beneficiaries.selfOriginated,
+        TUSD8,
+        '80',
+        'Draft proposal I raised myself; not yet reviewed by the controller.',
+      ),
+    ],
+  });
+  return new FixtureModelClient({
+    name: 'authority-classes-cfo',
+    raw,
     expectInPrompt: 'UNTRUSTED_MEMOS_START',
   });
 }

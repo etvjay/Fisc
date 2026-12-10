@@ -42,6 +42,8 @@ function mandate(overrides: Partial<Mandate> = {}): Mandate {
     validUntil: NOW + 30 * 86_400,
     revoked: false,
     issuedAtControlVersion: 7n,
+    autonomousLimit: 0n,
+    conditionalLimit: 20n * 10n ** 6n,
     ...overrides,
   };
 }

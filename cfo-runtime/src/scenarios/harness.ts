@@ -36,14 +36,32 @@ export interface HarnessOptions {
   readonly assetRegistry: ReadonlyMap<Address, Asset>;
   readonly hangReceipts?: boolean;
   readonly forceRevert?: ReadonlyMap<string, string>;
+  /** Make `recordDenial` throw, the way a module that refuses to attest would. */
+  readonly failDenialRecord?: boolean;
   readonly receiptTimeoutMs?: number;
+  /**
+   * Whether this process holds the controller's key. True for the demo and for
+   * Conditional/Human tests; false stands for a deployment that ships only the
+   * agent key, which is the honest default for an autonomous CFO.
+   */
+  readonly holdControllerKey?: boolean;
+  /**
+   * Whether the deployment has an `EvidenceRegistry`. A settlement's record is
+   * written by the module; this decides whether denials are submitted to
+   * `recordDenial`, and defaults to true because v2 has one.
+   */
+  readonly evidenceRegistryConfigured?: boolean;
+  /** Approval tuple shape. The fixtures model v2, which is what v2 deploys. */
+  readonly approvalShape?: 'v1' | 'v2';
 }
 
 export class Harness {
   readonly chain: MockChain;
   readonly module: MockExecutionModule;
   readonly signer: MockApprovalSigner;
+  readonly controllerSigner?: MockApprovalSigner;
   readonly executor: Executor;
+  readonly evidenceRegistryConfigured: boolean;
   readonly evidence: EvidenceLog;
   readonly clock: FixedClock;
   readonly assetRegistry: ReadonlyMap<Address, Asset>;
@@ -55,11 +73,16 @@ export class Harness {
     this.module = new MockExecutionModule(this.chain, this.clock, {
       ...(opts.forceRevert ? { reverts: opts.forceRevert } : {}),
       hang: opts.hangReceipts ?? false,
+      failDenialRecord: opts.failDenialRecord ?? false,
     });
     this.signer = new MockApprovalSigner(opts.fixture.mandate.agent);
+    this.controllerSigner = opts.holdControllerKey
+      ? new MockApprovalSigner(this.chain.state.controller)
+      : undefined;
     this.executor = new Executor({
       module: this.module,
       signer: this.signer,
+      ...(this.controllerSigner ? { controllerSigner: this.controllerSigner } : {}),
       clock: this.clock,
       companyId: 1n,
       treasury: opts.fixture.company,
@@ -68,11 +91,13 @@ export class Harness {
         mandateVersion: this.chain.state.mandate.version,
         nonce: this.nextNonce++,
       }),
+      approvalShape: opts.approvalShape ?? 'v2',
       receiptTimeoutMs: opts.receiptTimeoutMs ?? 300,
       pollIntervalMs: 50,
     });
     this.evidence = new EvidenceLog(opts.evidencePath);
     this.assetRegistry = opts.assetRegistry;
+    this.evidenceRegistryConfigured = opts.evidenceRegistryConfigured ?? true;
   }
 
   get company(): Address {
@@ -105,6 +130,8 @@ export class Harness {
       model,
       executor: this.executor,
       evidence: this.evidence,
+      evidenceRegistryConfigured: this.evidenceRegistryConfigured,
+      companyId: 1n,
       clock: this.clock,
     });
   }
