@@ -90,6 +90,7 @@ contract V2Demo is Script {
         else if (_eq(step, "revoke")) _revoke(c);
         else if (_eq(step, "refusal-revoked")) _emitRefusal(c, 2);
         else if (_eq(step, "record-denial-2")) _recordDenial(c, 2);
+        else if (_eq(step, "settle-remaining")) _settleRemaining(c);
         else revert("unknown STEP");
     }
 
@@ -138,16 +139,25 @@ contract V2Demo is Script {
         console2.log("instrumentId", instrumentId);
         console2.log("accrued  ", c.participation.accruedOf(instrumentId));
 
+        // Rehearsal affordance: DEMO_STOP_AFTER=n proposes and approves settlement n, then stops
+        // before submitting it. That reproduces the exact partial state a network failure leaves
+        // behind, so STEP=settle-remaining can be proven against it rather than argued about.
+        uint256 stopAfter = vm.envOr("DEMO_STOP_AFTER", uint256(0));
+
         // 1. Establishing payment. The payee is new, so this one cannot be autonomous, and it must
         //    be above autonomousLimit or the class itself would forbid it.
-        _settle(c, "demo-establish", ESTABLISH, c.controllerKey, "Conditional (establishing the payee)");
+        if (!_settle(c, "demo-establish", ESTABLISH, c.controllerKey, "Conditional (establishing the payee)", 1, stopAfter)) {
+            return;
+        }
 
         // 2. Obligation A. paidCount is now 1, the amount is at the autonomous limit, so the agent
         //    signs for itself and no controller signature exists anywhere in this transaction.
-        _settle(c, "demo-obligation-a", OBLIGATION_A, c.agentKey, "Autonomous (agent signature only)");
+        if (!_settle(c, "demo-obligation-a", OBLIGATION_A, c.agentKey, "Autonomous (agent signature only)", 2, stopAfter)) {
+            return;
+        }
 
         // 3. Obligation B. Above the autonomous band, inside the conditional band: controller signs.
-        _settle(c, "demo-obligation-b", OBLIGATION_B, c.controllerKey, "Conditional (controller signature)");
+        _settle(c, "demo-obligation-b", OBLIGATION_B, c.controllerKey, "Conditional (controller signature)", 3, stopAfter);
 
         console2.log("--- after setup ---");
         console2.log("treasury   ", _balance(c));
@@ -156,27 +166,54 @@ contract V2Demo is Script {
     }
 
     /// @dev Propose + approve as the controller, then submit from the execution key with `signerKey`.
-    function _settle(Ctx memory c, string memory label, uint256 amount, uint256 signerKey, string memory expect)
-        internal
-    {
-        bytes32 requestId = keccak256(bytes(label));
-        uint256 nonce = ++nonceSeed;
+    function _settle(
+        Ctx memory c,
+        string memory label,
+        uint256 amount,
+        uint256 signerKey,
+        string memory expect,
+        uint256 index,
+        uint256 stopAfter
+    ) internal returns (bool proceed) {
+        uint256 obligationId = _proposeAndApprove(c, keccak256(bytes(label)), amount);
 
-        vm.startBroadcast(c.controllerKey);
-        uint256 obligationId =
-            c.obligations.propose(c.companyId, requestId, c.contractor, c.token, amount);
-        c.obligations.approve(obligationId);
-        vm.stopBroadcast();
+        if (index == stopAfter) {
+            console2.log("--- stopped before submitting ---");
+            console2.log(label);
+            console2.log("  obligationId", obligationId);
+            console2.log("  status Approved, not settled (rehearsal partial state)");
+            return false;
+        }
 
-        PaymentApprovalLib.PaymentApproval memory approval = _approval(c, obligationId, requestId, amount, nonce);
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerKey, c.module.approvalDigest(approval));
-        bytes memory sig = abi.encodePacked(r, s, v);
+        (PaymentApprovalLib.PaymentApproval memory approval, bytes memory sig) =
+            _signed(c, obligationId, keccak256(bytes(label)), amount, ++nonceSeed, signerKey);
 
         vm.startBroadcast(c.agentKey);
         bytes32 digest = c.module.executePayment(approval, sig);
         vm.stopBroadcast();
 
         _logSettlement(c, label, amount, digest, expect);
+        return true;
+    }
+
+    function _proposeAndApprove(Ctx memory c, bytes32 requestId, uint256 amount) internal returns (uint256 obligationId) {
+        vm.startBroadcast(c.controllerKey);
+        obligationId = c.obligations.propose(c.companyId, requestId, c.contractor, c.token, amount);
+        c.obligations.approve(obligationId);
+        vm.stopBroadcast();
+    }
+
+    function _signed(
+        Ctx memory c,
+        uint256 obligationId,
+        bytes32 requestId,
+        uint256 amount,
+        uint256 nonce,
+        uint256 signerKey
+    ) internal view returns (PaymentApprovalLib.PaymentApproval memory approval, bytes memory sig) {
+        approval = _approval(c, obligationId, requestId, amount, nonce);
+        (uint8 v, bytes32 r, bytes32 sigS) = vm.sign(signerKey, c.module.approvalDigest(approval));
+        sig = abi.encodePacked(r, sigS, v);
     }
 
     /// @dev Split out of `_settle` to keep its frame within stack limits.
@@ -190,6 +227,105 @@ contract V2Demo is Script {
         console2.log("  class   ", expect);
         console2.log("  digest  ", vm.toString(digest));
         console2.log("  treasury", _balance(c));
+    }
+
+    // ------------------------------------------------------- resume after a failure
+
+    /// @notice Finish a run that stopped part-way, driving off current chain state only.
+    /// @dev Safe to run twice: a settled obligation is skipped, and an obligation that does not
+    ///      exist is created only when it is missing. Nothing here touches the mandate, the
+    ///      instrument or the appointment — re-appointing would bump the control epoch and strand the
+    ///      mandate the earlier run already issued.
+    function _settleRemaining(Ctx memory c) internal {
+        // 1. Obligation 2 — the autonomous one the interrupted run left approved but unsettled.
+        (bool hasTwo, ObligationManager.Obligation memory two) = _tryObligation(c, 2);
+        require(hasTwo, "obligation 2 is missing: this is not the state to resume from");
+
+        if (two.status == ObligationManager.Status.Approved) {
+            _submit(c, two, 9200, c.agentKey, "Autonomous (agent signature only)");
+        } else {
+            console2.log("obligation 2 already settled, skipped");
+        }
+
+        // 2. Obligation 3 — created only if it does not exist yet.
+        (bool hasThree,) = _tryObligation(c, 3);
+        if (!hasThree) {
+            bytes32 requestId = keccak256(bytes("demo-obligation-b"));
+            vm.startBroadcast(c.controllerKey);
+            uint256 id = c.obligations.propose(c.companyId, requestId, c.contractor, c.token, OBLIGATION_B);
+            c.obligations.approve(id);
+            vm.stopBroadcast();
+            console2.log("proposed + approved obligation 3 for", OBLIGATION_B);
+        }
+
+        (bool hasThreeNow, ObligationManager.Obligation memory three) = _tryObligation(c, 3);
+        require(hasThreeNow, "obligation 3 could not be created");
+
+        if (three.status == ObligationManager.Status.Approved) {
+            _submit(c, three, 9201, c.controllerKey, "Conditional (controller signature)");
+        } else {
+            console2.log("obligation 3 already settled, skipped");
+        }
+
+        uint256 treasury = _balance(c);
+        uint256 paid = c.module.paidCount(c.contractor);
+        uint256 records = c.evidence.recordCount();
+
+        console2.log("--- after settle-remaining ---");
+        console2.log("treasury  ", treasury);
+        console2.log("paidCount ", paid);
+        console2.log("recordCount", records);
+
+        require(treasury == 150_000, "treasury is not 150000");
+        require(paid == 3, "paidCount is not 3");
+        require(records == 3, "recordCount is not 3");
+        console2.log("assertions OK: 150000 / 3 / 3");
+    }
+
+    /// @dev Submit an already-approved obligation, taking every field from the chain.
+    function _submit(
+        Ctx memory c,
+        ObligationManager.Obligation memory obligation,
+        uint256 nonce,
+        uint256 signerKey,
+        string memory expect
+    ) internal {
+        PaymentApprovalLib.PaymentApproval memory approval = PaymentApprovalLib.PaymentApproval({
+            companyId: c.companyId,
+            treasury: c.treasury,
+            obligationId: obligation.obligationId,
+            requestId: obligation.requestId,
+            recipient: obligation.recipient,
+            asset: obligation.asset,
+            amount: obligation.amount,
+            category: obligation.category,
+            mandateId: c.mandates.currentMandateId(c.companyId),
+            mandateVersion: c.mandates.mandateOf(c.mandates.currentMandateId(c.companyId)).version,
+            controlVersion: c.registry.controlVersion(c.companyId),
+            nonce: nonce,
+            deadline: block.timestamp + 1 days
+        });
+
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(signerKey, c.module.approvalDigest(approval));
+        bytes memory sig = abi.encodePacked(r, s, v);
+
+        vm.startBroadcast(c.agentKey);
+        bytes32 digest = c.module.executePayment(approval, sig);
+        vm.stopBroadcast();
+
+        _logSettlement(c, "resumed", obligation.amount, digest, expect);
+    }
+
+    function _tryObligation(Ctx memory c, uint256 obligationId)
+        internal
+        view
+        returns (bool exists, ObligationManager.Obligation memory obligation)
+    {
+        try c.obligations.obligationOf(obligationId) returns (ObligationManager.Obligation memory o) {
+            return (true, o);
+        } catch {
+            return (false, obligation);
+        }
     }
 
     // ----------------------------------------------------------------- refusals

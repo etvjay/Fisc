@@ -258,9 +258,40 @@ Fourteen contracts, two companies with separate treasuries and execution modules
 balances in [`deployments/aevum-testnet-v2.json`](deployments/aevum-testnet-v2.json). The deployed set
 is also what `services/` indexes and what `contracts/script/DeployV2.s.sol` reproduces.
 
-**What v2 has not done yet, stated plainly:** no settlement, no refusal and no mandate has run against
-it, so the evidence table below is v1's and stays labelled as v1's. The v2 scenario is being scripted
-and will be added with its own hashes when it has them.
+### What v2 has actually done
+
+Three settlements ran on company 1, and their own `PaymentSettled` events decode like this — read from
+the logs, not from a script's echo:
+
+| Amount | Authority class | Decoded from | Transaction |
+|---|---|---|---|
+| 150,000 | **2 — conditional** | `PaymentSettled` | [`0x0003c378…5ad8`](https://explorer-test.qday.info/tx/0x0003c37827cd8aafd9eb31a130b96b64efd31a5fd685d8754a18476e0d5d5ad8) |
+| 100,000 | **1 — autonomous** | `PaymentSettled` | [`0xc41f8e79…b674`](https://explorer-test.qday.info/tx/0xc41f8e79ce6dc6fb11a1001183383e8837515c18b4d8be3bb144029187a7b674) |
+| 200,000 | **2 — conditional** | `PaymentSettled` | [`0xe59025c3…648f`](https://explorer-test.qday.info/tx/0xe59025c33c19908014d783e75874eb706727b2768a97f5ad174440ca355d648f) |
+
+The middle row is the point of v2: **the agent signed that payment alone.** No controller signature
+exists anywhere in that transaction. It was allowed because the amount sat under the mandate's
+autonomous limit and this company had already paid that payee once — the exact rule the design brief
+asks for, enforced by the contract.
+
+Then two refusals, both sent by the appointed execution key, both mined with status `0`:
+
+| Refusal | Reverts with | Transaction |
+|---|---|---|
+| 300,000 against a 250,000 per-transaction cap | `PerTxCapExceeded(300000, 250000)` | [`0x2c9b79ad…487b`](https://explorer-test.qday.info/tx/0x2c9b79adc7f47489e5c98f6aa11a97ee9ab81a47b8c807947e390a55a9a8487b) |
+| After the mandate was revoked | `MandateRevoked(1)` | [`0xaa671839…2793`](https://explorer-test.qday.info/tx/0xaa6718397e52f96e325b2e64c9cd7af26003f0bb9c610d179e2a9c5dc0792793) |
+
+Each reproduces by replaying its own calldata against the block before it. A denial is a status-0
+transaction that emits nothing, so the evidence is written separately by `recordDenial`, which
+re-derives the refusal onchain and reverts `DenialWouldSucceed` if the payment would actually have
+settled. After five records (three allowed, two denied) the company is halted, `controlVersion` is 4,
+the treasury holds 150,000 and the payee has been paid 450,000.
+
+**The known defect still stands and is not hidden by the above.** A payee the company has never paid
+cannot be paid an amount *inside* the autonomous band at all: the class says autonomous while the
+payee rule says established-payee-only, so neither key succeeds. The demo therefore opened with a
+150,000 payment above the band. The fix is recorded in [`docs/ROADMAP.md`](docs/ROADMAP.md) with the
+test that pins the defect.
 
 ## What has actually run
 

@@ -80,6 +80,41 @@ controller-signed.
 
 Expected end state: treasury **150000**, `paidCount(contractor)` **3**, `recordCount()` **3**.
 
+### 1b. Resume a run that stopped part-way
+
+If the run dies after obligation 2 is proposed and approved but before its `executePayment` mines —
+the state the network left behind on the first attempt — do **not** re-run `STEP=setup`. It would try
+to issue a second mandate and fail, and re-appointing the agent would bump the control epoch and strand
+mandate 1.
+
+```bash
+STEP=settle-remaining forge script script/V2Demo.s.sol --rpc-url $RPC --broadcast --legacy
+```
+
+It reads current chain state and does only what is missing:
+
+- obligation 2, if `Approved`, is settled for its own on-chain amount on the **autonomous** path (the
+  payee was established by the 150,000 payment, so this is the agent's signature alone);
+- obligation 3 — proposed and approved only if it does not exist — is settled **controller-signed**;
+- it prints treasury, `paidCount` and `recordCount`, then asserts **150000 / 3 / 3**.
+
+It never touches the mandate, the instrument or the appointment. It is safe to run twice: a settled
+obligation is skipped and an existing obligation is not recreated.
+
+**Proven, not argued.** I reproduced the exact partial state on anvil with `DEMO_STOP_AFTER=2`, which
+proposes and approves settlement 2 and then aborts before submitting — leaving treasury 450000,
+`paidCount` 1, `recordCount` 1, obligation 2 `Approved` and obligation 3 absent, which is precisely
+the live state. From there:
+
+| Run | Result |
+|---|---|
+| first `settle-remaining` | settled 2 as Autonomous (100000), created and settled 3 as Conditional (200000) → treasury 150000, paidCount 3, recordCount 3, assertions OK |
+| second `settle-remaining` | "obligation 2 already settled, skipped", same for 3 → treasury 150000, paidCount 3, recordCount 3, assertions OK |
+| on-chain after both | treasury 150000, paidCount 3, recordCount 3 — unchanged by the second run |
+
+Steps 3 to 7 were then re-checked from that resumed state and produce the same two reverts:
+`PerTxCapExceeded(300000, 250000)` and `MandateRevoked(1)`.
+
 ### 2. Emit the per-tx refusal
 
 ```bash
@@ -161,6 +196,7 @@ Final state: treasury 150000, `recordCount()` **5** (3 allowed, 2 denied), `isHa
 | refusal 2 onchain | status false, gas 53,146 |
 | record-denial-2 | reason `0x24d3298a` (`MandateRevoked`), decision 2, records 5 |
 | final | treasury 150000, records 5, halted true |
+| resume rehearsal | partial state reproduced with `DEMO_STOP_AFTER=2`; first `settle-remaining` → 150000 / 3 / 3; second → no-op, same numbers |
 
 ## Gas
 
