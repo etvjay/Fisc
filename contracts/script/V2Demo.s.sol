@@ -7,6 +7,7 @@ import {AgentIdentity} from "../src/AgentIdentity.sol";
 import {AppointmentRegistry} from "../src/AppointmentRegistry.sol";
 import {MandateRegistry} from "../src/MandateRegistry.sol";
 import {ObligationManager} from "../src/ObligationManager.sol";
+import {ParticipantRegistry} from "../src/ParticipantRegistry.sol";
 import {ParticipationRegistry} from "../src/ParticipationRegistry.sol";
 import {EvidenceRegistry} from "../src/EvidenceRegistry.sol";
 import {ExecutionModule} from "../src/ExecutionModule.sol";
@@ -67,6 +68,7 @@ contract V2Demo is Script {
         AppointmentRegistry appointments;
         MandateRegistry mandates;
         ObligationManager obligations;
+        ParticipantRegistry participants;
         ParticipationRegistry participation;
         EvidenceRegistry evidence;
         ExecutionModule module;
@@ -114,9 +116,14 @@ contract V2Demo is Script {
             uint64(block.timestamp + 365 days)
         );
 
+        uint256 participantId = c.participants.register(
+            c.companyId, c.contractor, keccak256("contractor"), keccak256("consent:demo:v1")
+        );
+        c.participants.setStatus(participantId, ParticipantRegistry.Status.Active);
+
         uint256 instrumentId = c.participation.propose(
             c.companyId,
-            c.contractor,
+            participantId,
             ParticipationRegistry.InstrumentType.Compensation,
             keccak256("compensation:contractor:v1"),
             uint64(block.timestamp),
@@ -134,6 +141,7 @@ contract V2Demo is Script {
         c.participation.accrue(instrumentId, ACCRUAL);
         vm.stopBroadcast();
 
+        console2.log("participantId", participantId);
         console2.log("agentId  ", agentId);
         console2.log("mandateId", mandateId);
         console2.log("instrumentId", instrumentId);
@@ -295,9 +303,9 @@ contract V2Demo is Script {
             treasury: c.treasury,
             obligationId: obligation.obligationId,
             requestId: obligation.requestId,
-            recipient: obligation.recipient,
+            recipient: obligation.beneficiary,
             asset: obligation.asset,
-            amount: obligation.amount,
+            amount: obligation.totalAmount,
             category: obligation.category,
             mandateId: c.mandates.currentMandateId(c.companyId),
             mandateVersion: c.mandates.mandateOf(c.mandates.currentMandateId(c.companyId)).version,
@@ -313,7 +321,7 @@ contract V2Demo is Script {
         bytes32 digest = c.module.executePayment(approval, sig);
         vm.stopBroadcast();
 
-        _logSettlement(c, "resumed", obligation.amount, digest, expect);
+        _logSettlement(c, "resumed", obligation.totalAmount, digest, expect);
     }
 
     function _tryObligation(Ctx memory c, uint256 obligationId)
@@ -449,6 +457,7 @@ contract V2Demo is Script {
         c.appointments = AppointmentRegistry(vm.envAddress("APPOINTMENTS"));
         c.mandates = MandateRegistry(vm.envAddress("MANDATES"));
         c.obligations = ObligationManager(vm.envAddress("OBLIGATIONS"));
+        c.participants = ParticipantRegistry(vm.envAddress("PARTICIPANTS"));
         c.participation = ParticipationRegistry(vm.envAddress("PARTICIPATION"));
         c.evidence = EvidenceRegistry(vm.envAddress("EVIDENCE"));
         c.module = ExecutionModule(vm.envAddress("MODULE1"));

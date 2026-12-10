@@ -10,6 +10,7 @@ interface ICompanyRegistry {
         address mandateRegistry;
         address appointmentRegistry;
         address participationRegistry;
+        address participantRegistry;
         address evidenceRegistry;
         uint64 manifestVersion;
     }

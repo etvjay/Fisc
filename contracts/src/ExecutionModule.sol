@@ -82,6 +82,7 @@ contract ExecutionModule is EIP712, ReentrancyGuard {
         bytes32 approvalDigest
     );
     event PolicyVersionSet(uint256 indexed companyId, bytes32 policyVersion);
+    event EvidenceStorageRefSet(uint256 indexed companyId, bytes32 storageRef);
 
     bytes32 public constant PAYMENT_APPROVAL_TYPEHASH = PaymentApprovalLib.PAYMENT_APPROVAL_TYPEHASH;
 
@@ -101,6 +102,9 @@ contract ExecutionModule is EIP712, ReentrancyGuard {
 
     /// @notice Hash of the policy ruleset in force for this company, committed into every record.
     bytes32 public policyVersion;
+
+    /// @notice Where the offchain detail for this company's evidence is retained (SPEC 4.12).
+    bytes32 public evidenceStorageRef;
 
     /// @notice Decision codes written into the EvidenceRegistry. Mirrors its constants.
     uint8 internal constant DECISION_ALLOWED = 1;
@@ -208,10 +212,13 @@ contract ExecutionModule is EIP712, ReentrancyGuard {
             EvidenceRegistry.Evidence({
                 settlementDigest: digest,
                 companyId: companyId,
+                controlVersion: registry.controlVersion(companyId),
                 obligationId: approval.obligationId,
                 requestId: approval.requestId,
+                actor: msg.sender,
                 contextHash: _contextHash(approval),
                 policyVersion: policyVersion,
+                storageRef: evidenceStorageRef,
                 decision: DECISION_DENIED,
                 authorityClass: uint8(claimed),
                 recordedAt: 0
@@ -256,6 +263,13 @@ contract ExecutionModule is EIP712, ReentrancyGuard {
         if (msg.sender != registry.controllerOf(companyId)) revert NotController(companyId);
         policyVersion = policyVersion_;
         emit PolicyVersionSet(companyId, policyVersion_);
+    }
+
+    /// @notice Point at the offchain retention record for this company's evidence. Controller only.
+    function setEvidenceStorageRef(bytes32 storageRef) external {
+        if (msg.sender != registry.controllerOf(companyId)) revert NotController(companyId);
+        evidenceStorageRef = storageRef;
+        emit EvidenceStorageRefSet(companyId, storageRef);
     }
 
     /// @notice The digest that must be signed for this module. Client-side helper.
@@ -394,10 +408,13 @@ contract ExecutionModule is EIP712, ReentrancyGuard {
             EvidenceRegistry.Evidence({
                 settlementDigest: gate.digest,
                 companyId: companyId,
+                controlVersion: gate.controlVersion,
                 obligationId: approval.obligationId,
                 requestId: approval.requestId,
+                actor: gate.signer,
                 contextHash: _contextHash(approval),
                 policyVersion: policyVersion,
+                storageRef: evidenceStorageRef,
                 decision: decision,
                 authorityClass: uint8(gate.authorityClass),
                 recordedAt: 0

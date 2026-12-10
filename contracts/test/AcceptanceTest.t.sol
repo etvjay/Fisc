@@ -136,7 +136,7 @@ contract AcceptanceTest is BaseTest {
 
         ObligationManager.Obligation memory o = obligations.obligationOf(1);
         assertEq(uint256(o.status), uint256(ObligationManager.Status.Settled));
-        assertEq(o.amount, 15e6);
+        assertEq(o.totalAmount, 15e6);
     }
 
     // 6 ------------------------------------------------------------- per-tx cap

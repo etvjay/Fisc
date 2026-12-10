@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {CompanyRegistry} from "./CompanyRegistry.sol";
+import {ParticipantRegistry} from "./ParticipantRegistry.sol";
 
 /// @title ParticipationRegistry
 /// @notice Typed participation instruments a company issues to people: compensation, and references
@@ -26,6 +27,9 @@ contract ParticipationRegistry {
     error ZeroAmount();
     error InvalidWindow();
     error InvalidKind();
+    error UnknownParticipant(uint256 participantId);
+    error ParticipantTerminated(uint256 participantId);
+    error ParticipantCompanyMismatch(uint256 participantId);
 
     enum InstrumentType {
         None,
@@ -48,6 +52,7 @@ contract ParticipationRegistry {
     struct Instrument {
         uint256 instrumentId;
         uint256 companyId;
+        uint256 participantId;
         address participant;
         InstrumentType kind;
         bytes32 termsHash;
@@ -59,6 +64,7 @@ contract ParticipationRegistry {
     }
 
     CompanyRegistry public immutable registry;
+    ParticipantRegistry public immutable participants;
     uint256 public instrumentCount;
 
     mapping(uint256 instrumentId => Instrument) private _instruments;
@@ -78,8 +84,9 @@ contract ParticipationRegistry {
     event InstrumentTerminated(uint256 indexed instrumentId, uint256 indexed companyId, uint256 accruedAmount);
     event InstrumentAccrued(uint256 indexed instrumentId, uint256 amount, uint256 accruedAmount);
 
-    constructor(CompanyRegistry registry_) {
+    constructor(CompanyRegistry registry_, ParticipantRegistry participants_) {
         registry = registry_;
+        participants = participants_;
     }
 
     modifier onlyController(uint256 companyId) {
@@ -90,13 +97,15 @@ contract ParticipationRegistry {
     /// @notice Offer an instrument to a participant. Controller only.
     function propose(
         uint256 companyId,
-        address participant,
+        uint256 participantId,
         InstrumentType kind,
         bytes32 termsHash,
         uint64 from,
         uint64 until
     ) external onlyController(companyId) returns (uint256 instrumentId) {
-        if (participant == address(0)) revert ZeroParticipant();
+        ParticipantRegistry.Participant memory p = _participant(companyId, participantId);
+        if (p.account == address(0)) revert ZeroParticipant();
+        address participant = p.account;
         if (kind == InstrumentType.None) revert InvalidKind();
         if (until <= from) revert InvalidWindow();
 
@@ -104,6 +113,7 @@ contract ParticipationRegistry {
         _instruments[instrumentId] = Instrument({
             instrumentId: instrumentId,
             companyId: companyId,
+            participantId: participantId,
             participant: participant,
             kind: kind,
             termsHash: termsHash,
@@ -202,6 +212,18 @@ contract ParticipationRegistry {
     }
 
     // --------------------------------------------------------------------- internal
+
+    /// @dev SPEC 5.7: a terminated participant cannot receive a new instrument, but everything
+    ///      already accrued to them stands. Only new grants are refused.
+    function _participant(uint256 companyId, uint256 participantId)
+        private
+        view
+        returns (ParticipantRegistry.Participant memory p)
+    {
+        p = participants.participantOf(participantId);
+        if (p.companyId != companyId) revert ParticipantCompanyMismatch(participantId);
+        if (p.status == ParticipantRegistry.Status.Terminated) revert ParticipantTerminated(participantId);
+    }
 
     function _require(uint256 instrumentId) private view returns (Instrument storage instrument) {
         instrument = _instruments[instrumentId];

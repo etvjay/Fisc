@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {CompanyRegistry} from "./CompanyRegistry.sol";
+import {AppointmentRegistry} from "./AppointmentRegistry.sol";
 import {TimeLib} from "./libraries/TimeLib.sol";
 
 /// @title MandateRegistry
@@ -47,6 +48,7 @@ contract MandateRegistry {
     error CompanyHalted(uint256 companyId);
     error InvalidAuthorityBands(uint256 autonomousLimit, uint256 conditionalLimit, uint256 perTxCap);
     error ZeroRecipient();
+    error RecipientNotAllowed(address recipient);
 
     enum Status {
         None,
@@ -104,6 +106,9 @@ contract MandateRegistry {
     }
 
     CompanyRegistry public immutable registry;
+    /// @notice Kept current through `setAppointments`, because the mandate registry notifies it when a
+    ///         mandate is issued or revised (SPEC 4.7 wants the appointment's mandate to be live).
+    AppointmentRegistry public appointments;
 
     mapping(uint256 companyId => uint256 mandateId) private _currentMandate;
     mapping(uint256 mandateId => Mandate) private _mandates;
@@ -123,6 +128,9 @@ contract MandateRegistry {
     // Optional asset-specific cap: cumulative lifetime spend per (company, asset).
     mapping(uint256 companyId => mapping(address asset => uint256 cap)) private _assetCap;
     mapping(uint256 companyId => mapping(address asset => uint256 spent)) private _assetSpent;
+    // Optional allowed-recipient rules (SPEC 4.8). Presence of any entry makes the list governing.
+    mapping(uint256 mandateId => mapping(address recipient => bool)) private _recipientAllowed;
+    mapping(uint256 mandateId => uint256 count) private _allowlistCount;
     uint256 public mandateCount;
 
     event MandateIssued(
@@ -152,6 +160,8 @@ contract MandateRegistry {
     event RecipientCapSet(uint256 indexed mandateId, address indexed recipient, uint256 cap);
     event CategoryCapSet(uint256 indexed mandateId, bytes32 indexed category, uint256 cap);
     event AssetCapSet(uint256 indexed mandateId, address indexed asset, uint256 cap);
+    event RecipientAllowedSet(uint256 indexed mandateId, address indexed recipient, bool allowed);
+    event AppointmentsSet(address indexed appointments);
     event SpendConsumed(
         uint256 indexed companyId,
         address indexed asset,
@@ -165,6 +175,42 @@ contract MandateRegistry {
 
     constructor(CompanyRegistry registry_) {
         registry = registry_;
+    }
+
+    /// @notice Bind the appointment registry. Factory only, once.
+    function setAppointments(address appointments_) external {
+        if (msg.sender != registry.deployer()) revert NotController(0);
+        if (address(appointments) != address(0)) revert NotController(0);
+        appointments = AppointmentRegistry(appointments_);
+        emit AppointmentsSet(appointments_);
+    }
+
+    /// @notice Add or remove an allowed recipient. Controller only.
+    /// @dev If a mandate has any allowlisted recipient, every payment must go to one of them. A
+    ///      mandate with none keeps the v2 behaviour: the caps govern.
+    function setRecipientAllowed(uint256 mandateId, address recipient, bool allowed) external {
+        Mandate storage mandate = _require(mandateId);
+        if (msg.sender != registry.controllerOf(mandate.companyId)) revert NotController(mandate.companyId);
+        if (recipient == address(0)) revert ZeroRecipient();
+
+        bool wasAllowed = _recipientAllowed[mandateId][recipient];
+        if (allowed && !wasAllowed) {
+            _recipientAllowed[mandateId][recipient] = true;
+            _allowlistCount[mandateId] += 1;
+        } else if (!allowed && wasAllowed) {
+            _recipientAllowed[mandateId][recipient] = false;
+            _allowlistCount[mandateId] -= 1;
+        }
+        registry.bumpControlVersion(mandate.companyId);
+        emit RecipientAllowedSet(mandateId, recipient, allowed);
+    }
+
+    function isRecipientAllowed(uint256 mandateId, address recipient) external view returns (bool) {
+        return _recipientAllowed[mandateId][recipient];
+    }
+
+    function hasRecipientAllowlist(uint256 mandateId) external view returns (bool) {
+        return _allowlistCount[mandateId] != 0;
     }
 
     modifier onlyController(uint256 companyId) {
@@ -321,6 +367,10 @@ contract MandateRegistry {
         if (s.timestamp < mandate.validFrom) revert MandateNotYetValid(s.mandateId);
         if (s.timestamp > mandate.validUntil) revert MandateExpired(s.mandateId);
 
+        if (_allowlistCount[s.mandateId] != 0 && !_recipientAllowed[s.mandateId][s.recipient]) {
+            revert RecipientNotAllowed(s.recipient);
+        }
+
         if (s.amount > mandate.perTxCap) revert PerTxCapExceeded(s.amount, mandate.perTxCap);
 
         WindowSpend storage spend = _spend[s.companyId][s.asset];
@@ -374,6 +424,10 @@ contract MandateRegistry {
         if (mandate.asset != s.asset) return (false, MandateAssetMismatch.selector);
         if (s.timestamp < mandate.validFrom) return (false, MandateNotYetValid.selector);
         if (s.timestamp > mandate.validUntil) return (false, MandateExpired.selector);
+        if (_allowlistCount[s.mandateId] != 0 && !_recipientAllowed[s.mandateId][s.recipient]) {
+            return (false, RecipientNotAllowed.selector);
+        }
+
         if (s.amount > mandate.perTxCap) return (false, PerTxCapExceeded.selector);
 
         WindowSpend memory spend = _spend[s.companyId][s.asset];
@@ -576,6 +630,13 @@ contract MandateRegistry {
         });
         _currentMandate[companyId] = mandateId;
         _revisionHistory[companyId].push(mandateId);
+
+        // A company moves Created -> Active when its first mandate exists (SPEC 5.1), and every
+        // appointment records the mandate now in force (SPEC 4.7).
+        registry.markActive(companyId);
+        if (address(appointments) != address(0)) {
+            appointments.setMandateForCompany(companyId, mandateId, version);
+        }
 
         emit MandateIssued(
             mandateId,

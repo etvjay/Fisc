@@ -14,6 +14,7 @@ import {MandateRegistry} from "../../src/MandateRegistry.sol";
 import {ObligationManager} from "../../src/ObligationManager.sol";
 import {ExecutionModule} from "../../src/ExecutionModule.sol";
 import {FounderGovernance} from "../../src/FounderGovernance.sol";
+import {ParticipantRegistry} from "../../src/ParticipantRegistry.sol";
 import {ParticipationRegistry} from "../../src/ParticipationRegistry.sol";
 import {EvidenceRegistry} from "../../src/EvidenceRegistry.sol";
 import {PaymentApprovalLib} from "../../src/libraries/PaymentApprovalLib.sol";
@@ -30,6 +31,7 @@ abstract contract BaseTest is Test {
     MandateRegistry internal mandates;
     ObligationManager internal obligations;
     FounderGovernance internal governance;
+    ParticipantRegistry internal participants;
     ParticipationRegistry internal participation;
     EvidenceRegistry internal evidence;
 
@@ -86,6 +88,7 @@ abstract contract BaseTest is Test {
         mandates = factory.mandates();
         obligations = factory.obligations();
         governance = factory.governance();
+        participants = factory.participants();
         participation = factory.participation();
         evidence = factory.evidence();
 

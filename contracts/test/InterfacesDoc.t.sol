@@ -9,7 +9,7 @@ import {Test} from "forge-std/Test.sol";
 ///      build — a reordered `PaymentSettled`, and a governance event named for the implementation
 ///      that had already been renamed. Nothing failed, because a doc cannot fail a test.
 ///
-///      This test makes it able to. It reads section 3a-ii of the document, parses every published
+///      This test makes it able to. It reads sections 3a-ii and 3a-iii of the document, parses every published
 ///      `event` declaration and the topic0 printed beneath it, then asserts two things for each:
 ///       1. keccak of the signature **as written in the doc** equals the topic0 printed beside it;
 ///       2. keccak of the signature **as compiled into `out/`** equals that same topic0.
@@ -21,6 +21,8 @@ import {Test} from "forge-std/Test.sol";
 contract InterfacesDocTest is Test {
     string internal constant DOC = "../docs/INTERFACES.md";
     string internal constant SECTION_HEADING = "### 3a-ii.";
+    string internal constant V3_SECTION_HEADING = "### 3a-iii.";
+    string internal constant V3_SECTION_END = "## 9.0 What does not change";
 
     /// @dev The compiled artifacts that can declare a published event. Kept as paths, not names,
     ///      because that is what `vm.readFile` needs.
@@ -36,12 +38,18 @@ contract InterfacesDocTest is Test {
         artifacts.push("./out/ExecutionModule.sol/ExecutionModule.json");
         artifacts.push("./out/EvidenceRegistry.sol/EvidenceRegistry.json");
         artifacts.push("./out/FounderGovernance.sol/FounderGovernance.json");
+        artifacts.push("./out/ObligationManager.sol/ObligationManager.json");
+        artifacts.push("./out/ParticipantRegistry.sol/ParticipantRegistry.json");
+        artifacts.push("./out/AppointmentRegistry.sol/AppointmentRegistry.json");
+        artifacts.push("./out/CompanyRegistry.sol/CompanyRegistry.json");
+        artifacts.push("./out/MandateRegistry.sol/MandateRegistry.json");
     }
 
     /// @notice Every event published in docs/INTERFACES.md 3a-ii hashes to what the build emits.
     function test_published_events_match_the_compiled_abi() public {
         Published[] memory published = _publishedEvents();
-        assertEq(published.length, 6, "expected six published events; the parser found another count");
+        // Six v2 signatures plus ten v3 ones. A silent drop in either section fails here.
+        assertEq(published.length, 16, "expected sixteen published events; the parser found another count");
 
         for (uint256 i = 0; i < published.length; ++i) {
             Published memory p = published[i];
@@ -79,13 +87,9 @@ contract InterfacesDocTest is Test {
     function _publishedEvents() internal view returns (Published[] memory published) {
         string memory doc = vm.readFile(DOC);
 
-        uint256 sectionStart = vm.indexOf(doc, SECTION_HEADING);
-        require(sectionStart != type(uint256).max, "section 3a-ii missing from INTERFACES.md");
-
-        string memory tail = _sliceFrom(doc, sectionStart);
-        uint256 fenceEnd = vm.indexOf(tail, "```\n\n`EvidenceRecorded`");
-        if (fenceEnd == type(uint256).max) fenceEnd = bytes(tail).length;
-        string memory section = _slice(tail, 0, fenceEnd);
+        string memory v2Section = _section(doc, SECTION_HEADING, "```\n\n`EvidenceRecorded`");
+        string memory v3Section = _section(doc, V3_SECTION_HEADING, V3_SECTION_END);
+        string memory section = string.concat(v2Section, "event ", v3Section);
 
         string[] memory parts = vm.split(section, "event ");
         // parts[0] is the prose before the first declaration.
@@ -112,6 +116,20 @@ contract InterfacesDocTest is Test {
         for (uint256 i = 0; i < n; ++i) {
             published[i] = found[i];
         }
+    }
+
+    /// @dev Slice one fenced section, from its heading to `end` (or the end of the document).
+    function _section(string memory doc, string memory heading, string memory end)
+        internal
+        view
+        returns (string memory)
+    {
+        uint256 start = vm.indexOf(doc, heading);
+        require(start != type(uint256).max, "a published section is missing from INTERFACES.md");
+        string memory tail = _sliceFrom(doc, start);
+        uint256 stop = vm.indexOf(tail, end);
+        if (stop == type(uint256).max) stop = bytes(tail).length;
+        return _slice(tail, 0, stop);
     }
 
     /// @dev "PaymentSettled" + " uint256 indexed companyId, address indexed from" -> "PaymentSettled(uint256,address)".
