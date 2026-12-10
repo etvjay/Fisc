@@ -47,6 +47,26 @@ interface RawDeployment {
   readonly companies?: Record<string, { readonly name: string; readonly controller: string; readonly treasury: string; readonly executionModule: string }>;
 }
 
+/**
+ * Both spellings the deployment file has used: the contract names it now carries
+ * (`CompanyFactory`, `CompanyRegistry`, …) and the short aliases an earlier revision wrote
+ * (`factory`, `registry`, …). The SDK resolves either, so renaming a key in the file is not
+ * by itself a breaking change — and a key that exists under neither name still fails.
+ */
+export const CONTRACT_ALIASES: Record<keyof ContractAddresses, readonly string[]> = {
+  factory: ['CompanyFactory', 'factory'],
+  registry: ['CompanyRegistry', 'registry'],
+  nft: ['CompanyNFT', 'nft'],
+  governance: ['CompanyGovernance', 'governance'],
+  agents: ['AgentIdentity', 'agents'],
+  appointments: ['AppointmentRegistry', 'appointments'],
+  mandates: ['MandateRegistry', 'mandates'],
+  obligations: ['ObligationManager', 'obligations'],
+  participants: ['ParticipantRegistry', 'participants'],
+  participation: ['ParticipationRegistry', 'participation'],
+  evidence: ['EvidenceRegistry', 'evidence'],
+};
+
 function addressOrThrow(value: string, label: string): Address {
   if (!isAddress(value, { strict: false })) throw new Error(`deployment: ${label} is not an address: ${value}`);
   return getAddress(value);
@@ -54,10 +74,12 @@ function addressOrThrow(value: string, label: string): Address {
 
 export function parseDeployment(raw: RawDeployment, rpcUrl: string = DEFAULT_RPC_URL): Deployment {
   const c = raw.contracts;
-  const need = (key: string): Address => {
-    const value = c[key];
-    if (value === undefined) throw new Error(`deployment: contracts.${key} is missing`);
-    return addressOrThrow(value, `contracts.${key}`);
+  const need = (key: keyof ContractAddresses): Address => {
+    for (const name of CONTRACT_ALIASES[key]) {
+      const value = c[name];
+      if (value !== undefined) return addressOrThrow(value, `contracts.${name}`);
+    }
+    throw new Error(`deployment: contracts.${key} is missing (looked for ${CONTRACT_ALIASES[key].join(', ')})`);
   };
 
   const contracts: ContractAddresses = {

@@ -24,7 +24,7 @@ The fastest way to judge this project needs no keys, no wallet and no network:
 
 ```bash
 git clone https://github.com/etvjay/Fisc.git && cd Fisc
-(cd contracts && forge test)                 # 249 tests, 26 suites, 14 invariants
+./contracts/script/test.sh                   # 249 tests, 26 suites, 14 invariants, then the SDK ABI check
 (cd cfo-runtime && pnpm install && pnpm verify)   # 182 tests, 52 suites
 (cd cfo-runtime && pnpm demo)                # the whole Northstar scenario, offline
 ```
@@ -545,8 +545,9 @@ web/
 ## Run it
 
 ```bash
-# Contracts. 249 tests, 26 suites, 14 invariants over a stateful fuzz campaign.
-cd contracts && forge test
+# Contracts, then the SDK's ABI check against the build they produce: 249 tests, 26 suites,
+# 14 invariants over a stateful fuzz campaign, and the comparison that only works once built.
+./contracts/script/test.sh
 
 # The runtime. 182 tests, 52 suites, plus a typecheck.
 cd cfo-runtime && pnpm install && pnpm verify
@@ -554,13 +555,13 @@ cd cfo-runtime && pnpm install && pnpm verify
 # The full scenario with no model key and no network.
 cd cfo-runtime && pnpm demo
 
-# The SDK and the MCP surface. 53 tests, no network, no key. The ABI check compares the SDK's
-# ABIs against contracts/out, which `forge test` above builds; FISC_ABI_REQUIRE_BUILD=1 makes a
-# missing build a failure instead of a skip, so this block cannot pass by not having been built.
-# There is no CI on this repository: this block is the check.
+# The SDK and the MCP surface. 70 tests, no network, no key. The ABI check compares the SDK's
+# ABIs against contracts/out, which `contracts/script/test.sh` above builds; FISC_ABI_REQUIRE_BUILD=1
+# makes a missing build a failure instead of a skip, so this block cannot pass by not having been
+# built. There is no CI on this repository: this block is the check.
 cd sdk && pnpm install && FISC_ABI_REQUIRE_BUILD=1 pnpm verify
 
-# The services: indexer, API and evidence store. 127 tests.
+# The services: indexer, API and evidence store. 133 tests.
 cd services && pnpm install && pnpm test
 
 # The spec-shaped scenario on a local Shanghai chain, in tUSD8 (100 → 15 → 85, refuse 30, revoke, refuse).

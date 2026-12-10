@@ -29,6 +29,17 @@ import { parseDeployment } from '../src/config.ts';
 
 const doc = readFileSync(new URL('../../docs/API.md', import.meta.url), 'utf8');
 
+/**
+ * Prose assertions run against the doc with whitespace collapsed.
+ *
+ * Line wrapping is not content: a markdown reflow moves a word across a line break without
+ * changing what the document says, and a regex that requires two words to be adjacent turns
+ * every rewrap into a red suite. `doc` stays raw for the structural checks below, which are
+ * anchored to headings and fenced examples (`^## `, `\`\`\`json`) and need the real line
+ * structure. Anything asserting a phrase uses `prose`.
+ */
+const prose = doc.replace(/\s+/g, ' ');
+
 const recorded = loadFixture({
   logs: new URL('../fixtures/v1-logs.json', import.meta.url).pathname,
   blocks: new URL('../fixtures/v1-blocks.json', import.meta.url).pathname,
@@ -172,7 +183,7 @@ test('GET /settlements/:digest/evidence documented shape matches a stored and ve
 });
 
 test('the doc states the 6-decimal asset and the RFC 3339 timestamps it actually emits', () => {
-  assert.match(doc, /6 decimals/);
-  assert.match(doc, /RFC 3339 UTC/);
-  assert.ok(doc.includes('0xabdb48d28dfc81e0e112778157f6de5a2ac7aecb736c31902f871c5c8bfb3eda'));
+  assert.match(prose, /6 decimals/);
+  assert.match(prose, /RFC 3339 UTC/);
+  assert.ok(prose.includes('0xabdb48d28dfc81e0e112778157f6de5a2ac7aecb736c31902f871c5c8bfb3eda'));
 });

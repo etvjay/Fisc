@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isAddress } from 'viem';
-import { V3_DEPLOYMENT_PATH, loadDeployment, parseDeployment } from '../src/deployment.ts';
+import { CONTRACT_ALIASES, V3_DEPLOYMENT_PATH, loadDeployment, parseDeployment } from '../src/deployment.ts';
 
 /**
  * The SDK's addresses are the deployment file's addresses. This test reads the file directly
@@ -30,7 +30,10 @@ describe('the v3 deployment file', () => {
     const deployment = loadDeployment();
     const raw = file['contracts'] as Record<string, string>;
     for (const [key, address] of Object.entries(deployment.contracts)) {
-      assert.equal(address.toLowerCase(), raw[key]!.toLowerCase(), key);
+      const names = CONTRACT_ALIASES[key as keyof typeof CONTRACT_ALIASES];
+      const written = names.find((name) => raw[name] !== undefined);
+      assert.ok(written, `${key} is resolved by the SDK but absent from the file`);
+      assert.equal(address.toLowerCase(), raw[written!]!.toLowerCase(), key);
       assert.ok(isAddress(address), `${key} is not an address`);
     }
     assert.equal(Object.keys(deployment.contracts).length, 11);
@@ -46,6 +49,23 @@ describe('the v3 deployment file', () => {
     assert.throws(() => parseDeployment(raw), /contracts.factory is not an address/);
     const missing = { ...raw, contracts: {} };
     assert.throws(() => parseDeployment(missing), /contracts.factory is missing/);
+  });
+
+  test('either spelling of a contract key resolves, and neither is guessed at', () => {
+    const address = '0x483Cc84E16c6F242eA248eABe367AEA249E80f7B';
+    const base = {
+      network: 'test',
+      chainId: 44005,
+      settlementAsset: { symbol: 'tUSD8', address: '0x456569838f1d43009A91ebA4263147Afd7233483', decimals: 6 },
+    };
+    const short: Record<string, string> = {};
+    const named: Record<string, string> = {};
+    for (const names of Object.values(CONTRACT_ALIASES)) {
+      short[names[1]!] = address;
+      named[names[0]!] = address;
+    }
+    assert.equal(parseDeployment({ ...base, contracts: short }).contracts.factory, address);
+    assert.equal(parseDeployment({ ...base, contracts: named }).contracts.factory, address);
   });
 
   test('no 40-hex address literal lives in the SDK source', () => {
