@@ -15,7 +15,7 @@ only what survives both gates.
 **Chain:** QDay Aevum testnet, `44005`
 **Settling in:** `tUSD8`, 6 decimals, [`0x4565…3483`](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483)
 **Console:** [`web/index.html`](web/index.html) — reads the live chain in your browser, no build, no key
-**Video:** [`docs/fisc-demo.mp4`](docs/fisc-demo.mp4) — 22 s, the live console against Aevum testnet
+**Video:** [`docs/fisc-demo.mp4`](docs/fisc-demo.mp4) — 19 s, the live console against Aevum testnet
 **Full write-up:** [`docs/README.md`](docs/README.md)
 
 ## Start here
@@ -399,7 +399,7 @@ docs/
   DEMO.md                  the shot-by-shot recording script
   SUBMISSION.md            the hackathon requirements as a checklist
   demo.html                a one-page project sheet generated from the recorded runs
-  fisc-demo.mp4            the 22-second walkthrough
+  fisc-demo.mp4            the 19-second walkthrough
 deployments/
   aevum-testnet.json       every address, every evidence hash, the mandate and the balances
 contracts/                 Foundry — see contracts/README.md for its own commands
