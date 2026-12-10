@@ -468,6 +468,20 @@ export class MockExecutionModule implements ExecutionModuleClient {
 
     const obligation = this.chain.state.obligations.find((o) => o.obligationId === obligationId);
     if (!obligation) return revert('UnknownObligation');
+
+    // Optional caps, with the contract's windows: recipient is lifetime
+    // cumulative, category is per UTC calendar month.
+    const recipientCap = mandate.recipientCaps?.get(approval.recipient.toLowerCase()) ?? 0n;
+    if (recipientCap > 0n) {
+      const projected = this.settledTo(approval.recipient) + approval.amount;
+      if (projected > recipientCap) return revert('RecipientCapExceeded');
+    }
+    const category = (obligation.category ?? `0x${'00'.repeat(32)}`).toLowerCase();
+    const categoryCap = mandate.categoryCaps?.get(category) ?? 0n;
+    if (categoryCap > 0n) {
+      const projected = this.settledInCategoryThisMonth(category) + approval.amount;
+      if (projected > categoryCap) return revert('CategoryCapExceeded');
+    }
     if (obligation.status === 'settled') return revert('ObligationAlreadySettled');
 
     /**
@@ -622,6 +636,30 @@ export class MockExecutionModule implements ExecutionModuleClient {
       return 'HumanRequiresControllerObligation';
     }
     return null;
+  }
+
+  private settledTo(recipient: Address): bigint {
+    let total = 0n;
+    for (const s of this.chain.state.settlements) {
+      if (s.recipient.toLowerCase() === recipient.toLowerCase()) total += s.amount;
+    }
+    return total;
+  }
+
+  private settledInCategoryThisMonth(category: string): bigint {
+    const monthOf = (seconds: number): number => {
+      const d = new Date(seconds * 1000);
+      return d.getUTCFullYear() * 12 + d.getUTCMonth();
+    };
+    const thisMonth = monthOf(this.clock.now());
+    let total = 0n;
+    for (const s of this.chain.state.settlements) {
+      if (monthOf(s.settledAt) !== thisMonth) continue;
+      const obligation = this.chain.state.obligations.find((o) => o.obligationId === s.obligationId);
+      const settledCategory = (obligation?.category ?? `0x${'00'.repeat(32)}`).toLowerCase();
+      if (settledCategory === category) total += s.amount;
+    }
+    return total;
   }
 
   /** Deterministic pseudo-hash, shaped like a real 32-byte transaction hash. */

@@ -68,6 +68,13 @@ a human rubber-stamp it.
 `autonomousLimit = 0` reproduces v1 exactly: every payment is at least
 conditional, and the agent never signs alone. That is how a v1 deployment is read.
 
+The optional caps keep the contract's windows, which differ per cap: the
+per-recipient cap is **lifetime cumulative**, the per-category cap is **per UTC
+calendar month**, and the per-transaction and daily/monthly caps are unchanged. A
+cap of zero means "no cap". `test/caps.test.ts` asserts the lifetime counter
+survives a month boundary while the category counter resets, which is the case a
+single-window implementation gets wrong.
+
 When a payment is authorised under a class whose key this process does not hold, it
 is not signed at all: the outcome is `awaiting_authorization` with the reason, and
 it is listed separately from failures because a payment waiting for a human is not
@@ -94,7 +101,7 @@ can widen a cap, redirect a payment, or revoke a denial.
 
 ```bash
 pnpm install
-pnpm test                 # 179 tests, no API key, no network
+pnpm test                 # 182 tests, no API key, no network
 pnpm demo                 # Northstar §16, the injection case, the three classes
 pnpm cfo run --company 0x1100a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2 \
              --mandate 1
@@ -343,7 +350,7 @@ mandate 1 was revoked at 2025-12-17T19:33:20Z; spending for this company is perm
 Fixture-backed, in-memory chain throughout. The policy engine (all three authority
 classes, recipient and category caps, instrument terms), schema layer, untrusted-text
 handling, executor failure states, evidence commitments, participation reads,
-provider client and evidence chain are tested: **179 tests, 49 suites, 0 failures**,
+provider client and evidence chain are tested: **182 tests, 52 suites, 0 failures**,
 from `pnpm verify`.
 
 The onchain adapter is written against the compiled ABIs from the contracts thread

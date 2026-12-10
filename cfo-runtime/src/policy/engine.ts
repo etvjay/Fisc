@@ -59,9 +59,9 @@ export interface PolicyInput {
   readonly instruments?: readonly Instrument[];
   /** The company's controller. Required by the Human authority class. */
   readonly controller?: `0x${string}`;
-  /** Recipient spend already settled today, per lowercased recipient. */
+  /** Lifetime settled spend per lowercased recipient — the contract's window. */
   readonly recipientSpent?: ReadonlyMap<string, bigint>;
-  /** Category spend already settled today, per lowercased bytes32 category. */
+  /** This UTC month's settled spend per lowercased bytes32 category. */
   readonly categorySpent?: ReadonlyMap<string, bigint>;
   /** Amount already settled against each instrument, keyed by instrument id. */
   readonly instrumentSettled?: ReadonlyMap<string, bigint>;
