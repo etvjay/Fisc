@@ -143,6 +143,50 @@ export const OBLIGATION_MANAGER_ABI = [
   },
 ] as const;
 
+/**
+ * `ObligationManager.obligationOf` on v3. The record gained `settledAmount`, `termsHash`,
+ * `createdBy`, `dueDate` and the `Funded` status between v1 and v3, so the tuple is read
+ * from `contracts/src/ObligationManager.sol` rather than reused: decoding v3 output with
+ * the nine-field v1 tuple yields either a viem length error or, worse, wrong words.
+ */
+export const OBLIGATION_MANAGER_ABI_V3 = [
+  {
+    type: 'function',
+    name: 'obligationOf',
+    stateMutability: 'view',
+    inputs: [{ name: 'obligationId', type: 'uint256' }],
+    outputs: [
+      {
+        name: '',
+        type: 'tuple',
+        components: [
+          { name: 'obligationId', type: 'uint256' },
+          { name: 'companyId', type: 'uint256' },
+          { name: 'beneficiary', type: 'address' },
+          { name: 'asset', type: 'address' },
+          { name: 'totalAmount', type: 'uint256' },
+          { name: 'settledAmount', type: 'uint256' },
+          { name: 'requestId', type: 'bytes32' },
+          { name: 'category', type: 'bytes32' },
+          { name: 'termsHash', type: 'bytes32' },
+          { name: 'createdBy', type: 'address' },
+          { name: 'dueDate', type: 'uint64' },
+          { name: 'status', type: 'uint8' },
+          { name: 'createdAt', type: 'uint64' },
+          { name: 'settledAt', type: 'uint64' },
+        ],
+      },
+    ],
+  },
+  {
+    type: 'function',
+    name: 'obligationCount',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ type: 'uint256' }],
+  },
+] as const;
+
 export const COMPANY_REGISTRY_ABI = [
   {
     type: 'function',
@@ -514,8 +558,8 @@ export interface ReaderConfig {
   readonly companyId: bigint;
   readonly addresses: AdapterConfig['addresses'];
   readonly asset: Address;
-  /** Defaults to v1, the shape the live exhibit runs. */
-  readonly abiVersion?: 'v1' | 'v2';
+  /** Defaults to v1, the shape the recorded exhibit runs. */
+  readonly abiVersion?: 'v1' | 'v2' | 'v3';
 }
 
 export interface AdapterConfig {
@@ -535,7 +579,7 @@ export interface AdapterConfig {
     readonly participationRegistry?: Address;
   };
   /** Which approval tuple this deployment hashes. Defaults to v1. */
-  readonly abiVersion?: 'v1' | 'v2';
+  readonly abiVersion?: 'v1' | 'v2' | 'v3';
   /** The appointed execution key. It must be this address that sends the tx. */
   readonly agentPrivateKey: Hex;
   /** Asset used for cap accounting and treasury reads. tUSD8 is 6 decimals. */
@@ -549,6 +593,11 @@ export function decodeMandateStatus(index: number): (typeof MANDATE_STATUS)[numb
   const status = MANDATE_STATUS[index];
   if (!status) throw new Error(`unknown mandate status ${index} from the contract`);
   return status;
+}
+
+/** v2 and v3 share the mandate tuple and the payment approval tuple; v1 does not. */
+function modernAbi(version: 'v1' | 'v2' | 'v3' | undefined): boolean {
+  return version === 'v2' || version === 'v3';
 }
 
 /**
@@ -568,6 +617,58 @@ export function decodeObligationStatus(index: number): Obligation['status'] {
     default:
       throw new Error(`unknown obligation status ${index} from the contract`);
   }
+}
+
+/**
+ * The v3 enum inserts `Funded` between Approved and Settled, which is why a v3 status
+ * read with the v2 table would report a funded obligation as settled.
+ */
+export function decodeObligationStatusV3(index: number): Obligation['status'] {
+  switch (index) {
+    case 1:
+      return 'proposed';
+    case 2:
+      return 'approved';
+    case 3:
+      return 'approved';
+    case 4:
+      return 'settled';
+    case 5:
+      return 'cancelled';
+    default:
+      throw new Error(`unknown obligation status ${index} from the contract`);
+  }
+}
+
+/** `ObligationManager.obligationOf` answer to the runtime's view, per deployment shape. */
+export function obligationAbi(version: 'v1' | 'v2' | 'v3' | undefined) {
+  return version === 'v3' ? OBLIGATION_MANAGER_ABI_V3 : OBLIGATION_MANAGER_ABI;
+}
+
+/**
+ * `ObligationManager.obligationOf` answer to the runtime's view. v1 and v2 name the payee
+ * `recipient` and carry a single `amount`; v3 names it `beneficiary`, carries
+ * `totalAmount`/`settledAmount` and a real `dueDate`, and has a `Funded` state.
+ */
+export function mapObligation(
+  raw: Record<string, unknown>,
+  opts: { company: Address; version: 'v1' | 'v2' | 'v3' | undefined },
+): Obligation | null {
+  if (Number(raw.obligationId) === 0) return null;
+  const v3 = opts.version === 'v3';
+  const status = v3 ? decodeObligationStatusV3(Number(raw.status)) : decodeObligationStatus(Number(raw.status));
+  return {
+    obligationId: String(raw.obligationId),
+    company: opts.company,
+    beneficiary: (v3 ? raw.beneficiary : raw.recipient) as Address,
+    asset: raw.asset as Address,
+    amount: (v3 ? raw.totalAmount : raw.amount) as bigint,
+    dueDate: v3 ? Number(raw.dueDate) : Number(raw.createdAt),
+    // No memo onchain. Offchain obligation records supply it; never a memo
+    // recovered from a payment request.
+    memo: '',
+    status,
+  };
 }
 
 /**
@@ -684,7 +785,7 @@ export async function createLiveReader(config: ReaderConfig): Promise<ChainReade
     async getMandate(mandateId) {
       const raw = (await pc.readContract({
         address: config.addresses.mandateRegistry,
-        abi: config.abiVersion === 'v2' ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
+        abi: modernAbi(config.abiVersion) ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
         functionName: 'mandateOf',
         args: [toId(mandateId)],
       })) as unknown as Record<string, unknown>;
@@ -692,14 +793,14 @@ export async function createLiveReader(config: ReaderConfig): Promise<ChainReade
       return mapMandate(raw, {
         company: config.addresses.treasury,
         agent: '0x0000000000000000000000000000000000000000',
-        v2: config.abiVersion === 'v2',
+        v2: modernAbi(config.abiVersion),
       });
     },
     async getObligation(obligationId) {
       return toObligation(
         (await pc.readContract({
           address: config.addresses.obligationManager,
-          abi: OBLIGATION_MANAGER_ABI,
+          abi: obligationAbi(config.abiVersion),
           functionName: 'obligationOf',
           args: [toId(obligationId)],
         })) as unknown as Record<string, unknown>,
@@ -723,7 +824,7 @@ export async function createLiveReader(config: ReaderConfig): Promise<ChainReade
     async getDailySpent() {
       const spend = (await pc.readContract({
         address: config.addresses.mandateRegistry,
-        abi: config.abiVersion === 'v2' ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
+        abi: modernAbi(config.abiVersion) ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
         functionName: 'spendOf',
         args: [config.companyId, config.asset],
       })) as { daySpent: bigint };
@@ -732,7 +833,7 @@ export async function createLiveReader(config: ReaderConfig): Promise<ChainReade
     async getMonthlySpent() {
       const spend = (await pc.readContract({
         address: config.addresses.mandateRegistry,
-        abi: config.abiVersion === 'v2' ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
+        abi: modernAbi(config.abiVersion) ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
         functionName: 'spendOf',
         args: [config.companyId, config.asset],
       })) as { monthSpent: bigint };
@@ -752,13 +853,13 @@ export async function createLiveReader(config: ReaderConfig): Promise<ChainReade
     async isHalted() {
       return (await pc.readContract({
         address: config.addresses.mandateRegistry,
-        abi: config.abiVersion === 'v2' ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
+        abi: modernAbi(config.abiVersion) ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
         functionName: 'isHalted',
         args: [config.companyId],
       })) as boolean;
     },
     async getPaidCount(_company, recipient) {
-      if (config.abiVersion !== 'v2') return 0n;
+      if (!modernAbi(config.abiVersion)) return 0n;
       return (await pc.readContract({
         address: config.addresses.executionModule,
         abi: PAID_COUNT_ABI,
@@ -781,23 +882,13 @@ export async function createLiveReader(config: ReaderConfig): Promise<ChainReade
   };
 
   function toObligation(raw: Record<string, unknown>): Obligation | null {
-    if (Number(raw.obligationId) === 0) return null;
-    return {
-      obligationId: String(raw.obligationId),
-      company: config.addresses.treasury,
-      beneficiary: raw.recipient as Address,
-      asset: raw.asset as Address,
-      amount: raw.amount as bigint,
-      dueDate: Number(raw.createdAt),
-      memo: '',
-      status: decodeObligationStatus(Number(raw.status)),
-    };
+    return mapObligation(raw, { company: config.addresses.treasury, version: config.abiVersion });
   }
 
   async function scan(): Promise<Obligation[]> {
     const count = (await pc.readContract({
       address: config.addresses.obligationManager,
-      abi: OBLIGATION_MANAGER_ABI,
+      abi: obligationAbi(config.abiVersion),
       functionName: 'obligationCount',
     })) as bigint;
     const out: Obligation[] = [];
@@ -805,7 +896,7 @@ export async function createLiveReader(config: ReaderConfig): Promise<ChainReade
       const o = toObligation(
         (await pc.readContract({
           address: config.addresses.obligationManager,
-          abi: OBLIGATION_MANAGER_ABI,
+          abi: obligationAbi(config.abiVersion),
           functionName: 'obligationOf',
           args: [i],
         })) as unknown as Record<string, unknown>,
@@ -841,7 +932,7 @@ export async function createLiveClients(config: AdapterConfig): Promise<{
     rpcUrls: { default: { http: [config.rpcUrl] } },
   });
 
-  const isV2 = config.abiVersion === 'v2';
+  const isV2 = modernAbi(config.abiVersion);
   const mandateAbi = isV2 ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI;
   const moduleAbi = isV2 ? EXECUTION_MODULE_ABI_V2 : EXECUTION_MODULE_ABI;
   const account = accounts.privateKeyToAccount(config.agentPrivateKey);
@@ -856,7 +947,7 @@ export async function createLiveClients(config: AdapterConfig): Promise<{
   const readMandateRaw = async (mandateId: bigint) =>
     (await publicClient.readContract({
       address: config.addresses.mandateRegistry,
-      abi: config.abiVersion === 'v2' ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
+      abi: modernAbi(config.abiVersion) ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
       functionName: 'mandateOf',
       args: [mandateId],
     })) as unknown as Record<string, unknown>;
@@ -866,35 +957,20 @@ export async function createLiveClients(config: AdapterConfig): Promise<{
     return mapMandate(raw, {
       company: config.addresses.treasury,
       agent: account.address,
-      v2: config.abiVersion === 'v2',
+      v2: modernAbi(config.abiVersion),
     });
   };
 
   const readObligationRaw = async (obligationId: bigint) =>
     (await publicClient.readContract({
       address: config.addresses.obligationManager,
-      abi: OBLIGATION_MANAGER_ABI,
+      abi: obligationAbi(config.abiVersion),
       functionName: 'obligationOf',
       args: [obligationId],
     })) as unknown as Record<string, unknown>;
 
-  const toObligation = (raw: Record<string, unknown>): Obligation | null => {
-    if (Number(raw.obligationId) === 0) return null;
-    const status = decodeObligationStatus(Number(raw.status));
-    return {
-      obligationId: String(raw.obligationId),
-      company: config.addresses.treasury,
-      beneficiary: raw.recipient as Address,
-      asset: raw.asset as Address,
-      amount: raw.amount as bigint,
-      // No dueDate onchain: `createdAt` is the only timestamp the contract keeps.
-      dueDate: Number(raw.createdAt),
-      // No memo onchain. Offchain obligation records supply it; never a memo
-      // recovered from a payment request.
-      memo: '',
-      status,
-    };
-  };
+  const toObligation = (raw: Record<string, unknown>): Obligation | null =>
+    mapObligation(raw, { company: config.addresses.treasury, version: config.abiVersion });
 
   const reader: ChainReader = {
     async getMandate(mandateId) {
@@ -906,7 +982,7 @@ export async function createLiveClients(config: AdapterConfig): Promise<{
     async listOpenObligations() {
       const count = (await publicClient.readContract({
         address: config.addresses.obligationManager,
-        abi: OBLIGATION_MANAGER_ABI,
+        abi: obligationAbi(config.abiVersion),
         functionName: 'obligationCount',
       })) as bigint;
       const out: Obligation[] = [];
@@ -922,7 +998,7 @@ export async function createLiveClients(config: AdapterConfig): Promise<{
     async listAllObligations() {
       const count = (await publicClient.readContract({
         address: config.addresses.obligationManager,
-        abi: OBLIGATION_MANAGER_ABI,
+        abi: obligationAbi(config.abiVersion),
         functionName: 'obligationCount',
       })) as bigint;
       const out: Obligation[] = [];
@@ -947,7 +1023,7 @@ export async function createLiveClients(config: AdapterConfig): Promise<{
     async getDailySpent() {
       const spend = (await publicClient.readContract({
         address: config.addresses.mandateRegistry,
-        abi: config.abiVersion === 'v2' ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
+        abi: modernAbi(config.abiVersion) ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
         functionName: 'spendOf',
         args: [config.companyId, config.asset],
       })) as { daySpent: bigint };
@@ -956,7 +1032,7 @@ export async function createLiveClients(config: AdapterConfig): Promise<{
     async getMonthlySpent() {
       const spend = (await publicClient.readContract({
         address: config.addresses.mandateRegistry,
-        abi: config.abiVersion === 'v2' ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
+        abi: modernAbi(config.abiVersion) ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
         functionName: 'spendOf',
         args: [config.companyId, config.asset],
       })) as { monthSpent: bigint };
@@ -977,7 +1053,7 @@ export async function createLiveClients(config: AdapterConfig): Promise<{
     async isHalted() {
       return (await publicClient.readContract({
         address: config.addresses.mandateRegistry,
-        abi: config.abiVersion === 'v2' ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
+        abi: modernAbi(config.abiVersion) ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
         functionName: 'isHalted',
         args: [config.companyId],
       })) as boolean;

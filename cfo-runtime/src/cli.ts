@@ -78,6 +78,7 @@ async function main(): Promise<number> {
       companyId: AEVUM_TESTNET.companyId,
       addresses: AEVUM_TESTNET.contracts,
       asset: AEVUM_TESTNET.tUSD8,
+      abiVersion: AEVUM_TESTNET.abiVersion,
     });
     const [treasury, controlVersion, halted, obligations] = await Promise.all([
       reader.getTreasury(AEVUM_TESTNET.controller),
@@ -117,6 +118,7 @@ async function main(): Promise<number> {
       companyId: AEVUM_TESTNET.companyId,
       addresses: AEVUM_TESTNET.contracts,
       asset: AEVUM_TESTNET.tUSD8,
+      abiVersion: AEVUM_TESTNET.abiVersion,
     });
     const evidence = new EvidenceLog(join(evidenceDir, 'live-dry-run.jsonl'));
     console.log(

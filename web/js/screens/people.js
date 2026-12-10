@@ -216,8 +216,9 @@
         html += U.row('Authority class at the cap', state.perTxClass && state.perTxClass !== 'None'
           ? U.pill(state.perTxClass.toLowerCase(), state.perTxClass === 'Autonomous' ? 'warn' : 'info')
           : (state.perTxClassReason
-            ? '<span class="mono" style="color:var(--bad)">' + U.escapeHtml(state.perTxClassReason.name) +
-              '(' + state.perTxClassReason.args.map(function (x) { return typeof x === 'bigint' ? x.toString() : x; }).join(', ') + ')</span>'
+            ? '<span class="mono" style="color:var(--warn)">' + U.escapeHtml(state.perTxClassReason.name) +
+              '(' + state.perTxClassReason.args.map(function (x) { return typeof x === 'bigint' ? x.toString() : x; }).join(', ') +
+              ')</span> <span style="color:var(--dim)">(base units)</span>'
             : '<span style="color:var(--muted)">not classified</span>'));
       }
       html += U.row('Daily', '<span class="mono">' + U.units(m.dailyCap) + ' ' + U.escapeHtml(co.asset.symbol) + '</span>');

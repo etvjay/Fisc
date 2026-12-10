@@ -160,8 +160,14 @@
     return '<div class="note ok" style="margin:12px 0 0"><b>Evidence record ' +
       U.shortHash(registry) + '</b> · decision ' + (ev.decision === 1 ? 'allowed' : 'denied') +
       ' · authority class ' + (ev.authorityClass || 'none') + ' · recorded ' + U.time(ev.recordedAt) +
+      (ev.actor ? ' · actor ' + U.addrLink(ev.actor) : '') +
+      (ev.controlVersion !== undefined ? ' · control epoch ' + ev.controlVersion : '') +
       '<div class="mono" style="margin-top:6px;color:var(--muted)">contextHash ' + ev.contextHash +
-      '<br>policyVersion ' + ev.policyVersion + '</div></div>';
+      '<br>policyVersion ' + ev.policyVersion +
+      (ev.governanceVersion !== undefined ? '<br>governanceVersion ' + ev.governanceVersion : '') +
+      (ev.agentImplementationVersion && ev.agentImplementationVersion !== '0x' + '0'.repeat(64)
+        ? '<br>agentImplementationVersion ' + ev.agentImplementationVersion : '') +
+      '</div></div>';
   }
 
   function contextRows(a, state) {

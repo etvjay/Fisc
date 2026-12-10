@@ -1,24 +1,31 @@
 {
-  "network": "aevum-testnet",
   "chainId": 44005,
-  "deployedAt": "2026-12-10T19:52:43Z",
-  "deployer": "0xA7e2a4303BcA63eb1eD4098Ee2B1F0953b252051",
-  "startNonce": 56,
-  "endNonce": 74,
-  "solc": "0.8.24",
+  "network": "QDay Aevum Testnet",
+  "rpc": "https://rpc-test.qday.info",
+  "explorer": "https://explorer-test.qday.info",
+  "compiler": "v0.8.24+commit.e11b9ed9",
   "evmVersion": "shanghai",
+  "tusd8": "0x456569838f1d43009A91ebA4263147Afd7233483",
+  "tusd8Decimals": 6,
+  "note": "v3: the fifteen-contract set that closes the SPEC domain model \u2014 the participant entity, obligations with totalAmount/settledAmount/termsHash/dueDate and a Funded state, appointments with their own id and mandate link, the recipient allowlist and a company lifecycle. v1 and v2 stay live as recorded exhibits.",
+  "deployer": "0xA7e2a4303BcA63eb1eD4098Ee2B1F0953b252051",
+  "deployBlock": 5361888,
+  "deployTransactions": 18,
+  "firstTx": "0x3a81e2e37205c58852d9fb1925a834b2a75775d07fc856f58f1f0ca3546c6a35",
+  "lastTx": "0xbd023e75a679638cbc83b16d0ee354dce2683aabd06bf609847f601cdb3e9e7d",
+  "deployBlockNote": "Read, not assumed: the 18 deployer transactions carrying nonces 56..73 all mined in block 5361888, and every one of the eleven modules plus both company treasuries and execution modules first has code at that block (binary search over eth_getCode). The factory is nonce 66; the set starts at nonce 56, the CompanyRegistry.",
   "contracts": {
-    "factory": "0x483Cc84E16c6F242eA248eABe367AEA249E80f7B",
-    "registry": "0xdfBcC5d088f7345A3903744943D2221071Db763E",
-    "nft": "0x1165EB2bEbDCD072a52d54d375bF31338123Aa2f",
-    "governance": "0x967ed2b29bD874ca790Ca3d17bA5721DE68B726b",
-    "agents": "0x54FBe2Dc52e49BF946F0b57ca921130a144687ef",
-    "appointments": "0xC3690A1c1Cc00b657015aAEa7fDDFE9Fd84ad57b",
-    "mandates": "0x6e54eE3c0C9Cb080c0A3b338bE0055Fa7368a95a",
-    "obligations": "0x9f5f6e3cc4367003cD3ac73BcF80aEf3726E3A60",
-    "participants": "0x68F30e9cF41002fFbCb8a59B52e03521A7A349DC",
-    "participation": "0x75FB8ce5D7Aec4e38C01a638952a757b86498330",
-    "evidence": "0xAc893d3E3bCa9469821fCA56F2d9FC69dE2302B8"
+    "CompanyFactory": "0x483Cc84E16c6F242eA248eABe367AEA249E80f7B",
+    "CompanyRegistry": "0xdfBcC5d088f7345A3903744943D2221071Db763E",
+    "CompanyNFT": "0x1165EB2bEbDCD072a52d54d375bF31338123Aa2f",
+    "CompanyGovernance": "0x967ed2b29bD874ca790Ca3d17bA5721DE68B726b",
+    "AgentIdentity": "0x54FBe2Dc52e49BF946F0b57ca921130a144687ef",
+    "AppointmentRegistry": "0xC3690A1c1Cc00b657015aAEa7fDDFE9Fd84ad57b",
+    "MandateRegistry": "0x6e54eE3c0C9Cb080c0A3b338bE0055Fa7368a95a",
+    "ObligationManager": "0x9f5f6e3cc4367003cD3ac73BcF80aEf3726E3A60",
+    "ParticipantRegistry": "0x68F30e9cF41002fFbCb8a59B52e03521A7A349DC",
+    "ParticipationRegistry": "0x75FB8ce5D7Aec4e38C01a638952a757b86498330",
+    "EvidenceRegistry": "0xAc893d3E3bCa9469821fCA56F2d9FC69dE2302B8"
   },
   "companies": {
     "1": {
@@ -39,6 +46,10 @@
     "address": "0x456569838f1d43009A91ebA4263147Afd7233483",
     "decimals": 6
   },
+  "deployedAt": "2026-12-10T19:52:43Z",
+  "startNonce": 56,
+  "endNonceExclusive": 74,
+  "solc": "0.8.24",
   "verification": {
     "method": "independent chain reads, not the forge broadcast log",
     "codePresentAtAllElevenModules": true,
@@ -120,5 +131,7 @@
       "note": "1450000 across all four addresses equals the 1.000000 the controller received plus the 450000 the payee already held from v2."
     },
     "knownWrapperDefect": "recordDenial stores MandateRefused(bytes4) 0x93df0372, so a reader must call previewConsume to see the inner gate. Confirmed live: the wrapper hid PerTxCapExceeded 0xc154b3a8."
-  }
+  },
+  "fundingNote": "1.0 tUSD8 is the entire movable supply. v3 holds 250000 in company 1 and 250000 in company 2 (0.25 each at 6 decimals); the controller received 1.0 from Victory and moved 0.5 into the two treasuries. tUSD8 is not mintable by this project (masterMinter 0x4d4b7031, owner 0x94ef5dB1 are external) and the faucet is exhausted.",
+  "unverified": "Every figure in `scenario` is a chain read taken by the deployment session, not a broadcast log; it is re-read by the console and the indexer on every run. The mandate status of company 1 is Revoked and stays revoked: that is the exhibit, not a failure."
 }

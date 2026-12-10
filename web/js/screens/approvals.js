@@ -41,7 +41,26 @@
       return '<div class="note bad" style="margin-top:12px;margin-bottom:0"><b>Not on chain.</b> The console was ' +
         'pointed at this hash but the node has no such transaction, so nothing is claimed about it.</div>';
     }
-    var settled = attempt.status === '0x1';
+    // A `recordDenial` transaction succeeded at recording a refusal. Receipt status alone would call
+    // that a settlement, so the call selector is part of the verdict.
+    var recorded = attempt.call === 'recordDenial';
+    var settled = attempt.status === '0x1' && !recorded;
+    if (recorded) {
+      // The refusal is a fact the module stored itself, so it is read from the module's own
+      // PaymentDenied row for this transaction rather than by replaying a call that succeeded.
+      var denial = (state.events || []).filter(function (e) {
+        return e.name === 'PaymentDenied' && e.tx === attempt.hash;
+      })[0];
+      var why = denial
+        ? 'The module\u2019s own <span class="mono">PaymentDenied</span> event for this transaction names ' +
+          '<span class="mono">' + U.escapeHtml(denial.args.reason) + ' \u2014 ' +
+          U.escapeHtml(window.FiscChain.nameOfSelector(denial.args.reason).name) + '</span> as the gate that fired.'
+        : 'The refusal itself is recorded; its reason is on the matching PaymentDenied row lower on this page.';
+      return '<div class="note warn" style="margin-top:12px;margin-bottom:0"><b>Refused, and recorded onchain</b> in ' +
+        'block ' + attempt.block + ' through <span class="mono">recordDenial</span>. That transaction has status 1 ' +
+        'because the refusal itself was stored as evidence, not because any money moved. ' + why +
+        '<div style="margin-top:8px;color:var(--muted)">The hash is <span class="mono">' + attempt.hash + '</span>.</div></div>';
+    }
     var cls = settledClass(attempt, state);
     var classLine = cls
       ? '<div class="check" style="margin-top:8px">Authority class recorded by the settlement: <span class="mono">' +
@@ -75,10 +94,11 @@
       detail = '<b>Refused (status 0)</b> with an error this console does not know: <span class="mono">' +
         U.escapeHtml(reason.raw) + '</span>';
     } else {
+      var sym = U.escapeHtml(state.company.asset.symbol);
       var named = {
-        PerTxCapExceeded: function (x) { return U.units(x[0]) + ' exceeds the ' + U.units(x[1]) + ' per-transaction cap'; },
-        DailyCapExceeded: function (x) { return 'projected daily spend ' + U.units(x[0]) + ' exceeds the ' + U.units(x[1]) + ' daily cap'; },
-        MonthlyCapExceeded: function (x) { return 'projected monthly spend ' + U.units(x[0]) + ' exceeds the ' + U.units(x[1]) + ' monthly cap'; },
+        PerTxCapExceeded: function (x) { return U.units(x[0]) + ' ' + sym + ' exceeds the ' + U.units(x[1]) + ' ' + sym + ' per-transaction cap'; },
+        DailyCapExceeded: function (x) { return 'projected daily spend ' + U.units(x[0]) + ' ' + sym + ' exceeds the ' + U.units(x[1]) + ' ' + sym + ' daily cap'; },
+        MonthlyCapExceeded: function (x) { return 'projected monthly spend ' + U.units(x[0]) + ' ' + sym + ' exceeds the ' + U.units(x[1]) + ' ' + sym + ' monthly cap'; },
         MandateRevoked: function (x) { return 'mandate ' + x[0] + ' is revoked; spending for this company is permanently halted'; },
         MandateSuspended: function (x) { return 'mandate ' + x[0] + ' is suspended'; },
         MandateExpired: function (x) { return 'mandate ' + x[0] + ' expired before this attempt'; },
@@ -91,11 +111,13 @@
       var said = named[reason.name] ? named[reason.name](reason.args) : JSON.stringify(reason.args, function (k, v) {
         return typeof v === 'bigint' ? v.toString() : v;
       });
+      // The arguments stay in base units because that is what the contract emitted; the decimals are
+      // written out on the line below, so a reader never has to divide by a million in their head.
       detail = '<b>Refused (status 0)</b> — <span class="mono">' + reason.name + '(' +
         reason.args.map(function (x) { return typeof x === 'bigint' ? x.toString() : x; }).join(', ') +
-        ')</span><br>' + said + '.';
+        ')</span> <span style="color:var(--muted)">(base units, as the contract emitted them)</span><br>' + said + '.';
     }
-    return '<div class="note bad" style="margin-top:12px;margin-bottom:0">' + detail +
+    return '<div class="note warn" style="margin-top:12px;margin-bottom:0">' + detail +
       '<div style="margin-top:8px;color:var(--muted)">The reason above is what the contract returns when the same ' +
       'call is replayed against the state at block ' + (attempt.block - 1) + ', which is what the original ' +
       'transaction executed against. The hash is <span class="mono">' + attempt.hash + '</span>.</div></div>';
@@ -130,9 +152,11 @@
 
   function attemptCard(a, state) {
     var header = a.found
-      ? (a.status === '0x1'
-        ? U.pill('settled', 'ok')
-        : U.pill('refused · status 0', 'bad'))
+      ? (a.status === '0x1' && a.call === 'recordDenial'
+        ? U.pill('refused · recorded', 'warn')
+        : a.status === '0x1'
+          ? U.pill('settled', 'ok')
+          : U.pill('refused · reverted', 'warn'))
       : U.pill('not found', 'neutral');
     return '<div class="card" style="margin-bottom:14px">' +
       '<div style="display:flex;justify-content:space-between;gap:16px;align-items:baseline;flex-wrap:wrap;margin-bottom:12px">' +
@@ -241,7 +265,7 @@
     denials.forEach(function (d, i) {
       html += '<div class="card" style="margin-bottom:12px"><div style="display:flex;justify-content:space-between;' +
         'gap:12px;flex-wrap:wrap;margin-bottom:8px"><div style="font-weight:640">Refusal for obligation #' +
-        d.args.obligationId + '</div><div>' + U.pill('refused', 'bad') + ' ' + U.txLink(d.tx) + '</div></div>' +
+        d.args.obligationId + '</div><div>' + U.pill('refused · recorded', 'warn') + ' ' + U.txLink(d.tx) + '</div></div>' +
         U.row('approval digest', '<span class="mono">' + d.args.approvalDigest + '</span>') +
         U.row('reason recorded by the module', '<span class="mono">' + d.args.reason +
           ' — ' + window.FiscChain.nameOfSelector(d.args.reason).name + '</span>') +

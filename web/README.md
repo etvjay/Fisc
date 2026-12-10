@@ -3,27 +3,32 @@
 The six MVP screens of the Programmable Company OS, as one static app. **No build step, no
 dependencies, no key in the browser.** The console reads and computes; it never signs.
 
-It reads QDay Aevum testnet (chain `44005`) over JSON-RPC from one of two recorded deployments:
+It reads QDay Aevum testnet (chain `44005`) over JSON-RPC from one of three live deployments:
 
 | Query | Deployment | Manifest |
 |---|---|---|
-| (none) | v1, `deployments/aevum-testnet.json` | `?company=1` is the revoked exhibit, else company 2 (live at v1) |
+| (none) | v1, `deployments/aevum-testnet.json` | `?company=1` is v1's revoked exhibit, else company 2 |
 | `?deployment=v2` | v2, `deployments/aevum-testnet-v2.json` | `?company=1` is company 1 on v2, else company 2 |
-| `?deployment=v3` | v3 — not deployed; see `docs/V3-ATTEMPT.md` | reads nothing and says so, rather than reading a guessed address |
+| `?deployment=v3` | v3, `deployments/aevum-testnet-v3.json` | `?company=1` is the revocation exhibit (mandate revoked, company halted), else company 2, whose mandate is active |
 
-v1 is left exactly as it was recorded and is the exhibit the first build was verified against. v2 adds
-governance, authority classes, a participation registry and the evidence registry, and **v2 is what
-ships**.
+v1 is left exactly as it was recorded and stays the exhibit the first build was verified against. v2
+adds governance, authority classes, a participation registry and the evidence registry. v3 closes the
+SPEC's domain model — a participant entity, obligations carrying `totalAmount`/`settledAmount`/
+`termsHash`/`dueDate` and a `Funded` state, appointments carrying their own id, mandate link and expiry,
+a company lifecycle, a mandate recipient allowlist, and evidence gaining `actor` and `storageRef`.
 
-v3 closes the SPEC's domain model — a participant entity, obligations carrying `totalAmount`/
-`settledAmount`/`termsHash`/`dueDate` and a `Funded` state, appointments carrying their own id, mandate
-link and expiry, a company lifecycle, a mandate recipient allowlist, and evidence gaining `actor` and
-`storageRef`. **There is no live v3 deployment** (`docs/V3-ATTEMPT.md` records why the attempt stopped),
-so `?deployment=v3` reads nothing. The decoders are written and were exercised against a real v3
-contract set deployed on a local anvil chain, not against Aevum; that is what `?rpc=` is for.
+All three sets are deployed and all three are read here. On v3 the company the console opens on is the
+live one (company 2, active mandate, 0.25 tUSD8); company 1 is the exhibit the v3 scenario produced — a
+conditional settlement, an autonomous settlement, a refusal over the per-transaction cap, then a
+revocation and a payment refused after it. The console shows those refusals as recorded facts, not as
+render failures: they are what the mandate is for.
 
 The screens read whichever layout the manifest names and say on screen when a module does not exist on
-that deployment, or — for v3 before it is deployed — when there is no address to read at all.
+that deployment.
+
+Every token figure is rendered from the base-unit integer with the asset's decimals, so the page says
+`0.1 tUSD8`, never `100000`. The one place a raw integer is shown is an onchain revert argument, where
+the contract's own numbers are quoted and labelled base units.
 
 ## Run it
 
@@ -35,6 +40,8 @@ python3 -m http.server 8080 --directory web
 # http://localhost:8080/?company=1            → v1, company 1 (the revoked exhibit)
 # http://localhost:8080/?deployment=v2        → v2, company 2
 # http://localhost:8080/?deployment=v2&company=1 → v2, company 1
+# http://localhost:8080/?deployment=v3        → v3, company 2 (active mandate)
+# http://localhost:8080/?deployment=v3&company=1 → v3, company 1 (the revocation exhibit)
 ```
 
 Committed to another origin: GitHub Pages, Netlify, an S3 bucket — anything that serves files.
@@ -66,16 +73,24 @@ Every figure is a read. Nothing on any screen is a constant in the code.
 **Provenance is printed on every screen** — block number, chain time, and whether the Company API or
 the chain answered. A number without its provenance is a claim, so it is not printed without it.
 
-## Reading v3 without a v3 deployment
-
-Point the same screens at any chain that has the v3 set:
+## The render check
 
 ```bash
-?deployment=v3&rpc=http://127.0.0.1:8545
+node web/tools/render-check.mjs                     # all three deployments
+node web/tools/render-check.mjs --only=v3 --dump=/tmp/dump --shots=/tmp/shots
 ```
 
-`?rpc=` changes where the reads go, never what they are. With v3 addresses unrecorded in `js/config.js`
-the screens say there is no address to read rather than calling a guessed one.
+It serves this directory, drives headless Chromium over the DevTools protocol (no dependency: Node's
+own WebSocket and a Chromium already on the machine), opens every deployment for both the live and the
+exhibit company, visits all six screens, and fails on: a console error or uncaught exception; the text
+`NaN` or `undefined`; or a bare six-or-more-digit integer beside `tUSD8` — the units bug, where a
+base-unit figure would be read as if it were whole tokens. Revert arguments are exempt only when the
+same line labels them base units.
+
+## Reading a deployment on another chain
+
+`?deployment=v3&rpc=http://127.0.0.1:8545` points the same screens at any chain with that contract set.
+`?rpc=` changes where the reads go, never what they are.
 
 ## The Company API
 

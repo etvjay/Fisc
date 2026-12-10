@@ -461,7 +461,18 @@
             })
           : call(ADDR.AppointmentRegistry, S.appointment.appointmentOf, [cid, String(id)]);
         return Promise.all([operator, appointment.catch(function () { return null; })]).then(function (r) {
-          var out = { agentId: BigInt(id), operator: A.address(A.words(r[0]), 0), appointment: null };
+          // v3 answers `currentAppointmentId` with 0 for an agent this company never appointed, and the
+          // screens read `appointment.active` on every agent in the registry. So "no appointment" is a
+          // shape, not a null: same fields, active false, company 0.
+          var out = {
+            agentId: BigInt(id),
+            operator: A.address(A.words(r[0]), 0),
+            appointment: {
+              appointmentId: null, companyId: 0n, agentId: BigInt(id), executionKey: null,
+              mandateId: null, mandateVersion: null, status: null, appointedAt: null, expiresAt: null,
+              active: false
+            }
+          };
           if (!r[1]) return out;
           var w = A.words(r[1]);
           if (w.length >= 9) {
@@ -810,7 +821,9 @@
       var w = A.words(r);
       if (A.bytes32(w, 0) === '0x' + '0'.repeat(64)) return null;
       if (w.length >= 12) {
-        return {
+        // v3's record is twelve words; a later revision appends governanceVersion and
+        // agentImplementationVersion, so a wider answer keeps the same first twelve.
+        var v3 = {
           settlementDigest: A.bytes32(w, 0),
           companyId: A.uint(w, 1),
           controlVersion: A.uint(w, 2),
@@ -825,6 +838,12 @@
           recordedAt: A.uint(w, 11),
           layout: 'v3'
         };
+        if (w.length >= 14) {
+          v3.governanceVersion = A.uint(w, 12);
+          v3.agentImplementationVersion = A.bytes32(w, 13);
+          v3.layout = 'v3-versioned';
+        }
+        return v3;
       }
       return {
         settlementDigest: A.bytes32(w, 0),
@@ -899,6 +918,24 @@
     v2: 'approvalDigest((uint256,address,uint256,bytes32,address,address,uint256,bytes32,uint256,uint256,uint256,uint256,uint256))'
   };
 
+  /* A refusal leaves two possible traces, and they are not the same trace: a reverting
+   * `executePayment` (receipt status 0), or a successful `recordDenial` (receipt status 1) whose whole
+   * purpose was to store the refusal as evidence. Reading the selector is what tells them apart —
+   * receipt status alone would report a recorded denial as a settlement. */
+  var CALL_SELECTORS = {};
+  ['executePayment', 'recordDenial'].forEach(function (name) {
+    Object.keys(APPROVAL_SIG).forEach(function (layout) {
+      // 'approvalDigest((uint256,…,uint256))' → '((uint256,…,uint256)' → '(tuple,bytes)'
+      var tuple = APPROVAL_SIG[layout].slice('approvalDigest'.length, -1);
+      CALL_SELECTORS[A.topic(name + tuple + ',bytes)').slice(0, 10)] = name;
+    });
+  });
+
+  function callName(input) {
+    if (!input || input.length < 10) return null;
+    return CALL_SELECTORS[input.slice(0, 10).toLowerCase()] || null;
+  }
+
   /* Two tuple layouts exist. v1: companyId, controlVersion, treasury, requestId, obligationId,
    * recipient, asset, amount, mandateId, mandateVersion, nonce, deadline (12 words). v2 inserts
    * `category` after amount and moves controlVersion after mandateVersion (13 words). The word count
@@ -909,7 +946,7 @@
     // The call is executePayment(tuple, bytes), so the words after the tuple are the bytes offset,
     // its length and the signature — never part of the tuple. The deployment, not the word count,
     // decides which tuple layout applies.
-    var isV2 = C.deployment === 'v2';
+    var isV2 = C.deployment === 'v2' || C.deployment === 'v3';
     if (isV2) {
       return {
         companyId: BigInt('0x' + w[0]),
@@ -1034,6 +1071,8 @@
         to: tx.to,
         block: rc ? Number(BigInt(rc.blockNumber)) : null,
         status: rc ? rc.status : null,
+        // 'executePayment' settles, 'recordDenial' reports a refusal the module already refused.
+        call: callName(tx.input),
         approval: approval,
         digest: null,
         reason: null
@@ -1191,6 +1230,7 @@
     head: head,
     loadState: loadState,
     readAttempt: readAttempt,
+    callName: callName,
     decodeApproval: decodeApproval,
     decodeRevert: decodeRevert,
     previewConsume: previewConsume,
