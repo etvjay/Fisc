@@ -86,7 +86,8 @@
     });
     window.addEventListener('hashchange', render);
 
-    if (companyId === C.exhibitCompany) {
+    // A deployment without a recorded exhibit (v4) has no exhibit link and no banner.
+    if (C.exhibitCompany !== undefined && companyId === C.exhibitCompany) {
       document.getElementById('exhibitlink').textContent = 'live company →';
       document.getElementById('exhibitlink').href = '?company=' + C.defaultCompany + '#/overview';
       banner('warn', '<b>Revoked exhibit — company ' + companyId + '.</b> Its mandate was revoked and the company was ' +
@@ -100,10 +101,13 @@
     if (!Number.isInteger(companyId) || companyId < 1) {
       document.getElementById('chaindot').className = 'dot err';
       document.getElementById('chainstate').textContent = 'bad company parameter';
+      var exhibitHint = C.exhibitCompany === undefined
+        ? ''
+        : ' or <a href="?company=' + C.exhibitCompany + '#/overview">?company=' + C.exhibitCompany + '</a>';
       document.getElementById('screen').innerHTML = '<div class="note bad"><b>“' +
         U.escapeHtml(String(requested)) + '” is not a company id.</b> The console needs a positive integer, ' +
-        'e.g. <a href="?company=' + C.defaultCompany + '#/overview">?company=' + C.defaultCompany + '</a> or ' +
-        '<a href="?company=' + C.exhibitCompany + '#/overview">?company=' + C.exhibitCompany + '</a>.</div>';
+        'e.g. <a href="?company=' + C.defaultCompany + '#/overview">?company=' + C.defaultCompany + '</a>' +
+        exhibitHint + '.</div>';
       document.getElementById('screen').setAttribute('aria-busy', 'false');
       return;
     }
@@ -139,13 +143,17 @@
         document.getElementById('screen').innerHTML = '<div class="note bad"><b>“' + U.escapeHtml(C.label || C.deployment) +
           '” is not deployed yet, so this console has no address to read.</b> ' + U.escapeHtml(e.message) +
           '<br><br>The screens would rather be empty than show a figure from a guessed address. The other deployments ' +
-          'still answer: <a href="?deployment=v2#/overview">v2</a> · <a href="?deployment=v1#/overview">v1</a>.</div>';
+          'still answer: <a href="?deployment=v3#/overview">v3</a> · <a href="?deployment=v2#/overview">v2</a> · ' +
+          '<a href="?deployment=v1#/overview">v1</a>.</div>';
         return;
       }
+      var exhibitLink = C.exhibitCompany === undefined
+        ? ''
+        : ' or <a href="?company=' + C.exhibitCompany + '#/overview">the revoked exhibit</a>';
       document.getElementById('screen').innerHTML = e.expected
         ? '<div class="note bad"><b>Company ' + U.escapeHtml(String(companyId)) + ' does not exist.</b> ' +
           U.escapeHtml(e.message) + '. Try <a href="?company=' + C.defaultCompany + '#/overview">company ' +
-          C.defaultCompany + '</a> or <a href="?company=' + C.exhibitCompany + '#/overview">the revoked exhibit</a>.</div>'
+          C.defaultCompany + '</a>' + exhibitLink + '.</div>'
         : '<div class="note bad"><b>Could not read chain state.</b> ' + U.escapeHtml(e.message) +
           '<br>The console shows nothing rather than a stale or invented value.</div>';
     });

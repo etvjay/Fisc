@@ -3,7 +3,7 @@
  *
  * Configuration is environment only, and no value is ever logged:
  *   FISC_RPC_URL           JSON-RPC endpoint. Defaults to the Aevum testnet endpoint.
- *   FISC_DEPLOYMENT        Path to a deployment file. Defaults to deployments/aevum-testnet-v3.json.
+ *   FISC_DEPLOYMENT        Path to a deployment file. Defaults to deployments/aevum-testnet-v4.json.
  *   FISC_FROM_BLOCK        First block to scan for obligation and settlement events.
  *   FISC_EXECUTION_KEY     Optional. A company-scoped key that may propose obligations.
  *                          Without it, `propose_obligation` returns the unsigned transaction

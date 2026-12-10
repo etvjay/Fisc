@@ -22,5 +22,7 @@ Settlement depth is part of the read surface: `remainingOf(id)` returns what is 
 event, and `mandateAssets(mandateId)` lists each covered asset with its own caps and headroom rather
 than the primary asset's.
 
-Addresses come from [`../deployments/aevum-testnet-v3.json`](../deployments/aevum-testnet-v3.json) at
-load time and are never copied into code.
+Addresses come from [`../deployments/aevum-testnet-v4.json`](../deployments/aevum-testnet-v4.json) at
+load time and are never copied into code. The previous record,
+[`../deployments/aevum-testnet-v3.json`](../deployments/aevum-testnet-v3.json), still loads by passing
+`path` (or `FISC_DEPLOYMENT`).

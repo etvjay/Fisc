@@ -4,16 +4,22 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isAddress } from 'viem';
-import { CONTRACT_ALIASES, V3_DEPLOYMENT_PATH, loadDeployment, parseDeployment } from '../src/deployment.ts';
+import {
+  CONTRACT_ALIASES,
+  V3_DEPLOYMENT_PATH,
+  V4_DEPLOYMENT_PATH,
+  loadDeployment,
+  parseDeployment,
+} from '../src/deployment.ts';
 
 /**
  * The SDK's addresses are the deployment file's addresses. This test reads the file directly
  * and compares, then scans the package's TypeScript for a literal address — the second copy
  * the brief forbids is exactly the thing that would appear here first.
  */
-const file = JSON.parse(readFileSync(V3_DEPLOYMENT_PATH, 'utf8')) as Record<string, string | number | Record<string, string>>;
+const file = JSON.parse(readFileSync(V4_DEPLOYMENT_PATH, 'utf8')) as Record<string, string | number | Record<string, string>>;
 
-describe('the v3 deployment file', () => {
+describe('the live v4 deployment file', () => {
   test('the SDK loads the live deployment, not a fixture', () => {
     const deployment = loadDeployment();
     assert.equal(deployment.chainId, 44005);
@@ -36,7 +42,8 @@ describe('the v3 deployment file', () => {
       assert.equal(address.toLowerCase(), raw[written!]!.toLowerCase(), key);
       assert.ok(isAddress(address), `${key} is not an address`);
     }
-    assert.equal(Object.keys(deployment.contracts).length, 11);
+    assert.equal(Object.keys(deployment.contracts).length, Object.keys(raw).length,
+      'every contract key in the record resolves, and none is invented');
   });
 
   test('a missing or malformed address is refused, never defaulted', () => {
@@ -66,6 +73,24 @@ describe('the v3 deployment file', () => {
     }
     assert.equal(parseDeployment({ ...base, contracts: short }).contracts.factory, address);
     assert.equal(parseDeployment({ ...base, contracts: named }).contracts.factory, address);
+  });
+
+  test('AcquisitionManager resolves on v4 and stays absent on v3', () => {
+    const v4 = loadDeployment();
+    assert.equal(
+      v4.contracts.acquisition,
+      (file['contracts'] as Record<string, string>)['AcquisitionManager'],
+    );
+    const v3 = loadDeployment({ path: V3_DEPLOYMENT_PATH });
+    assert.equal(v3.contracts.acquisition, undefined, 'v3 has no manager and none is invented');
+    assert.equal(v3.asset.symbol, 'tUSD8');
+  });
+
+  test('the previous record still loads by path', () => {
+    const v3 = JSON.parse(readFileSync(V3_DEPLOYMENT_PATH, 'utf8')) as { contracts: Record<string, string> };
+    const deployment = loadDeployment({ path: V3_DEPLOYMENT_PATH });
+    assert.equal(deployment.contracts.governance, v3.contracts['CompanyGovernance']);
+    assert.equal(deployment.contracts.registry, v3.contracts['CompanyRegistry']);
   });
 
   test('no 40-hex address literal lives in the SDK source', () => {

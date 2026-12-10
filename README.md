@@ -221,6 +221,44 @@ Revocation is durable in two independent ways: `revoke` latches the company halt
 `revise` both revert `CompanyHalted` afterwards, and it bumps the control epoch, so any approval signed
 before it reverts `StaleControlVersion`. Re-arming a revoked company is deliberately not one call.
 
+## v4 is live on Aevum testnet
+
+The live set is the twelve-contract v4 deployment: the v3 modules plus `AcquisitionManager`, with
+EIP-1271 controllers, timelocked rotation, governance and agent implementation versions, partial
+settlement, recurring schedules and multi-asset mandates. It went out in 20 deployer transactions
+(nonces 94–113) across blocks 5365480 and 5365481, so the record starts the indexer at 5365480 — the
+first of the two blocks, not a height derived from a single receipt. Every address below was read
+back from the chain after the deploy.
+
+| Contract | Address | Role |
+|---|---|---|
+| `CompanyRegistry` | [`0x00f8…B177`](https://explorer-test.qday.info/address/0x00f84DBC83D072f1E2B9BBe5d46A0Cadb2bbB177) | `companyId`, module manifest, control epoch |
+| `CompanyNFT` | [`0xB08E…1759`](https://explorer-test.qday.info/address/0xB08E88BebE19486705CBA5e6C90F4a090aB41759) | Soulbound company identity; every transfer path reverts |
+| `FounderGovernance` | [`0x2AeB…F3dD`](https://explorer-test.qday.info/address/0x2AeBf540dC88cb348840910fc3CEeE34CE08F3dD) | Control rotation, EIP-1271 controller approvals, the acquisition gate |
+| `AgentIdentity` | [`0xd9D9…58d7`](https://explorer-test.qday.info/address/0xd9D96e569ddAe812ADCdbF3Ab6912A9258cB58d7) | Persistent agent id, rotatable operator |
+| `AppointmentRegistry` | [`0xe21A…9f68`](https://explorer-test.qday.info/address/0xe21A2616fed22183ab6b9224dBF06De39f9B9f68) | Company-scoped appointment with a dedicated execution key |
+| `MandateRegistry` | [`0xD0f2…5963`](https://explorer-test.qday.info/address/0xD0f2719f40cc516Da692606B2A3f46f4fC8E5963) | Caps, validity window, lifecycle, UTC spend counters |
+| `ObligationManager` | [`0x9217…4f0f`](https://explorer-test.qday.info/address/0x9217a8d8bfeB9f9Cc6959BA9CDce28366B1e4f0f) | `Proposed → Approved → Funded → Settled`, partial settlement |
+| `ParticipantRegistry` | [`0x1607…9C73`](https://explorer-test.qday.info/address/0x1607e1f625Bd75d2BF4b2a88156a972FC32b9C73) | The participant entity: role, status, consent reference |
+| `ParticipationRegistry` | [`0xc08e…A1F8`](https://explorer-test.qday.info/address/0xc08e4E84a35f3BE87112DD25c706CB2cDe72A1F8) | Instruments and participation |
+| `EvidenceRegistry` | [`0xfdC8…eCC9`](https://explorer-test.qday.info/address/0xfdC89d7ACA4dAc179520Af951016D6986CAe6CC9) | Evidence records, digests and retention |
+| `CompanyFactory` | [`0x7C62…3Da8`](https://explorer-test.qday.info/address/0x7C625782C3e722594CFE22Aade17DEbD94273Da8) | Deploys the shared registries once; creates a company atomically |
+| `AcquisitionManager` | [`0x7363…7B75`](https://explorer-test.qday.info/address/0x736314CbbfDfaE89869Fdf8837992835fb4b7B75) | Propose → approve → due diligence → complete; makes `acceptFounder` conditional |
+
+Two companies exist on it. Company 1 "Northstar Labs" is the live default and company 2 "Orbit Metals"
+is the second company; the factory created each company's own treasury and execution module.
+
+| Company | Treasury | Execution module |
+|---|---|---|
+| 1 · Northstar Labs | [`0xb15e…d1B7`](https://explorer-test.qday.info/address/0xb15e771BEdfb3770b1eb41d25f1CE02557E4d1B7) | [`0xCA83…2a3c`](https://explorer-test.qday.info/address/0xCA83c3360Eb0AfC04572f0D88DF73273b7542a3c) |
+| 2 · Orbit Metals | [`0xfecC…1c85`](https://explorer-test.qday.info/address/0xfecC792D08794a594F6E55ea30995e2727Ae1c85) | [`0x64eC…003c`](https://explorer-test.qday.info/address/0x64eC04B18cf9fb1626295A6aeD8c3B74eb4e003c) |
+
+The v4 `scenario` section in the record is empty on purpose: the live scenario has not run yet, so the
+indexer currently finds the deployment's company-creation events and no settlements. That count is
+reported from the chain, not filled in ahead of the run. v3 stays the previous record with its scenario
+intact, and v1 and v2 stay as earlier exhibits. Machine-readable in
+[`deployments/aevum-testnet-v4.json`](deployments/aevum-testnet-v4.json).
+
 ## The nine contracts on Aevum testnet
 
 All nine are verified on the [Blockscout explorer](https://explorer-test.qday.info) with
@@ -302,7 +340,8 @@ test that pins the defect.
 
 ## v3 is deployed
 
-The v3 pass closed the domain-model gaps against the brief — a Participant entity, the required
+v3 is the previous record: v4 now carries the live set, and v3 stays deployed and selectable as an
+exhibit. The v3 pass closed the domain-model gaps against the brief — a Participant entity, the required
 obligation and appointment fields, the company lifecycle enum, allowed-recipient rules, evidence actor
 and retention. Its original deploy ran out of gas at 0.0131 tQDAY against a 0.0257 requirement; once the
 wallet was funded it was deployed and exercised. Fifteen contracts are live on Aevum, verified by chain
@@ -526,7 +565,10 @@ docs/
   demo.html                a one-page project sheet generated from the recorded runs
   fisc-demo.mp4            the 19-second walkthrough
 deployments/
-  aevum-testnet.json       every address, every evidence hash, the mandate and the balances
+  aevum-testnet-v4.json    the live twelve-contract set: addresses, deploy block, companies
+  aevum-testnet-v3.json    the previous record, with its scenario and evidence
+  aevum-testnet-v2.json    the v2 set the module list was proven on
+  aevum-testnet.json       v1: every address, every evidence hash, the mandate and the balances
 contracts/                 Foundry — see contracts/README.md for its own commands
   foundry.toml             Shanghai, solc 0.8.24, vendored libraries
   DECISIONS.md             the decision ledger: why, the evidence, the cost to reverse, the guard
@@ -624,7 +666,7 @@ check above.
 | The v2 contract interfaces, field by field | [`docs/INTERFACES.md`](docs/INTERFACES.md) |
 | The SDK, the MCP tools, and the distribution rounding rule | [`docs/SDK.md`](docs/SDK.md) |
 | Consequential decisions and their guards | [`contracts/DECISIONS.md`](contracts/DECISIONS.md) |
-| Every address and evidence hash, machine-readable | [`deployments/aevum-testnet.json`](deployments/aevum-testnet.json) |
+| Every address and evidence hash, machine-readable | [`deployments/aevum-testnet-v4.json`](deployments/aevum-testnet-v4.json) (live), [`aevum-testnet-v3.json`](deployments/aevum-testnet-v3.json) (previous record), [`aevum-testnet.json`](deployments/aevum-testnet.json) (v1) |
 
 ## Originality
 

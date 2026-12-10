@@ -1,0 +1,73 @@
+{
+  "chainId": 44005,
+  "network": "QDay Aevum testnet",
+  "rpc": "https://rpc-test.qday.info",
+  "explorer": "https://explorer-test.qday.info",
+  "compiler": "0.8.24",
+  "evmVersion": "shanghai",
+  "tusd8": "0x456569838f1d43009A91ebA4263147Afd7233483",
+  "tusd8Decimals": 6,
+  "note": "v4: the twelve-module set on merged main (c4ca5c5) - the v3 set plus AcquisitionManager, EIP-1271 controllers, timelocked rotation, governance and agent implementation versions, partial settlement, recurring schedules and multi-asset mandates. v1, v2 and v3 stay live as recorded exhibits.",
+  "deployer": "0xA7e2a4303BcA63eb1eD4098Ee2B1F0953b252051",
+  "deployBlock": 5365480,
+  "startNonce": 94,
+  "endNonceExclusive": 114,
+  "deployTransactions": 20,
+  "totalGasUsed": 29170079,
+  "contracts": {
+    "CompanyRegistry": "0x00f84DBC83D072f1E2B9BBe5d46A0Cadb2bbB177",
+    "CompanyNFT": "0xB08E88BebE19486705CBA5e6C90F4a090aB41759",
+    "FounderGovernance": "0x2AeBf540dC88cb348840910fc3CEeE34CE08F3dD",
+    "AgentIdentity": "0xd9D96e569ddAe812ADCdbF3Ab6912A9258cB58d7",
+    "AppointmentRegistry": "0xe21A2616fed22183ab6b9224dBF06De39f9B9f68",
+    "MandateRegistry": "0xD0f2719f40cc516Da692606B2A3f46f4fC8E5963",
+    "ObligationManager": "0x9217a8d8bfeB9f9Cc6959BA9CDce28366B1e4f0f",
+    "ParticipantRegistry": "0x1607e1f625Bd75d2BF4b2a88156a972FC32b9C73",
+    "ParticipationRegistry": "0xc08e4E84a35f3BE87112DD25c706CB2cDe72A1F8",
+    "EvidenceRegistry": "0xfdC89d7ACA4dAc179520Af951016D6986CAe6CC9",
+    "CompanyFactory": "0x7C625782C3e722594CFE22Aade17DEbD94273Da8",
+    "AcquisitionManager": "0x736314CbbfDfaE89869Fdf8837992835fb4b7B75"
+  },
+  "deployTxHashes": [
+    "0x4b6e36bb00a6b7741d1247074577db3f1977b8174e4d0fcf95ff3ed692c3bdc6",
+    "0x839fdafbe0c5fd69cca3376ffc3759e1dd12ba41f6223632e0e92684e879b388",
+    "0xa713af7a839e3e62e681cf6e4d80be0685a3ddc79c38c5a973d959482580a1ea",
+    "0x8d09dcf06ffd17e5733d7db7866650fde56322b5c38106f178001b9c38e610c6",
+    "0x8ce2e17d4258f11f01deed5f614e8e5eb86b6861ad04ec7ae555dd93a2db7831",
+    "0x3da78712734aee9b342ba2f39086c93668ff1e0b620a353c63518324f9c9e02f",
+    "0x9056c710b7c5ad503c6031d6253be2afa52078fba583a6dc033b1e67c28f4e2d",
+    "0x17089159dc4cf03dafe5fb835f63d81693dcb3c16c5314a89cb4e1072f4704a5",
+    "0xfec86dc41b403abd55f161e8af31a05a9075e088a85309e7aeba9733514da71b",
+    "0x7c73ca5341754eb2890686135ce6abf4534949c342221ff42dc7ad0c8599c38d",
+    "0x9244a1a5d801f7e0665d47e94b8aef918ab86be969e0091a1f197dc39e39971c",
+    "0x8cd43dbec6318a26e77968ddb4a002a6fcd4022ce7a62b18ab013a2361efce34",
+    "0xde84e189697ba786f669358d4d91d445605c6948b9b8efa889c483b4c16f9972",
+    "0x84cc05769230fd5bd49eeb53a412c8d484c6ed4a55c017fe68d9602329b207f0",
+    "0x47678132222987dac7adc855395433f30254794d18181b1df96c8056941b5d7e",
+    "0xf5debfb946402903cf5c58aede0df95effc2156d5ee5ea65e0c2e8a743595fb3",
+    "0xd252993b555753806034d26e67148a83bae24a86d53dd682958032cba682072e",
+    "0x190896766414774f882d1881ec67f28caeffc328e32e61b14401f6755b9b9ece",
+    "0x1fadbb219e603750ecc97d409fbf61b0a9e8da4dc9668fe4779606c4979b39e3",
+    "0x9f41e94ba1e95e3efe243348de354a86a3dc2707a1d4d21cc53ecdcf515d4799"
+  ],
+  "companies": {
+    "1": {
+      "name": "Northstar Labs",
+      "controller": "0xA7e2a4303BcA63eb1eD4098Ee2B1F0953b252051",
+      "treasury": "0xb15e771BEdfb3770b1eb41d25f1CE02557E4d1B7",
+      "executionModule": "0xCA83c3360Eb0AfC04572f0D88DF73273b7542a3c",
+      "controlVersion": 1,
+      "governanceVersion": 1
+    },
+    "2": {
+      "name": "Orbit Metals",
+      "controller": "0xA7e2a4303BcA63eb1eD4098Ee2B1F0953b252051",
+      "treasury": "0xfecC792D08794a594F6E55ea30995e2727Ae1c85",
+      "executionModule": "0x64eC04B18cf9fb1626295A6aeD8c3B74eb4e003c",
+      "controlVersion": 1,
+      "governanceVersion": 1
+    }
+  },
+  "unverified": "Every address above was read from chain after the deploy (eth_getTransactionReceipt on all 20 transactions, status 1; registry.companyCount()=2; governance.acquisition()=manager). The scenario section is added once the live run completes.",
+  "scenario": {}
+}

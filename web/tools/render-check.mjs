@@ -2,7 +2,7 @@
 /**
  * The console's render check.
  *
- * Loads every deployment the console serves (`?deployment=v1|v2|v3`) in headless Chromium,
+ * Loads every deployment the console serves (`?deployment=v1|v2|v3|v4`) in headless Chromium,
  * visits all six screens for the live company and for the exhibit company, and fails on any of:
  *
  *   1. a console error or an uncaught exception;
@@ -15,7 +15,7 @@
  * a Chromium already on the machine. The static server is in this file too, so the check is one
  * command. `node web/tools/render-check.mjs` from the repository root.
  *
- *   --only=v3        restrict to one deployment
+ *   --only=v4        restrict to one deployment
  *   --timeout=240000 per-page budget, milliseconds (this RPC takes ~60s for a full state load)
  *   --shots=<dir>    write a full-page screenshot per screen
  *   --dump=<dir>     write each screen's rendered text, for reading what it actually said
@@ -177,7 +177,7 @@ async function main() {
     });
     session = new Session(ws);
 
-    const deployments = ['v1', 'v2', 'v3'].filter((d) => !only || d === only);
+    const deployments = ['v4', 'v1', 'v2', 'v3'].filter((d) => !only || d === only);
     for (const deployment of deployments) {
       const visited = new Set();
       for (const query of ['', '&company=1', '&company=2']) {
@@ -209,10 +209,12 @@ async function main() {
         const companyId = await evaluate(target.call, `window.FiscApp && window.FiscApp.companyId`);
         const banners = await evaluate(target.call, `document.getElementById('banners').innerText`);
         // The exhibit is a state the console must announce: a revoked company that renders like a live
-        // one would be a worse error than one that renders nothing.
+        // one would be a worse error than one that renders nothing. v4 records no exhibit, so the
+        // expectation comes from the deployment's own config rather than from assuming company 1 is one.
+        const exhibitCompany = await evaluate(target.call, `window.FISC && window.FISC.exhibitCompany`);
         const exhibit = /Revoked exhibit — company (\d+)/.exec(banners);
-        if (query === '&company=1' && !exhibit) {
-          failures.push(`${deployment} c${companyId}: company 1 opened without the revocation exhibit banner`);
+        if (exhibitCompany !== undefined && query === `&company=${exhibitCompany}` && !exhibit) {
+          failures.push(`${deployment} c${companyId}: company ${exhibitCompany} opened without the revocation exhibit banner`);
         }
         if (!query && exhibit) {
           failures.push(`${deployment} c${companyId}: the default company rendered as the revoked exhibit`);

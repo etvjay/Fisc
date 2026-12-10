@@ -3,21 +3,28 @@
 The six MVP screens of the Programmable Company OS, as one static app. **No build step, no
 dependencies, no key in the browser.** The console reads and computes; it never signs.
 
-It reads QDay Aevum testnet (chain `44005`) over JSON-RPC from one of three live deployments:
+It reads QDay Aevum testnet (chain `44005`) over JSON-RPC from one of four live deployments:
 
 | Query | Deployment | Manifest |
 |---|---|---|
-| (none) | v1, `deployments/aevum-testnet.json` | `?company=1` is v1's revoked exhibit, else company 2 |
-| `?deployment=v2` | v2, `deployments/aevum-testnet-v2.json` | `?company=1` is company 1 on v2, else company 2 |
+| (none) | v4, `deployments/aevum-testnet-v4.json` | company 1 "Northstar Labs" is live; company 2 "Orbit Metals" is the second company. No revocation exhibit on this set. |
 | `?deployment=v3` | v3, `deployments/aevum-testnet-v3.json` | `?company=1` is the revocation exhibit (mandate revoked, company halted), else company 2, whose mandate is active |
+| `?deployment=v2` | v2, `deployments/aevum-testnet-v2.json` | `?company=1` is company 1 on v2, else company 2 |
+| `?deployment=v1` | v1, `deployments/aevum-testnet.json` | `?company=1` is v1's revoked exhibit, else company 2 |
 
-v1 is left exactly as it was recorded and stays the exhibit the first build was verified against. v2
+v4 is the live twelve-contract set: the v3 modules plus `AcquisitionManager`, with EIP-1271 controllers,
+timelocked rotation, governance and agent implementation versions, partial settlement, recurring
+schedules and multi-asset mandates. Its scenario has not run yet, so the console reports what the chain
+holds today rather than a recorded demo.
+
+v3 is the previous record and stays selectable as an exhibit. v1 is left exactly as it was recorded and
+stays the exhibit the first build was verified against. v2
 adds governance, authority classes, a participation registry and the evidence registry. v3 closes the
 SPEC's domain model — a participant entity, obligations carrying `totalAmount`/`settledAmount`/
 `termsHash`/`dueDate` and a `Funded` state, appointments carrying their own id, mandate link and expiry,
 a company lifecycle, a mandate recipient allowlist, and evidence gaining `actor` and `storageRef`.
 
-All three sets are deployed and all three are read here. On v3 the company the console opens on is the
+All four sets are deployed and all four are read here. On v3 the company the console opens on is the
 live one (company 2, active mandate, 0.25 tUSD8); company 1 is the exhibit the v3 scenario produced — a
 conditional settlement, an autonomous settlement, a refusal over the per-transaction cap, then a
 revocation and a payment refused after it. The console shows those refusals as recorded facts, not as
@@ -36,12 +43,12 @@ Any static file server:
 
 ```bash
 python3 -m http.server 8080 --directory web
-# http://localhost:8080/                      → v1, company 2
-# http://localhost:8080/?company=1            → v1, company 1 (the revoked exhibit)
-# http://localhost:8080/?deployment=v2        → v2, company 2
-# http://localhost:8080/?deployment=v2&company=1 → v2, company 1
+# http://localhost:8080/                      → v4, company 1 "Northstar Labs"
+# http://localhost:8080/?company=2            → v4, company 2 "Orbit Metals"
 # http://localhost:8080/?deployment=v3        → v3, company 2 (active mandate)
 # http://localhost:8080/?deployment=v3&company=1 → v3, company 1 (the revocation exhibit)
+# http://localhost:8080/?deployment=v2        → v2, company 2
+# http://localhost:8080/?deployment=v1        → v1, company 2
 ```
 
 Committed to another origin: GitHub Pages, Netlify, an S3 bucket — anything that serves files.

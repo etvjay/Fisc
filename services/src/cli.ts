@@ -31,7 +31,7 @@ import { EvidenceStore } from './evidence/service.ts';
  *   pnpm key revoke  — revoke one key by id
  *
  * Configuration (environment):
- *   FISC_DEPLOYMENT        path to deployments/<network>.json   (default deployments/aevum-testnet-v3.json)
+ *   FISC_DEPLOYMENT        path to deployments/<network>.json   (default deployments/aevum-testnet-v4.json)
  *   FISC_DB                SQLite file                          (default .data/fisc.sqlite)
  *   FISC_RPC               override the deployment's RPC URL
  *   FISC_PORT              API port                             (default 8788)
@@ -275,12 +275,15 @@ function keyFileFrom(value: string | undefined): string {
 
 /**
  * The deployment manifest lives at the repository root so one file describes a deployment
- * for every package. An explicit FISC_DEPLOYMENT beats it, and a v2 deployment is a new
- * file rather than an edit.
+ * for every package. An explicit FISC_DEPLOYMENT beats it, and a new deployment is a new
+ * file rather than an edit: v4 is indexed by default, v3 stays a candidate (and stays
+ * recorded) rather than being deleted.
  */
 function resolveDeployment(override: string | undefined): string {
   if (override) return override;
   for (const candidate of [
+    'deployments/aevum-testnet-v4.json',
+    '../deployments/aevum-testnet-v4.json',
     'deployments/aevum-testnet-v3.json',
     '../deployments/aevum-testnet-v3.json',
     'deployments/aevum-testnet-v2.json',
@@ -290,7 +293,7 @@ function resolveDeployment(override: string | undefined): string {
   ]) {
     if (existsSync(candidate)) return candidate;
   }
-  return 'deployments/aevum-testnet-v3.json';
+  return 'deployments/aevum-testnet-v4.json';
 }
 
 try {

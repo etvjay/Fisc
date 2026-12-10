@@ -4,10 +4,11 @@
  * read from the chain at load time. The candidate attempt hashes are pointers only — the console
  * reads each one back from the chain and shows what it finds, including "not found".
  *
- * Three deployments are listed because three are live on chain: v1 is the first recorded exhibit,
- * v2 the governed deployment, and v3 the set that closes the SPEC's domain model. `?deployment=v2`
- * and `?deployment=v3` select; the default is v1. A deployment with no addresses reads nothing and
- * says so rather than guessing.
+ * Four deployments are listed because four are live on chain: v1 is the first recorded exhibit,
+ * v2 the governed deployment, v3 the set that closed the SPEC's domain model, and v4 the live
+ * twelve-contract set (the v3 modules plus AcquisitionManager). `?deployment=v1|v2|v3` selects the
+ * recorded exhibits; the default is v4, whose company 1 is live and whose company 2 is the second
+ * company. A deployment with no addresses reads nothing and says so rather than guessing.
  */
 (function () {
   'use strict';
@@ -96,12 +97,37 @@
         // company 2, 0.3 tUSD8 over the per-transaction cap
         '0x46f50a2ab589f142340b43352b0f65174a94becb8f30a973e72345f0045db0c5'
       ]
+    },
+    v4: {
+      label: 'v4 · the live set: acquisition, EIP-1271 controllers, timelocked rotation',
+      // Read from deployments/aevum-testnet-v4.json. The 20 deployer nonces 94..113 span
+      // blocks 5365480 and 5365481, so the start is the record's deployBlock, not one receipt's.
+      deployBlock: 5365480,
+      // Company 1 "Northstar Labs" is the live default; company 2 "Orbit Metals" is the second
+      // company. There is no revocation exhibit on v4: the exhibit stays on the v1–v3 records.
+      defaultCompany: 1,
+      contracts: {
+        CompanyFactory: '0x7C625782C3e722594CFE22Aade17DEbD94273Da8',
+        CompanyRegistry: '0x00f84DBC83D072f1E2B9BBe5d46A0Cadb2bbB177',
+        CompanyNFT: '0xB08E88BebE19486705CBA5e6C90F4a090aB41759',
+        FounderGovernance: '0x2AeBf540dC88cb348840910fc3CEeE34CE08F3dD',
+        AgentIdentity: '0xd9D96e569ddAe812ADCdbF3Ab6912A9258cB58d7',
+        AppointmentRegistry: '0xe21A2616fed22183ab6b9224dBF06De39f9B9f68',
+        MandateRegistry: '0xD0f2719f40cc516Da692606B2A3f46f4fC8E5963',
+        ObligationManager: '0x9217a8d8bfeB9f9Cc6959BA9CDce28366B1e4f0f',
+        ParticipantRegistry: '0x1607e1f625Bd75d2BF4b2a88156a972FC32b9C73',
+        ParticipationRegistry: '0xc08e4E84a35f3BE87112DD25c706CB2cDe72A1F8',
+        EvidenceRegistry: '0xfdC89d7ACA4dAc179520Af951016D6986CAe6CC9',
+        AcquisitionManager: '0x736314CbbfDfaE89869Fdf8837992835fb4b7B75'
+      },
+      // The v4 scenario has not landed yet, so there is no recorded refusal to point at.
+      candidateAttempts: []
     }
   };
 
   var params = new URLSearchParams(location.search);
   var requested = params.get('deployment');
-  var key = deployments[requested] ? requested : 'v1';
+  var key = deployments[requested] ? requested : 'v4';
 
   // `?rpc=http://127.0.0.1:8545` points the same screens at a local chain — how the decoders are
   // rehearsed against a fresh deployment before it exists on the public one. It changes where the

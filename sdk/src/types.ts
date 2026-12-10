@@ -34,6 +34,12 @@ export interface ContractAddresses {
   readonly participants: Address;
   readonly participation: Address;
   readonly evidence: Address;
+  /**
+   * The acquisition module: one platform-wide contract, present from v4 onward. Absent on
+   * older deployments — a caller that needs it reads `FounderGovernance.acquisition()`, and
+   * nothing here is defaulted to a guessed address.
+   */
+  readonly acquisition?: Address;
 }
 
 /** `CompanyRegistry.ModuleManifest`. */
