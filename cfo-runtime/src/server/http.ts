@@ -165,6 +165,8 @@ async function handleRun(
         code: o.decision.code,
         reason: o.decision.reason,
         violations: o.decision.violations,
+        authorityClass: o.decision.authorityClass,
+        authorityReason: o.decision.authorityReason,
       },
       execution: o.execution
         ? {
@@ -177,6 +179,7 @@ async function handleRun(
         : null,
     })),
     failures: report.failures,
+    awaitingAuthorization: report.awaitingAuthorization,
     evidencePath: report.evidencePath,
   });
 }

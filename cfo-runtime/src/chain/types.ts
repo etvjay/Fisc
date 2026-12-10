@@ -1,6 +1,7 @@
 import type {
   Address,
   Hex,
+  Instrument,
   Mandate,
   Obligation,
   Settlement,
@@ -35,6 +36,16 @@ export interface ChainReader {
   getControlVersion(company: Address): Promise<bigint>;
   /** `MandateRegistry.isHalted(companyId)` — the durable per-company spending latch. */
   isHalted(company: Address): Promise<boolean>;
+  /**
+   * `ExecutionModule.paidCount(recipient)` — how many settlements this company
+   * has made to the address. Zero is what makes the autonomous path refuse:
+   * a stranger has never been paid.
+   */
+  getPaidCount(company: Address, recipient: Address): Promise<bigint>;
+  /** `CompanyRegistry.controllerOf(companyId)`, via governance on v2. */
+  getController(company: Address): Promise<Address>;
+  /** `ParticipationRegistry.instrumentsOf(companyId)` + `instrumentOf`. */
+  listInstruments(company: Address): Promise<Instrument[]>;
 }
 
 /**
@@ -56,10 +67,52 @@ export interface PaymentApproval {
   readonly recipient: Address;
   readonly asset: Address;
   readonly amount: bigint;
+  /**
+   * v2 only. The obligation's spending category, bound so the contract can
+   * charge the category cap. The v1 codec omits it — sending it to a v1 module
+   * would hash a different struct and the signature would not recover.
+   */
+  readonly category?: Hex;
   readonly mandateId: bigint;
   readonly mandateVersion: bigint;
   readonly nonce: bigint;
   readonly deadline: number;
+}
+
+/**
+ * The two approval shapes that exist. v2 reorders the tuple and inserts
+ * `category` (INTERFACES.md §3), which changes the EIP-712 typehash — so the
+ * shape has to be an explicit choice, never inferred from a deployed contract.
+ */
+export type ApprovalShape = 'v1' | 'v2';
+
+/**
+ * One evidence commitment, field for field with `EvidenceRegistry.Evidence`
+ * (INTERFACES.md §5). `contextHash` commits to the obligation context the agent
+ * read without publishing it; `policyVersion` to the ruleset that judged it.
+ */
+export interface EvidenceRecord {
+  readonly settlementDigest: Hex;
+  readonly companyId: bigint;
+  readonly obligationId: bigint;
+  readonly requestId: Hex;
+  readonly contextHash: Hex;
+  readonly policyVersion: Hex;
+  /** 1 allowed, 2 denied. Denials are recorded too. */
+  readonly decision: 1 | 2;
+  /** 0 none, 1 autonomous, 2 conditional, 3 human — the contract's enum. */
+  readonly authorityClass: 0 | 1 | 2 | 3;
+  readonly recordedAt: number;
+}
+
+/**
+ * Write side of `EvidenceRegistry`. Only present when a registry is configured;
+ * when it is absent the runtime keeps its local hash-chained trail and nothing
+ * else, and says so rather than pretending a commitment was made.
+ */
+export interface EvidenceRegistryClient {
+  /** `EvidenceRegistry.record(evidence)`. Returns the transaction hash. */
+  record(evidence: EvidenceRecord): Promise<Hex>;
 }
 
 export type ReceiptStatus = 'success' | 'reverted';

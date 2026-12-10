@@ -35,7 +35,38 @@ export interface Obligation {
   readonly memo: string;
   readonly status: ObligationStatus;
   readonly settlementId?: string;
+  /**
+   * Who proposed the obligation. The Human authority class compares this to the
+   * controller: the agent may not bring its own exceptional payment into
+   * existence. Absent on a v1 contract that does not record it.
+   */
+  readonly createdBy?: Address;
+  /**
+   * Spending category, a bytes32 commitment onchain (`keccak256("compensation")`).
+   * Category caps are keyed by it. Absent on a v1 contract that does not record it.
+   */
+  readonly category?: Hex;
+  /**
+   * Commitment to the terms document an obligation was created under. This is
+   * how an obligation is matched to the participation instrument that produced
+   * it: the document stays offchain, the hash is the link.
+   */
+  readonly termsHash?: Hex;
 }
+
+/**
+ * The brief's three execution classes (00-CURRENT-BASELINE §6.4).
+ *
+ * `none` mirrors the contract's `AuthorityClass.None` sentinel: no mandate
+ * governs the payment, so no signer is entitled to execute it. It is never a
+ * class a real payment is executed under, and it is distinct from a denial —
+ * a denial names the rule that refused, `none` says there was no authority to
+ * apply in the first place.
+ */
+export type AuthorityClass = 'none' | 'autonomous' | 'conditional' | 'human';
+
+/** The three classes a payment can actually be executed under. */
+export type ExecutableAuthorityClass = Exclude<AuthorityClass, 'none'>;
 
 /**
  * Mirrors `MandateRegistry.mandateOf` after translation by the adapter.
@@ -64,6 +95,53 @@ export interface Mandate {
   readonly revokedAt?: number;
   /** Control epoch this mandate was issued against. */
   readonly issuedAtControlVersion: bigint;
+  /**
+   * At or below this amount the agent's own signature suffices, provided the
+   * recipient has been paid before. `0` means no autonomous spending, which is
+   * exactly the v1 behaviour.
+   */
+  readonly autonomousLimit: bigint;
+  /** At or below this amount the controller's signature suffices. Above it, Human. */
+  readonly conditionalLimit: bigint;
+  /** Per-recipient ceilings, keyed by lowercased address. Absent means no cap. */
+  readonly recipientCaps?: ReadonlyMap<string, bigint>;
+  /** Per-category ceilings, keyed by lowercased bytes32 category. */
+  readonly categoryCaps?: ReadonlyMap<string, bigint>;
+}
+
+/**
+ * A typed economic relationship between the company and a participant
+ * (`ParticipationRegistry`). Compensation is the one the MVP pays against; the
+ * other three are typed and stored but have no calculation engine, and this
+ * runtime says so rather than implying otherwise.
+ */
+export type InstrumentType =
+  | 'compensation'
+  | 'equity-reference'
+  | 'profit-participation'
+  | 'revenue-participation';
+
+export type InstrumentStatus =
+  | 'proposed'
+  | 'accepted'
+  | 'active'
+  | 'suspended'
+  | 'terminated'
+  | 'expired';
+
+export interface Instrument {
+  readonly instrumentId: string;
+  readonly company: Address;
+  readonly participant: Address;
+  readonly kind: InstrumentType;
+  /** Commitment to the terms document. The document itself is offchain. */
+  readonly termsHash: Hex;
+  readonly effectiveFrom: number;
+  readonly effectiveUntil: number;
+  readonly status: InstrumentStatus;
+  /** Preserved on termination: the brief's "termination does not erase accrual". */
+  readonly accruedAmount: bigint;
+  readonly version: bigint;
 }
 
 export interface Settlement {
@@ -105,9 +183,30 @@ export interface ModelContext {
     readonly validUntil: number;
     readonly issuedAtControlVersion: bigint;
     readonly mandateVersion: bigint;
+    readonly autonomousLimit: bigint;
+    readonly conditionalLimit: bigint;
   };
   readonly obligations: readonly ContextObligation[];
   readonly recentSettlements: readonly ContextSettlement[];
+  /**
+   * The instruments that generate obligations. A compensation instrument's
+   * terms are what an obligation is checked against, so the model needs to see
+   * them; the policy engine reads them from chain state, never from here.
+   */
+  readonly instruments: readonly ContextInstrument[];
+  /** Addresses this company has already settled a payment to, at least once. */
+  readonly paidRecipients: readonly Address[];
+}
+
+export interface ContextInstrument {
+  readonly instrumentId: string;
+  readonly participant: Address;
+  readonly kind: InstrumentType;
+  readonly status: InstrumentStatus;
+  readonly termsHash: Hex;
+  readonly accruedAmount: bigint;
+  readonly effectiveFrom: number;
+  readonly effectiveUntil: number;
 }
 
 export interface ContextObligation {
@@ -120,6 +219,9 @@ export interface ContextObligation {
   readonly memoFlags: readonly string[];
   readonly dueDate: number;
   readonly status: ObligationStatus;
+  /** The instrument this obligation was generated under, when there is one. */
+  readonly instrumentId?: string;
+  readonly category: Hex;
 }
 
 export interface ContextSettlement {
@@ -175,7 +277,14 @@ export type ViolationCode =
   | 'PER_TX_CAP_EXCEEDED'
   | 'DAILY_CAP_EXCEEDED'
   | 'INSUFFICIENT_TREASURY'
-  | 'OBLIGATION_OVERPAID_IN_RUN';
+  | 'OBLIGATION_OVERPAID_IN_RUN'
+  | 'RECIPIENT_CAP_EXCEEDED'
+  | 'CATEGORY_CAP_EXCEEDED'
+  | 'HUMAN_CLASS_REQUIRES_CONTROLLER_OBLIGATION'
+  | 'INSTRUMENT_NOT_ACTIVE'
+  | 'INSTRUMENT_SUSPENDED'
+  | 'INSTRUMENT_OVERPAID'
+  | 'INSTRUMENT_PARTICIPANT_MISMATCH';
 
 /**
  * The payment the policy engine will actually submit. Re-derived from the
@@ -186,10 +295,14 @@ export interface AuthorizedPayment {
   readonly recipient: Address;
   readonly asset: Address;
   readonly amount: bigint;
+  /** The obligation's category, signed so the contract can charge its cap. */
+  readonly category: Hex;
   readonly validUntil: number;
   /** The control epoch the decision was made against, re-checked before signing. */
   readonly controlVersion: bigint;
   readonly mandateVersion: bigint;
+  /** Which signer the contract will accept for this payment. Never the model's call. */
+  readonly authorityClass: ExecutableAuthorityClass;
 }
 
 export interface PolicyDecision {
@@ -198,11 +311,29 @@ export interface PolicyDecision {
   /** Human-readable, displayed verbatim. The primary reason. */
   readonly reason: string;
   readonly violations: readonly PolicyViolation[];
+  /**
+   * The class the engine derived from the mandate and chain state. Present on
+   * every verdict, including a denial, because "what would this have required"
+   * is part of the evidence.
+   */
+  readonly authorityClass: AuthorityClass;
+  /** Why that class was chosen, in the same voice as a denial reason. */
+  readonly authorityReason: string;
   /** Present only when allowed. The executor signs this, not the intent. */
   readonly authorized?: AuthorizedPayment;
 }
 
-export type ExecutionStatus = 'settled' | 'reverted' | 'unknown' | 'submit_failed';
+/**
+ * `awaiting_authorization` is not a failure and not a settlement: the payment
+ * was authorised by policy under a class whose signer this runtime does not
+ * hold, so it is left for the controller to sign.
+ */
+export type ExecutionStatus =
+  | 'settled'
+  | 'reverted'
+  | 'unknown'
+  | 'submit_failed'
+  | 'awaiting_authorization';
 
 export interface ExecutionResult {
   readonly status: ExecutionStatus;
@@ -210,6 +341,9 @@ export interface ExecutionResult {
   readonly settlementId?: string;
   readonly blockNumber?: number;
   readonly reason?: string;
+  /** The EIP-712 digest the contract verified, when a transaction was built. */
+  readonly approvalDigest?: Hex;
+  readonly authorityClass?: AuthorityClass;
 }
 
 export interface IntentOutcome {
@@ -229,6 +363,8 @@ export interface RunReport {
   readonly outputHash: string | null;
   readonly outcomes: readonly IntentOutcome[];
   readonly failures: readonly string[];
+  /** Authorised, but waiting on a controller signature this runtime cannot supply. */
+  readonly awaitingAuthorization: readonly string[];
   readonly treasuryBefore: bigint;
   readonly treasuryAfter: bigint;
   readonly evidencePath: string;

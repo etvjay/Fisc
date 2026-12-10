@@ -1,6 +1,11 @@
 import type { Address, Asset, ModelClient, RunReport } from '../domain/types.ts';
-import type { Clock } from '../chain/types.ts';
-import { MockApprovalSigner, MockChain, MockExecutionModule } from '../chain/mock.ts';
+import type { Clock, EvidenceRegistryClient } from '../chain/types.ts';
+import {
+  MockApprovalSigner,
+  MockChain,
+  MockEvidenceRegistry,
+  MockExecutionModule,
+} from '../chain/mock.ts';
 import type { CompanyFixture } from '../chain/mock.ts';
 import { Executor } from '../executor/executor.ts';
 import { EvidenceLog } from '../evidence/log.ts';
@@ -37,13 +42,27 @@ export interface HarnessOptions {
   readonly hangReceipts?: boolean;
   readonly forceRevert?: ReadonlyMap<string, string>;
   readonly receiptTimeoutMs?: number;
+  /**
+   * Whether this process holds the controller's key. True for the demo and for
+   * Conditional/Human tests; false stands for a deployment that ships only the
+   * agent key, which is the honest default for an autonomous CFO.
+   */
+  readonly holdControllerKey?: boolean;
+  /** Defaults to a recording stand-in, so every run has a commitment to assert on. */
+  readonly evidenceRegistry?: EvidenceRegistryClient;
+  /** Explicitly run with no registry, the way a v1 deployment does. */
+  readonly withoutEvidenceRegistry?: boolean;
+  /** Approval tuple shape. The fixtures model v2, which is what v2 deploys. */
+  readonly approvalShape?: 'v1' | 'v2';
 }
 
 export class Harness {
   readonly chain: MockChain;
   readonly module: MockExecutionModule;
   readonly signer: MockApprovalSigner;
+  readonly controllerSigner?: MockApprovalSigner;
   readonly executor: Executor;
+  readonly evidenceRegistry?: EvidenceRegistryClient;
   readonly evidence: EvidenceLog;
   readonly clock: FixedClock;
   readonly assetRegistry: ReadonlyMap<Address, Asset>;
@@ -57,9 +76,13 @@ export class Harness {
       hang: opts.hangReceipts ?? false,
     });
     this.signer = new MockApprovalSigner(opts.fixture.mandate.agent);
+    this.controllerSigner = opts.holdControllerKey
+      ? new MockApprovalSigner(this.chain.state.controller)
+      : undefined;
     this.executor = new Executor({
       module: this.module,
       signer: this.signer,
+      ...(this.controllerSigner ? { controllerSigner: this.controllerSigner } : {}),
       clock: this.clock,
       companyId: 1n,
       treasury: opts.fixture.company,
@@ -68,11 +91,15 @@ export class Harness {
         mandateVersion: this.chain.state.mandate.version,
         nonce: this.nextNonce++,
       }),
+      approvalShape: opts.approvalShape ?? 'v2',
       receiptTimeoutMs: opts.receiptTimeoutMs ?? 300,
       pollIntervalMs: 50,
     });
     this.evidence = new EvidenceLog(opts.evidencePath);
     this.assetRegistry = opts.assetRegistry;
+    this.evidenceRegistry = opts.withoutEvidenceRegistry
+      ? undefined
+      : (opts.evidenceRegistry ?? new MockEvidenceRegistry());
   }
 
   get company(): Address {
@@ -105,6 +132,8 @@ export class Harness {
       model,
       executor: this.executor,
       evidence: this.evidence,
+      ...(this.evidenceRegistry ? { evidenceRegistry: this.evidenceRegistry } : {}),
+      companyId: 1n,
       clock: this.clock,
     });
   }

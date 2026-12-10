@@ -1,8 +1,18 @@
-import type { Address, Hex, Mandate, Obligation, Settlement, TreasuryState } from '../domain/types.ts';
+import type {
+  Address,
+  Hex,
+  Instrument,
+  Mandate,
+  Obligation,
+  Settlement,
+  TreasuryState,
+} from '../domain/types.ts';
 import type {
   ApprovalContext,
   ApprovalSigner,
   ChainReader,
+  EvidenceRecord,
+  EvidenceRegistryClient,
   ExecutionModuleClient,
   PaymentApproval,
   TxReceipt,
@@ -157,6 +167,13 @@ export const COMPANY_REGISTRY_ABI = [
     inputs: [{ name: 'companyId', type: 'uint256' }],
     outputs: [{ type: 'address' }],
   },
+  {
+    type: 'function',
+    name: 'controllerOf',
+    stateMutability: 'view',
+    inputs: [{ name: 'companyId', type: 'uint256' }],
+    outputs: [{ type: 'address' }],
+  },
 ] as const;
 
 export const TREASURY_ABI = [
@@ -183,6 +200,186 @@ export const PAYMENT_APPROVAL_COMPONENTS = [
   { name: 'mandateVersion', type: 'uint256' },
   { name: 'nonce', type: 'uint256' },
   { name: 'deadline', type: 'uint256' },
+] as const;
+
+/**
+ * The v2 signed tuple: `category` is inserted after `amount`, and
+ * `controlVersion` moves to just before `nonce` (INTERFACES.md §3). The order
+ * is not cosmetic — EIP-712 hashes the type string, so a different order is a
+ * different typehash and a different digest.
+ */
+export const PAYMENT_APPROVAL_COMPONENTS_V2 = [
+  { name: 'companyId', type: 'uint256' },
+  { name: 'treasury', type: 'address' },
+  { name: 'obligationId', type: 'uint256' },
+  { name: 'requestId', type: 'bytes32' },
+  { name: 'recipient', type: 'address' },
+  { name: 'asset', type: 'address' },
+  { name: 'amount', type: 'uint256' },
+  { name: 'category', type: 'bytes32' },
+  { name: 'mandateId', type: 'uint256' },
+  { name: 'mandateVersion', type: 'uint256' },
+  { name: 'controlVersion', type: 'uint256' },
+  { name: 'nonce', type: 'uint256' },
+  { name: 'deadline', type: 'uint256' },
+] as const;
+
+/**
+ * `MandateRegistry.mandateOf` with the two authority limits. INTERFACES.md §2
+ * adds the fields without fixing their position in the tuple, so this build
+ * appends them after the v1 fields and says so: **unverified against a deployed
+ * v2 contract** until the contracts thread lands it. The field names are what
+ * the runtime reads; only the position is provisional.
+ */
+export const MANDATE_REGISTRY_ABI_V2 = [
+  {
+    type: 'function',
+    name: 'mandateOf',
+    stateMutability: 'view',
+    inputs: [{ name: 'mandateId', type: 'uint256' }],
+    outputs: [
+      {
+        name: '',
+        type: 'tuple',
+        components: [
+          { name: 'mandateId', type: 'uint256' },
+          { name: 'companyId', type: 'uint256' },
+          { name: 'version', type: 'uint256' },
+          { name: 'asset', type: 'address' },
+          { name: 'perTxCap', type: 'uint256' },
+          { name: 'dailyCap', type: 'uint256' },
+          { name: 'monthlyCap', type: 'uint256' },
+          { name: 'validFrom', type: 'uint64' },
+          { name: 'validUntil', type: 'uint64' },
+          { name: 'status', type: 'uint8' },
+          { name: 'issuedAtControlVersion', type: 'uint256' },
+          { name: 'createdAt', type: 'uint64' },
+          { name: 'autonomousLimit', type: 'uint256' },
+          { name: 'conditionalLimit', type: 'uint256' },
+        ],
+      },
+    ],
+  },
+  {
+    type: 'function',
+    name: 'spendOf',
+    stateMutability: 'view',
+    inputs: [
+      { name: 'companyId', type: 'uint256' },
+      { name: 'asset', type: 'address' },
+    ],
+    outputs: [
+      {
+        name: 'spend',
+        type: 'tuple',
+        components: [
+          { name: 'dayIndex', type: 'uint256' },
+          { name: 'daySpent', type: 'uint256' },
+          { name: 'monthIndex', type: 'uint256' },
+          { name: 'monthSpent', type: 'uint256' },
+        ],
+      },
+    ],
+  },
+  {
+    type: 'function',
+    name: 'isHalted',
+    stateMutability: 'view',
+    inputs: [{ name: 'companyId', type: 'uint256' }],
+    outputs: [{ type: 'bool' }],
+  },
+  {
+    type: 'function',
+    name: 'authorityClass',
+    stateMutability: 'view',
+    inputs: [
+      { name: 'mandateId', type: 'uint256' },
+      { name: 'amount', type: 'uint256' },
+      { name: 'timestamp', type: 'uint256' },
+    ],
+    outputs: [{ type: 'uint8' }],
+  },
+] as const;
+
+
+/** `ParticipationRegistry` read side (INTERFACES.md §4). */
+export const PARTICIPATION_REGISTRY_ABI = [
+  {
+    type: 'function',
+    name: 'instrumentsOf',
+    stateMutability: 'view',
+    inputs: [{ name: 'companyId', type: 'uint256' }],
+    outputs: [{ type: 'uint256[]' }],
+  },
+  {
+    type: 'function',
+    name: 'instrumentOf',
+    stateMutability: 'view',
+    inputs: [{ name: 'instrumentId', type: 'uint256' }],
+    outputs: [
+      {
+        name: '',
+        type: 'tuple',
+        components: [
+          { name: 'instrumentId', type: 'uint256' },
+          { name: 'companyId', type: 'uint256' },
+          { name: 'participant', type: 'address' },
+          { name: 'kind', type: 'uint8' },
+          { name: 'termsHash', type: 'bytes32' },
+          { name: 'effectiveFrom', type: 'uint64' },
+          { name: 'effectiveUntil', type: 'uint64' },
+          { name: 'status', type: 'uint8' },
+          { name: 'accruedAmount', type: 'uint256' },
+          { name: 'version', type: 'uint256' },
+        ],
+      },
+    ],
+  },
+] as const;
+
+/** `EvidenceRegistry` (INTERFACES.md §5). */
+export const EVIDENCE_REGISTRY_ABI = [
+  {
+    type: 'function',
+    name: 'record',
+    stateMutability: 'nonpayable',
+    inputs: [
+      {
+        name: 'e',
+        type: 'tuple',
+        components: [
+          { name: 'settlementDigest', type: 'bytes32' },
+          { name: 'companyId', type: 'uint256' },
+          { name: 'obligationId', type: 'uint256' },
+          { name: 'requestId', type: 'bytes32' },
+          { name: 'contextHash', type: 'bytes32' },
+          { name: 'policyVersion', type: 'bytes32' },
+          { name: 'decision', type: 'uint8' },
+          { name: 'authorityClass', type: 'uint8' },
+          { name: 'recordedAt', type: 'uint64' },
+        ],
+      },
+    ],
+    outputs: [],
+  },
+] as const;
+
+export const INSTRUMENT_KIND = [
+  'none',
+  'compensation',
+  'equity-reference',
+  'profit-participation',
+  'revenue-participation',
+] as const;
+
+export const INSTRUMENT_STATUS = [
+  'none',
+  'proposed',
+  'accepted',
+  'active',
+  'suspended',
+  'terminated',
+  'expired',
 ] as const;
 
 export const EXECUTION_MODULE_ABI = [
@@ -225,6 +422,65 @@ export const EXECUTION_MODULE_ABI = [
   },
 ] as const;
 
+/** `ExecutionModule.paidCount(address)` — has this company paid this address before. */
+export const PAID_COUNT_ABI = [
+  {
+    type: 'function',
+    name: 'paidCount',
+    stateMutability: 'view',
+    inputs: [{ name: 'recipient', type: 'address' }],
+    outputs: [{ type: 'uint256' }],
+  },
+] as const;
+
+/**
+ * The v2 payment path. Same chokepoint, wider tuple, and `PaymentSettled` now
+ * carries the class and the category. Declared separately from the v1 ABI so a
+ * caller has to choose the shape rather than inherit one by accident.
+ */
+export const EXECUTION_MODULE_ABI_V2 = [
+  {
+    type: 'function',
+    name: 'approvalDigest',
+    stateMutability: 'view',
+    inputs: [
+      { name: 'approval', type: 'tuple', components: PAYMENT_APPROVAL_COMPONENTS_V2 },
+    ],
+    outputs: [{ name: '', type: 'bytes32' }],
+  },
+  {
+    type: 'function',
+    name: 'executePayment',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'approval', type: 'tuple', components: PAYMENT_APPROVAL_COMPONENTS_V2 },
+      { name: 'signature', type: 'bytes' },
+    ],
+    outputs: [{ name: 'settlementDigest', type: 'bytes32' }],
+  },
+  ...PAID_COUNT_ABI,
+  {
+    type: 'event',
+    name: 'PaymentSettled',
+    inputs: [
+      { name: 'companyId', type: 'uint256', indexed: true },
+      { name: 'obligationId', type: 'uint256', indexed: true },
+      { name: 'requestId', type: 'bytes32', indexed: true },
+      { name: 'mandateId', type: 'uint256', indexed: false },
+      { name: 'mandateVersion', type: 'uint256', indexed: false },
+      { name: 'agentId', type: 'uint256', indexed: false },
+      { name: 'recipient', type: 'address', indexed: false },
+      { name: 'asset', type: 'address', indexed: false },
+      { name: 'amount', type: 'uint256', indexed: false },
+      { name: 'controlVersion', type: 'uint256', indexed: false },
+      { name: 'nonce', type: 'uint256', indexed: false },
+      { name: 'authorityClass', type: 'uint8', indexed: false },
+      { name: 'category', type: 'bytes32', indexed: false },
+      { name: 'approvalDigest', type: 'bytes32', indexed: false },
+    ],
+  },
+] as const;
+
 /** Everything the read path needs. No key, so a dry run can use it. */
 export interface ReaderConfig {
   readonly rpcUrl: string;
@@ -232,6 +488,8 @@ export interface ReaderConfig {
   readonly companyId: bigint;
   readonly addresses: AdapterConfig['addresses'];
   readonly asset: Address;
+  /** Defaults to v1, the shape the live exhibit runs. */
+  readonly abiVersion?: 'v1' | 'v2';
 }
 
 export interface AdapterConfig {
@@ -245,7 +503,13 @@ export interface AdapterConfig {
     readonly mandateRegistry: Address;
     readonly obligationManager: Address;
     readonly treasury: Address;
+    /** v2 only. Absent on the v1 exhibit. */
+    readonly evidenceRegistry?: Address;
+    /** v2 only. Absent on the v1 exhibit. */
+    readonly participationRegistry?: Address;
   };
+  /** Which approval tuple this deployment hashes. Defaults to v1. */
+  readonly abiVersion?: 'v1' | 'v2';
   /** The appointed execution key. It must be this address that sends the tx. */
   readonly agentPrivateKey: Hex;
   /** Asset used for cap accounting and treasury reads. tUSD8 is 6 decimals. */
@@ -281,6 +545,91 @@ export function decodeObligationStatus(index: number): Obligation['status'] {
 }
 
 /**
+ * One mandate mapper for both paths. On a v1 contract the two authority limits
+ * do not exist, and the v1 behaviour is expressed honestly as
+ * `autonomousLimit = 0` (the agent never signs alone) with
+ * `conditionalLimit = perTxCap` (the controller signs anything within the cap).
+ */
+export function mapMandate(
+  raw: Record<string, unknown>,
+  opts: { company: Address; agent: Address; v2: boolean },
+): Mandate {
+  const status = decodeMandateStatus(Number(raw.status));
+  const perTxCap = raw.perTxCap as bigint;
+  return {
+    mandateId: String(raw.mandateId),
+    company: opts.company,
+    agent: opts.agent,
+    version: raw.version as bigint,
+    perTxCap,
+    dailyCap: raw.dailyCap as bigint,
+    monthlyCap: raw.monthlyCap as bigint,
+    allowedAssets: [raw.asset as Address],
+    allowedRecipients: [],
+    validFrom: Number(raw.validFrom),
+    validUntil: Number(raw.validUntil),
+    revoked: status === 'revoked' || status === 'superseded',
+    ...(status === 'suspended' ? { suspended: true } : {}),
+    issuedAtControlVersion: raw.issuedAtControlVersion as bigint,
+    autonomousLimit: opts.v2 ? ((raw.autonomousLimit as bigint | undefined) ?? 0n) : 0n,
+    conditionalLimit: opts.v2 ? ((raw.conditionalLimit as bigint | undefined) ?? perTxCap) : perTxCap,
+  };
+}
+
+interface PublicReader {
+  readContract(args: {
+    address: Address;
+    abi: readonly unknown[];
+    functionName: string;
+    args?: readonly unknown[];
+  }): Promise<unknown>;
+}
+
+/** `ParticipationRegistry.instrumentsOf` then `instrumentOf` for each. */
+export async function readInstruments(
+  client: PublicReader,
+  registry: Address,
+  companyId: bigint,
+): Promise<Instrument[]> {
+  const ids = (await client.readContract({
+    address: registry,
+    abi: PARTICIPATION_REGISTRY_ABI,
+    functionName: 'instrumentsOf',
+    args: [companyId],
+  })) as bigint[];
+  const out: Instrument[] = [];
+  for (const id of ids) {
+    const raw = (await client.readContract({
+      address: registry,
+      abi: PARTICIPATION_REGISTRY_ABI,
+      functionName: 'instrumentOf',
+      args: [id],
+    })) as unknown as Record<string, unknown>;
+    out.push(decodeInstrument(raw));
+  }
+  return out;
+}
+
+export function decodeInstrument(raw: Record<string, unknown>): Instrument {
+  const kind = INSTRUMENT_KIND[Number(raw.kind)];
+  const status = INSTRUMENT_STATUS[Number(raw.status)];
+  if (!kind || kind === 'none') throw new Error(`unknown instrument kind ${String(raw.kind)}`);
+  if (!status || status === 'none') throw new Error(`unknown instrument status ${String(raw.status)}`);
+  return {
+    instrumentId: String(raw.instrumentId),
+    company: '0x0000000000000000000000000000000000000000',
+    participant: raw.participant as Address,
+    kind,
+    termsHash: raw.termsHash as Hex,
+    effectiveFrom: Number(raw.effectiveFrom),
+    effectiveUntil: Number(raw.effectiveUntil),
+    status,
+    accruedAmount: raw.accruedAmount as bigint,
+    version: raw.version as bigint,
+  };
+}
+
+/**
  * Read-only client. Separate from the write path on purpose: a dry run — build
  * context, call the model, decide, print — needs no execution key at all, so it
  * cannot move funds even by mistake.
@@ -309,28 +658,16 @@ export async function createLiveReader(config: ReaderConfig): Promise<ChainReade
     async getMandate(mandateId) {
       const raw = (await pc.readContract({
         address: config.addresses.mandateRegistry,
-        abi: MANDATE_REGISTRY_ABI,
+        abi: config.abiVersion === 'v2' ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
         functionName: 'mandateOf',
         args: [toId(mandateId)],
       })) as unknown as Record<string, unknown>;
       if (Number(raw.mandateId) === 0) return null;
-      const status = decodeMandateStatus(Number(raw.status));
-      return {
-        mandateId: String(raw.mandateId),
+      return mapMandate(raw, {
         company: config.addresses.treasury,
         agent: '0x0000000000000000000000000000000000000000',
-        version: raw.version as bigint,
-        perTxCap: raw.perTxCap as bigint,
-        dailyCap: raw.dailyCap as bigint,
-        monthlyCap: raw.monthlyCap as bigint,
-        allowedAssets: [raw.asset as Address],
-        allowedRecipients: [],
-        validFrom: Number(raw.validFrom),
-        validUntil: Number(raw.validUntil),
-        revoked: status === 'revoked' || status === 'superseded',
-        ...(status === 'suspended' ? { suspended: true } : {}),
-        issuedAtControlVersion: raw.issuedAtControlVersion as bigint,
-      } satisfies Mandate;
+        v2: config.abiVersion === 'v2',
+      });
     },
     async getObligation(obligationId) {
       return toObligation(
@@ -360,7 +697,7 @@ export async function createLiveReader(config: ReaderConfig): Promise<ChainReade
     async getDailySpent() {
       const spend = (await pc.readContract({
         address: config.addresses.mandateRegistry,
-        abi: MANDATE_REGISTRY_ABI,
+        abi: config.abiVersion === 'v2' ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
         functionName: 'spendOf',
         args: [config.companyId, config.asset],
       })) as { daySpent: bigint };
@@ -369,7 +706,7 @@ export async function createLiveReader(config: ReaderConfig): Promise<ChainReade
     async getMonthlySpent() {
       const spend = (await pc.readContract({
         address: config.addresses.mandateRegistry,
-        abi: MANDATE_REGISTRY_ABI,
+        abi: config.abiVersion === 'v2' ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
         functionName: 'spendOf',
         args: [config.companyId, config.asset],
       })) as { monthSpent: bigint };
@@ -389,10 +726,31 @@ export async function createLiveReader(config: ReaderConfig): Promise<ChainReade
     async isHalted() {
       return (await pc.readContract({
         address: config.addresses.mandateRegistry,
-        abi: MANDATE_REGISTRY_ABI,
+        abi: config.abiVersion === 'v2' ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
         functionName: 'isHalted',
         args: [config.companyId],
       })) as boolean;
+    },
+    async getPaidCount(_company, recipient) {
+      if (config.abiVersion !== 'v2') return 0n;
+      return (await pc.readContract({
+        address: config.addresses.executionModule,
+        abi: PAID_COUNT_ABI,
+        functionName: 'paidCount',
+        args: [recipient],
+      })) as bigint;
+    },
+    async getController() {
+      return (await pc.readContract({
+        address: config.addresses.companyRegistry,
+        abi: COMPANY_REGISTRY_ABI,
+        functionName: 'controllerOf',
+        args: [config.companyId],
+      })) as Address;
+    },
+    async listInstruments() {
+      if (!config.addresses.participationRegistry) return [];
+      return readInstruments(pc, config.addresses.participationRegistry, config.companyId);
     },
   };
 
@@ -457,6 +815,9 @@ export async function createLiveClients(config: AdapterConfig): Promise<{
     rpcUrls: { default: { http: [config.rpcUrl] } },
   });
 
+  const isV2 = config.abiVersion === 'v2';
+  const mandateAbi = isV2 ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI;
+  const moduleAbi = isV2 ? EXECUTION_MODULE_ABI_V2 : EXECUTION_MODULE_ABI;
   const account = accounts.privateKeyToAccount(config.agentPrivateKey);
   const publicClient = createPublicClient({ chain, transport: http(config.rpcUrl) });
   const wallet = createWalletClient({ chain, transport: http(config.rpcUrl), account });
@@ -469,30 +830,18 @@ export async function createLiveClients(config: AdapterConfig): Promise<{
   const readMandateRaw = async (mandateId: bigint) =>
     (await publicClient.readContract({
       address: config.addresses.mandateRegistry,
-      abi: MANDATE_REGISTRY_ABI,
+      abi: config.abiVersion === 'v2' ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
       functionName: 'mandateOf',
       args: [mandateId],
     })) as unknown as Record<string, unknown>;
 
   const toMandate = (raw: Record<string, unknown>): Mandate | null => {
-    const status = decodeMandateStatus(Number(raw.status));
     if (Number(raw.mandateId) === 0) return null;
-    return {
-      mandateId: String(raw.mandateId),
+    return mapMandate(raw, {
       company: config.addresses.treasury,
       agent: account.address,
-      version: raw.version as bigint,
-      perTxCap: raw.perTxCap as bigint,
-      dailyCap: raw.dailyCap as bigint,
-      monthlyCap: raw.monthlyCap as bigint,
-      allowedAssets: [raw.asset as Address],
-      allowedRecipients: [],
-      validFrom: Number(raw.validFrom),
-      validUntil: Number(raw.validUntil),
-      revoked: status === 'revoked' || status === 'superseded',
-      ...(status === 'suspended' ? { suspended: true } : {}),
-      issuedAtControlVersion: raw.issuedAtControlVersion as bigint,
-    };
+      v2: config.abiVersion === 'v2',
+    });
   };
 
   const readObligationRaw = async (obligationId: bigint) =>
@@ -572,7 +921,7 @@ export async function createLiveClients(config: AdapterConfig): Promise<{
     async getDailySpent() {
       const spend = (await publicClient.readContract({
         address: config.addresses.mandateRegistry,
-        abi: MANDATE_REGISTRY_ABI,
+        abi: config.abiVersion === 'v2' ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
         functionName: 'spendOf',
         args: [config.companyId, config.asset],
       })) as { daySpent: bigint };
@@ -581,7 +930,7 @@ export async function createLiveClients(config: AdapterConfig): Promise<{
     async getMonthlySpent() {
       const spend = (await publicClient.readContract({
         address: config.addresses.mandateRegistry,
-        abi: MANDATE_REGISTRY_ABI,
+        abi: config.abiVersion === 'v2' ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
         functionName: 'spendOf',
         args: [config.companyId, config.asset],
       })) as { monthSpent: bigint };
@@ -602,10 +951,31 @@ export async function createLiveClients(config: AdapterConfig): Promise<{
     async isHalted() {
       return (await publicClient.readContract({
         address: config.addresses.mandateRegistry,
-        abi: MANDATE_REGISTRY_ABI,
+        abi: config.abiVersion === 'v2' ? MANDATE_REGISTRY_ABI_V2 : MANDATE_REGISTRY_ABI,
         functionName: 'isHalted',
         args: [config.companyId],
       })) as boolean;
+    },
+    async getPaidCount(_company, recipient) {
+      if (!isV2) return 0n;
+      return (await publicClient.readContract({
+        address: config.addresses.executionModule,
+        abi: PAID_COUNT_ABI,
+        functionName: 'paidCount',
+        args: [recipient],
+      })) as bigint;
+    },
+    async getController() {
+      return (await publicClient.readContract({
+        address: config.addresses.companyRegistry,
+        abi: COMPANY_REGISTRY_ABI,
+        functionName: 'controllerOf',
+        args: [config.companyId],
+      })) as Address;
+    },
+    async listInstruments() {
+      if (!config.addresses.participationRegistry) return [];
+      return readInstruments(publicClient, config.addresses.participationRegistry, config.companyId);
     },
   };
 
@@ -613,7 +983,7 @@ export async function createLiveClients(config: AdapterConfig): Promise<{
     async approvalDigest(approval: PaymentApproval) {
       return (await publicClient.readContract({
         address: config.addresses.executionModule,
-        abi: EXECUTION_MODULE_ABI,
+        abi: moduleAbi,
         functionName: 'approvalDigest',
         args: [toApprovalArgs(approval)],
       })) as Hex;
@@ -623,7 +993,7 @@ export async function createLiveClients(config: AdapterConfig): Promise<{
       // msg.sender and reverts `NotAppointedExecutionKey` otherwise.
       return wallet.writeContract({
         address: config.addresses.executionModule,
-        abi: EXECUTION_MODULE_ABI,
+        abi: moduleAbi,
         functionName: 'executePayment',
         args: [toApprovalArgs(approval), signature],
       });
@@ -639,7 +1009,7 @@ export async function createLiveClients(config: AdapterConfig): Promise<{
           if (log.address.toLowerCase() !== config.addresses.executionModule.toLowerCase()) continue;
           try {
             const decoded = decodeEventLog({
-              abi: EXECUTION_MODULE_ABI,
+              abi: moduleAbi,
               data: log.data,
               topics: log.topics,
             });
@@ -694,9 +1064,15 @@ export async function createLiveClients(config: AdapterConfig): Promise<{
   return { reader, module, signer, approvalContext };
 }
 
-/** The tuple viem needs, in the contract's exact field order. */
+/**
+ * The tuple viem needs, in the contract's exact field order. viem serialises a
+ * tuple object by name, so the object must carry exactly the fields of the ABI
+ * the client was built with — which is why `category` is present only when it
+ * was set by the v2 codec.
+ */
 function toApprovalArgs(approval: PaymentApproval) {
   return {
+    ...(approval.category !== undefined ? { category: approval.category } : {}),
     companyId: approval.companyId,
     controlVersion: approval.controlVersion,
     treasury: approval.treasury,
@@ -710,4 +1086,67 @@ function toApprovalArgs(approval: PaymentApproval) {
     nonce: approval.nonce,
     deadline: BigInt(approval.deadline),
   } as const;
+}
+
+/**
+ * Viem serialises a struct by its ABI component order, not object key order, so
+ * this object is safe with either ABI. What is NOT safe is mixing shapes: a v2
+ * approval sent to a v1 module hashes a different typehash and the signature
+ * will not recover. `abiVersion` on the config is that choice, made once.
+ */
+
+/**
+ * Write side of `EvidenceRegistry`, when the deployment has one. Uploading a
+ * commitment is one transaction per decided obligation: it is deliberately not
+ * batched, so a failed commitment is attributable to a single decision.
+ */
+export async function createEvidenceRegistry(config: {
+  rpcUrl: string;
+  chainId: number;
+  address: Address;
+  agentPrivateKey: Hex;
+}): Promise<EvidenceRegistryClient> {
+  let viem: typeof import('viem');
+  let accounts: typeof import('viem/accounts');
+  try {
+    viem = await import('viem');
+    accounts = await import('viem/accounts');
+  } catch {
+    throw new Error('evidence submission needs viem: run `pnpm add viem`');
+  }
+  const { createWalletClient, http, defineChain } = viem;
+  const chain = defineChain({
+    id: config.chainId,
+    name: `chain-${config.chainId}`,
+    nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+    rpcUrls: { default: { http: [config.rpcUrl] } },
+  });
+  const wallet = createWalletClient({
+    chain,
+    transport: http(config.rpcUrl),
+    account: accounts.privateKeyToAccount(config.agentPrivateKey),
+  });
+
+  return {
+    async record(evidence: EvidenceRecord) {
+      return wallet.writeContract({
+        address: config.address,
+        abi: EVIDENCE_REGISTRY_ABI,
+        functionName: 'record',
+        args: [
+          {
+            settlementDigest: evidence.settlementDigest,
+            companyId: evidence.companyId,
+            obligationId: evidence.obligationId,
+            requestId: evidence.requestId,
+            contextHash: evidence.contextHash,
+            policyVersion: evidence.policyVersion,
+            decision: evidence.decision,
+            authorityClass: evidence.authorityClass,
+            recordedAt: BigInt(evidence.recordedAt),
+          },
+        ],
+      });
+    },
+  };
 }

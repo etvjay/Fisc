@@ -21,6 +21,9 @@ export interface EvidenceEvent {
     | 'model.rejected'
     | 'intent.decided'
     | 'intent.executed'
+    | 'evidence.committed'
+    | 'evidence.failed'
+    | 'evidence.skipped'
     | 'run.finished';
   readonly prevHash: string | null;
   readonly hash?: string;
@@ -113,6 +116,8 @@ export class EvidenceLog {
         rationale: outcome.intent.rationale,
       },
       policy: serializeDecision(outcome.decision),
+      authorityClass: outcome.decision.authorityClass,
+      authorityReason: outcome.decision.authorityReason,
       ...extra,
     });
   }
@@ -131,12 +136,16 @@ function serializeDecision(decision: PolicyDecision): Record<string, unknown> {
     code: decision.code,
     reason: decision.reason,
     violations: decision.violations,
+    authorityClass: decision.authorityClass,
+    authorityReason: decision.authorityReason,
     authorized: decision.authorized
       ? {
           obligationId: decision.authorized.obligationId,
           recipient: decision.authorized.recipient,
           asset: decision.authorized.asset,
           amount: decision.authorized.amount.toString(),
+          category: decision.authorized.category,
+          authorityClass: decision.authorized.authorityClass,
           validUntil: decision.authorized.validUntil,
         }
       : null,

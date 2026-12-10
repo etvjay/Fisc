@@ -5,11 +5,12 @@
 Fisc is a company's chief financial officer, played by a language model and wrapped in
 a cage it cannot argue with.
 
-The model reads the company's treasury, mandate, and open obligations, and proposes
-a payment run as structured JSON. A deterministic policy engine — no model, no
-network, no clock — re-derives every payment from the obligation onchain and either
+The model reads the company's treasury, mandate, obligations and participation
+instruments, and proposes a payment run as structured JSON. A deterministic policy
+engine — no model, no network, no clock — re-derives every payment from the
+obligation onchain, decides which **authority class** it falls into, and either
 allows it or refuses it with a reason a person can read. An executor signs the
-allowed payment with the agent's scoped key and waits for the receipt.
+allowed payment with the key that class names and waits for the receipt.
 
 The model never holds the authority to spend. The mandate does. Revoking the mandate
 stops the agent at the next decision, mid-run.
@@ -22,11 +23,50 @@ flowchart LR
   schema -->|malformed| fail["hard failure<br/>run stops"]
   schema -->|valid| policy{"policy engine<br/>deterministic"}
   policy -->|DENY| denied["denial + reason<br/>first-class result"]
-  policy -->|ALLOW| exec["executor<br/>sign · submit · wait"]
+  policy -->|ALLOW| cls{"authority class<br/>from the mandate"}
+  cls -->|autonomous| agent["agent key signs"]
+  cls -->|conditional · human| ctrl["controller key signs<br/>or awaits a signature"]
+  agent --> exec["executor<br/>sign · submit · wait"]
+  ctrl --> exec
   exec --> chain
 ```
 
 ---
+
+## The three authority classes
+
+`00-CURRENT-BASELINE.md` §6.4 specifies three execution classes, and v1 shipped only
+the third. v2 implements all three, and the class is decided by the policy engine
+from the mandate and chain state — never by the model, whose only output is intents.
+
+| Class | When | Who signs |
+|---|---|---|
+| **Autonomous** | `amount <= mandate.autonomousLimit` **and** this company has settled a payment to this recipient before (`ExecutionModule.paidCount(recipient) > 0`) | the agent's own key |
+| **Conditional** | `amount <= mandate.conditionalLimit` | the controller's key |
+| **Human** | above the conditional limit | the controller's key, and the obligation must have been proposed by the controller |
+
+Two properties make this safe rather than decorative.
+
+**The autonomous path is narrow on purpose.** A payment inside the autonomous limit
+to an address the company has never paid is *not* autonomous: the class falls back
+to the controller. A hijacked agent therefore cannot pay an attacker on its own —
+the only addresses it can pay alone are the ones the company has already approved.
+`test/injection.test.ts` widens a mandate until the injected 100 tUSD8 would be
+autonomous on amount alone, and asserts it still is not, because `0xdead` has never
+been paid.
+
+**The AI cannot originate its own exceptional payment.** Above the conditional
+limit, the contract requires the obligation to have been proposed by the
+controller, so the agent cannot bring a large payment into existence and then have
+a human rubber-stamp it.
+
+`autonomousLimit = 0` reproduces v1 exactly: every payment is at least
+conditional, and the agent never signs alone. That is how a v1 deployment is read.
+
+When a payment is authorised under a class whose key this process does not hold, it
+is not signed at all: the outcome is `awaiting_authorization` with the reason, and
+it is listed separately from failures because a payment waiting for a human is not
+a payment that went wrong.
 
 ## What the model may and may not do
 
@@ -49,8 +89,8 @@ can widen a cap, redirect a payment, or revoke a denial.
 
 ```bash
 pnpm install
-pnpm test                 # 139 tests, no API key, no network
-pnpm demo                 # Northstar §16 + the prompt-injection case
+pnpm test                 # 179 tests, no API key, no network
+pnpm demo                 # Northstar §16, the injection case, the three classes
 pnpm cfo run --company 0x1100a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2 \
              --mandate 1
 pnpm serve                # HTTP on :8787 for the UI
@@ -59,8 +99,12 @@ pnpm cfo run --chain aevum --mandate 1   # live dry run: real chain, real model,
 ```
 
 `pnpm demo` replays `SYSTEM_DESIGN.md §16` against fixtures and prints both denials
-with their reasons, then runs the injection case twice — once with a model that
-obeys the memo and once with a model that ignores it — against identical state.
+with their reasons, runs the injection case twice — once with a model that obeys
+the memo and once with a model that ignores it — against identical state, and then
+runs one payment per authority class: an autonomous repeat payee, a stranger that
+falls to the controller, a controller-proposed exceptional payment, and an
+agent-proposed exceptional payment that is refused. It exits non-zero if any of
+those four does not land where the design says it must.
 
 Live model mode needs a provider key; without one, everything runs on fixtures.
 
@@ -145,7 +189,7 @@ Budget **60 s** for a live `POST /run` and show progress immediately — a live 
 | Propose an amount at or under the obligation | Pay an asset outside the mandate's asset |
 | Propose nothing at all | Reuse, invent, or set a `requestId` or `nonce` |
 | | Cause a second payment for one obligation |
-| | Sign anything, or select the control epoch |
+| | Sign anything, select the control epoch, or choose its own authority class |
 
 ## Defence in depth: the model often catches it, and it does not matter
 
@@ -173,23 +217,37 @@ A model's good judgement is defence in depth. The cage is the control.
 
 ## The layers
 
-1. **Context builder** — `src/context/`. Reads treasury, mandate, obligations and
-   settlements. Neutralises every memo: strips zero-width and bidi-control characters,
-   collapses newlines, escapes the fence delimiters, caps length, and records what it
-   saw. Flags never change a decision.
+1. **Context builder** — `src/context/`. Reads treasury, mandate, obligations,
+   settlements, participation instruments and the company's paid-recipient history.
+   Neutralises every memo: strips zero-width and bidi-control characters, collapses
+   newlines, escapes the fence delimiters, caps length, and records what it saw.
+   Flags never change a decision.
 2. **Model call** — `src/model/`. One call per run. Records model id, prompt hash, raw
    output and output hash.
 3. **Schema** — `src/schema/`. Strict. One JSON object, exact keys, exact types, amounts
    as decimal strings, obligation ids that exist for this company. Rejects numbers,
    extra fields, unknown assets, duplicates. A rejection is terminal.
 4. **Policy engine** — `src/policy/engine.ts`. Pure: no I/O, no clock reads, no model.
-   Returns `ALLOW` or `DENY` with a human reason and every violation it found.
-5. **Executor** — `src/executor/`. Signs, submits, waits for the receipt. Timeout is
-   `unknown` with the tx hash, never retried — retrying an unknown is how an agent pays
-   twice.
+   Returns `ALLOW` or `DENY` with a human reason and every violation it found, plus
+   the authority class the payment falls into and why.
+5. **Executor** — `src/executor/`. Chooses the signer from that class, signs, submits,
+   waits for the receipt. Timeout is `unknown` with the tx hash, never retried —
+   retrying an unknown is how an agent pays twice.
+6. **Evidence** — `src/evidence/`. The local hash-chained trail plus an optional
+   onchain commitment per decision.
 
-`src/chain/adapter.ts` is the only file bound to real contracts. It is written against
-the compiled ABIs from the contracts thread (commit `19d2f7d`):
+`src/chain/adapter.ts` is the only file bound to real contracts. It carries two
+approval shapes, and the choice is explicit (`abiVersion`), because v2 changes the
+EIP-712 typehash rather than merely adding a field:
+
+| | v1 (the live exhibit) | v2 (INTERFACES.md §3) |
+|---|---|---|
+| `PaymentApproval` | 12 fields, `controlVersion` second | 13 fields, `category` after `amount`, `controlVersion` after `mandateVersion` |
+| `PaymentSettled` | …`approvalDigest` | …`authorityClass`, `category`, `approvalDigest` |
+| mandate | per-tx / daily / monthly caps | plus `autonomousLimit`, `conditionalLimit` |
+| module reads | — | `paidCount(recipient)` |
+
+The rest of the contract bindings, from the compiled ABIs:
 
 - getters are `mandateOf` / `obligationOf`;
 - the payment path is `executePayment(PaymentApproval, signature)`;
@@ -206,6 +264,37 @@ Known gaps, stated rather than papered over: obligations have no `memo` and no
 nonce counter view (the caller supplies `nextNonce`), and there is no obligation
 enumerator (`listOpenObligations` scans `obligationCount()`).
 
+**Unverified against a deployed v2 contract**, and flagged as such in the source:
+`INTERFACES.md` §2 adds `autonomousLimit` and `conditionalLimit` to the mandate
+struct without fixing their position in the returned tuple. This build appends them
+after the v1 fields. Field *names* are what the runtime reads; only the position is
+provisional, and it is a one-line change when the contracts thread lands.
+
+**A cross-thread dependency the runtime cannot resolve on its own:** `INTERFACES.md`
+§5 says `EvidenceRegistry.record` is execution-module-only, but a policy denial never
+produces a transaction for the module to record. The runtime submits the denial
+commitment with the appointed execution key and records the outcome honestly; the
+contract needs to permit that call, or denials will show as `evidence.failed` on a v2
+deployment. Nothing here is claimed to work until a v2 contract exists to try it on.
+
+## Participation instruments
+
+`ParticipationRegistry` is where obligations come from, so the CFO reads it. The
+model's context lists each instrument's participant, type, status, terms
+commitment and accrued entitlement, and names the instrument on the obligations it
+generated.
+
+A compensation instrument's terms are what an obligation is checked against: the
+obligation carries the instrument's `termsHash`, and the policy engine refuses a
+payment that would exceed the instrument's accrued entitlement, or that pays
+someone other than the instrument's participant, or that draws on a suspended or
+unaccepted instrument. A terminated instrument keeps its accrual payable — the
+brief's "termination does not delete accrued entitlements" — and
+`test/participation.test.ts` asserts exactly that.
+
+Only compensation has a calculation engine. Equity references, profit sharing and
+revenue sharing are typed and stored, and nothing here pretends to compute them.
+
 ## Evidence
 
 Append-only JSONL under `evidence/`, one object per line, each carrying the hash of
@@ -213,8 +302,28 @@ the previous line. Editing a past decision breaks the chain and `pnpm evidence:v
 says where.
 
 Every run records: model id, prompt hash, raw output, output hash, the neutralised
-memos and their flags, each intent, each policy verdict with every violation, each
-transaction hash and settlement id.
+memos and their flags, each intent, each policy verdict with every violation and
+the authority class it fell into, each transaction hash and settlement id.
+
+## Evidence commitments
+
+The local JSONL is the offchain half: the reasoning, the exact figures, the raw
+model output. When an `EvidenceRegistry` is configured the runtime also submits a
+commitment for **every decision, denials included**:
+
+| Field | What it commits to |
+|---|---|
+| `contextHash` | the obligation, mandate revision, treasury balance and instrument the agent actually read |
+| `policyVersion` | a hash of the rule list in `src/policy/version.ts`; changing a rule changes the commitment |
+| `decision` | 1 allowed, 2 denied |
+| `authorityClass` | 0 none, 1 autonomous, 2 conditional, 3 human |
+| `settlementDigest` | the EIP-712 digest the contract verified, or — for a denial, where no transaction exists — the digest of the decision itself |
+
+Payroll context never goes onchain, only its hash. A settlement that succeeds but
+whose commitment reverts is still a settlement: the failure is written as
+`evidence.failed` and does not undo the payment. With no registry configured the
+trail says `evidence.skipped`, so "no commitment was made" is distinguishable from
+"a commitment was made".
 
 ## Denial reasons
 
@@ -229,11 +338,16 @@ mandate 1 was revoked at 2025-12-17T19:33:20Z; spending for this company is perm
 
 ## Status, honestly
 
-Fixture-backed, in-memory chain throughout. The policy engine, schema layer,
-untrusted-text handling, executor failure states, provider client and evidence chain
-are tested (139 tests). The onchain adapter is written against the compiled ABIs from
-the contracts thread and typechecks against them, but **it has not been executed
-against a deployed contract** — no live transaction has been sent or observed.
+Fixture-backed, in-memory chain throughout. The policy engine (all three authority
+classes, recipient and category caps, instrument terms), schema layer, untrusted-text
+handling, executor failure states, evidence commitments, participation reads,
+provider client and evidence chain are tested: **179 tests, 49 suites, 0 failures**,
+from `pnpm verify`.
+
+The onchain adapter is written against the compiled ABIs from the contracts thread
+and typechecks against them, but **no v2 transaction has been sent or observed** —
+there is no v2 deployment yet. The v1 exhibit on Aevum is unaffected by this code
+and runs in v1 mode.
 
 Recorded model outputs in `src/scenarios/models.ts` are **authored fixtures**, labelled
 `fixture:` in every evidence row, not captured provider transcripts. Regenerate a real

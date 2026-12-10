@@ -10,5 +10,5 @@ export interface ExecutorLike {
   execute(payment: AuthorizedPaymentForExecution): Promise<ExecutionResult>;
 }
 
-export type { ChainReader, Clock } from '../chain/types.ts';
+export type { ChainReader, Clock, EvidenceRegistryClient } from '../chain/types.ts';
 export type { AuthorizedPaymentForExecution } from '../executor/executor.ts';
