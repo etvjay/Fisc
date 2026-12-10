@@ -11,6 +11,15 @@
   var U = window.FiscUI;
   var chain = window.FiscChain;
 
+  /* The loading state occupies the geometry of the cards it will become: a slow RPC must not make
+   * the page jump when the attempts land. The sentence stays on screen (and in innerText) so the
+   * check, and a reader, can tell "still reading" from "read nothing". */
+  var SKELETON = '<div class="card tight">' +
+    '<p class="sk-line h1" aria-hidden="true"></p>' +
+    '<p class="sk-line lede" aria-hidden="true"></p>' +
+    '<p class="sk-line w70" aria-hidden="true"></p>' +
+    '<p class="skeleton" style="margin-top:16px">Reading recorded attempts…</p></div>';
+
   function tupleRows(a, state, attempt) {
     var sym = state.company.asset.symbol;
     var rows = [
@@ -186,7 +195,7 @@
       'rather than listing an approval queue that does not exist. <b>Approvals that were never submitted are not ' +
       'knowable from the chain and are not shown.</b></div>';
 
-    html += '<div id="attempts"><div class="skeleton">Reading recorded attempts…</div></div>';
+    html += '<div id="attempts">' + SKELETON + '</div>';
 
     html += '<div id="notattempted"></div>';
 
@@ -320,7 +329,7 @@
     if (!slot) return;
     var notAttempted = el.querySelector('#notattempted');
     var p = window.FiscApp.loadAttempts();
-    slot.innerHTML = '<div class="skeleton">Reading recorded attempts…</div>';
+    slot.innerHTML = SKELETON;
     p.then(function (attempts) {
       renderUntried(notAttempted, state, attempts);
       // Only attempts for this company, and attempts whose company could not be read are shown as

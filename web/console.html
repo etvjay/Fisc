@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Fisc — company console</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111111'/%3E%3Cpath d='M11 9h11v3h-7v4h6v3h-6v6h-4z' fill='%23ffffff'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="css/tokens.css" />
+<link rel="stylesheet" href="css/console.css" />
+</head>
+<body>
+<a class="skip" href="#screen">Skip to the screen</a>
+<div class="app">
+  <aside>
+    <a class="brand" href="index.html">Fisc<small>company console · chain 44005</small></a>
+    <nav id="nav" aria-label="Console screens">
+      <a href="#/overview" data-screen="overview">Company overview <span class="n">01</span></a>
+      <a href="#/people" data-screen="people">People &amp; agents <span class="n">02</span></a>
+      <a href="#/treasury" data-screen="treasury">Treasury <span class="n">03</span></a>
+      <a href="#/obligations" data-screen="obligations">Obligations <span class="n">04</span></a>
+      <a href="#/approvals" data-screen="approvals">Approvals <span class="n">05</span></a>
+      <a href="#/activity" data-screen="activity">Activity &amp; evidence <span class="n">06</span></a>
+    </nav>
+    <div class="side-foot" id="sidefoot">
+      <div role="status" aria-live="polite"><span class="dot" id="chaindot"></span><span id="chainstate">reading chain…</span></div>
+      <div class="mono" id="headline" style="margin-top:6px">Aevum testnet · 44005</div>
+      <div style="margin-top:10px"><a href="?company=1#/overview" id="exhibitlink">revoked exhibit →</a></div>
+      <div style="margin-top:4px">reads only · holds no key · <a href="index.html">overview page</a></div>
+    </div>
+  </aside>
+  <main>
+    <div id="banners"></div>
+    <div id="screen" aria-busy="true" aria-live="polite">
+      <p class="sk-line h1" aria-hidden="true"></p>
+      <p class="sk-line lede" aria-hidden="true"></p>
+      <p class="sk-line lede" style="width:52%;margin-bottom:26px" aria-hidden="true"></p>
+      <p class="sk-line" style="width:62%;height:12px;margin-bottom:43px" aria-hidden="true"></p>
+      <div class="grid g4">
+        <div class="card sk-card"><p class="sk-line w45" aria-hidden="true"></p><p class="sk-line sk-figure" aria-hidden="true"></p><p class="sk-line" aria-hidden="true"></p><p class="sk-line w70" aria-hidden="true"></p><p class="sk-line w45" aria-hidden="true"></p><p class="sk-line" aria-hidden="true"></p></div>
+        <div class="card sk-card"><p class="sk-line w45" aria-hidden="true"></p><p class="sk-line sk-figure" aria-hidden="true"></p><p class="sk-line" aria-hidden="true"></p><p class="sk-line w70" aria-hidden="true"></p><p class="sk-line w45" aria-hidden="true"></p><p class="sk-line" aria-hidden="true"></p></div>
+        <div class="card sk-card"><p class="sk-line w45" aria-hidden="true"></p><p class="sk-line sk-figure" aria-hidden="true"></p><p class="sk-line" aria-hidden="true"></p><p class="sk-line w70" aria-hidden="true"></p><p class="sk-line w45" aria-hidden="true"></p><p class="sk-line" aria-hidden="true"></p></div>
+        <div class="card sk-card"><p class="sk-line w45" aria-hidden="true"></p><p class="sk-line sk-figure" aria-hidden="true"></p><p class="sk-line" aria-hidden="true"></p><p class="sk-line w70" aria-hidden="true"></p><p class="sk-line w45" aria-hidden="true"></p><p class="sk-line" aria-hidden="true"></p></div>
+      </div>
+      <span class="sr-only">Reading chain state…</span>
+    </div>
+  </main>
+</div>
+
+<script src="js/keccak.js"></script>
+<script src="js/abi.js"></script>
+<script src="js/config.js"></script>
+<script src="js/chain.js"></script>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/screens/overview.js"></script>
+<script src="js/screens/people.js"></script>
+<script src="js/screens/treasury.js"></script>
+<script src="js/screens/obligations.js"></script>
+<script src="js/screens/approvals.js"></script>
+<script src="js/screens/activity.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

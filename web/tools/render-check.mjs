@@ -15,10 +15,19 @@
  * a Chromium already on the machine. The static server is in this file too, so the check is one
  * command. `node web/tools/render-check.mjs` from the repository root.
  *
+ *   4. text whose measured contrast against its composited background is below 4.5:1, or below
+ *      3:1 for text at 24px and up / 19px bold. The ratio is computed from the computed style of
+ *      the element that actually paints the text, composited down to an opaque background — not
+ *      from the palette, so a colour that is only ever used at a passing size is not failed.
+ *
+ * And the landing page (`web/index.html`) is loaded through the same checks: no console error, no
+ * bare base-unit figure, no glued `0.1tUSD8`, and the same measured contrast floor.
+ *
  *   --only=v4        restrict to one deployment
  *   --timeout=240000 per-page budget, milliseconds (this RPC takes ~60s for a full state load)
  *   --shots=<dir>    write a full-page screenshot per screen
  *   --dump=<dir>     write each screen's rendered text, for reading what it actually said
+ *   --pairs          print every distinct text/background pair measured, worst first
  */
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
@@ -211,6 +220,115 @@ function gluedFigures(text) {
   return out;
 }
 
+/** WCAG relative luminance of an [r,g,b] triple, 0–255. */
+function luminance([r, g, b]) {
+  const f = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+
+function parseRgb(value) {
+  const m = /rgba?\(([^)]+)\)/.exec(value || '');
+  if (!m) return null;
+  const parts = m[1].split(/[,\s/]+/).filter(Boolean).map(Number);
+  if (parts.length < 3) return null;
+  return [parts[0], parts[1], parts[2], parts[3] === undefined ? 1 : parts[3]];
+}
+
+const over = (fg, bg) => [
+  fg[0] * fg[3] + bg[0] * (1 - fg[3]),
+  fg[1] * fg[3] + bg[1] * (1 - fg[3]),
+  fg[2] * fg[3] + bg[2] * (1 - fg[3]),
+  1,
+];
+
+const contrast = (a, b) => {
+  const la = luminance(a), lb = luminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+};
+
+/**
+ * Every text-bearing leaf in the rendered page, with the colour that paints it and the opaque
+ * background it composites to. A declared `data-contrast-bg` on an ancestor short-circuits the walk
+ * for surfaces whose real background is a gradient: the declaration is the lightest stop, which is
+ * the worst case for white text and is measured like any other colour.
+ */
+async function measureContrast(call) {
+  const rows = await evaluate(call, `(() => {
+    const parse = (v) => {
+      if (!v || v.indexOf('rgb') === -1) return null;
+      const nums = (v.slice(v.indexOf('(') + 1, v.lastIndexOf(')'))).split(',').map((x) => Number(x.trim()));
+      if (nums.length < 3 || nums.some((x) => !isFinite(x))) return null;
+      return [nums[0], nums[1], nums[2], nums[3] === undefined ? 1 : nums[3]];
+    };
+    const opaqueBg = (el) => {
+      const stack = [];
+      let node = el;
+      while (node && node.nodeType === 1) {
+        const declared = node.getAttribute && node.getAttribute('data-contrast-bg');
+        if (declared) { const d = parse('rgb(' + declared.replace('#','').match(/../g).map(x=>parseInt(x,16)).join(',') + ')'); if (d) stack.push([d[0],d[1],d[2],1]); break; }
+        const bg = parse(getComputedStyle(node).backgroundColor);
+        if (bg && bg[3] > 0) { stack.push(bg); if (bg[3] >= 0.999) break; }
+        node = node.parentElement;
+      }
+      if (!stack.length) return [255, 255, 255, 1];
+      let out = stack[stack.length - 1];
+      for (let i = stack.length - 2; i >= 0; i--) {
+        const f = stack[i], b = out;
+        out = [f[0]*f[3]+b[0]*(1-f[3]), f[1]*f[3]+b[1]*(1-f[3]), f[2]*f[3]+b[2]*(1-f[3]), 1];
+      }
+      return out;
+    };
+    const rows = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = walker.nextNode())) {
+      const text = n.nodeValue.trim();
+      if (!text) continue;
+      const el = n.parentElement;
+      if (!el) continue;
+      const cs = getComputedStyle(el);
+      if (cs.visibility === 'hidden' || cs.display === 'none') continue;
+      const rect = el.getBoundingClientRect();
+      if (!rect.width || !rect.height) continue;
+      if (el.closest('[aria-hidden="true"]')) continue;
+      const fg = parse(cs.color);
+      if (!fg) continue;
+      const bg = opaqueBg(el);
+      const composed = fg[3] >= 0.999 ? fg : [fg[0]*fg[3]+bg[0]*(1-fg[3]), fg[1]*fg[3]+bg[1]*(1-fg[3]), fg[2]*fg[3]+bg[2]*(1-fg[3]), 1];
+      rows.push({
+        text: text.slice(0, 40),
+        fg: composed.slice(0, 3),
+        bg: bg.slice(0, 3),
+        size: parseFloat(cs.fontSize),
+        weight: Number(cs.fontWeight) || 400,
+        cls: (el.className && String(el.className).slice(0, 48)) || el.tagName.toLowerCase(),
+      });
+    }
+    return rows;
+  })()`);
+  const measured = rows.map((r) => ({ ...r, ratio: contrast(r.fg, r.bg) }));
+  const failures = measured.filter((r) => {
+    const large = r.size >= 24 || (r.size >= 19 && r.weight >= 700);
+    return r.ratio + 0.005 < (large ? 3 : 4.5);
+  });
+  pairs.push(...measured);
+  return failures;
+}
+
+/** The distinct (colour, background, size, weight) pairs seen, with the worst ratio for each. */
+function summarisePairs() {
+  const seen = new Map();
+  for (const r of pairs) {
+    const key = `${rgb(r.fg)} on ${rgb(r.bg)} at ${r.size}px/${r.weight}`;
+    const prev = seen.get(key);
+    if (!prev || prev.ratio > r.ratio) seen.set(key, { ...r, key });
+  }
+  return [...seen.values()].sort((a, b) => a.ratio - b.ratio);
+}
+
+const rgb = (c) => 'rgb(' + c.map((x) => Math.round(x)).join(', ') + ')';
+const pairs = [];
+
 async function openTarget(session, url) {
   const { targetId } = await session.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await session.send('Target.attachToTarget', { targetId, flatten: true });
@@ -285,7 +403,7 @@ async function main() {
           }
         });
 
-        await target.call('Page.navigate', { url: `${base}?deployment=${deployment}${query}` });
+        await target.call('Page.navigate', { url: `${base}console.html?deployment=${deployment}${query}` });
         await waitFor(target.call,
           `/chain read at block|chain read failed|bad company parameter|no-addresses/.test(document.getElementById('chainstate').textContent)`,
           budget, `${deployment}${query} to read chain state`);
@@ -335,6 +453,10 @@ async function main() {
             await writeFile(join(dumpDir, `${deployment}-c${companyId}-${screen}.txt`), body);
           }
 
+          for (const bad of await measureContrast(target.call)) {
+            failures.push(`${deployment} c${companyId}/${screen}: contrast ${bad.ratio.toFixed(2)}:1 < ${bad.floor}:1 — ` +
+              `"${bad.text}" in <${bad.cls}> at ${bad.size}px/${bad.weight} (${rgb(bad.fg)} on ${rgb(bad.bg)})`);
+          }
           if (/NaN/.test(body)) failures.push(`${deployment} c${companyId}/${screen}: renders "NaN"`);
           if (/undefined/.test(body)) failures.push(`${deployment} c${companyId}/${screen}: renders "undefined"`);
           for (const line of body.split('\n')) {
@@ -384,7 +506,7 @@ async function main() {
       const target = await openTarget(session, base);
       scenarioErrors = [];
       const api = encodeURIComponent(`${stubBase}/${scenario.path}`);
-      await target.call('Page.navigate', { url: `${base}?deployment=v4&company=1&api=${api}` });
+      await target.call('Page.navigate', { url: `${base}console.html?deployment=v4&company=1&api=${api}` });
       await waitFor(target.call,
         `/chain read at block|chain read failed/.test(document.getElementById('chainstate').textContent)`,
         budget, `${scenario.name} to read chain state`);
@@ -412,6 +534,80 @@ async function main() {
       await target.close();
     }
     stub.close();
+
+    /* The landing page. It reads the same chain through the same module, so it gets the same
+     * checks: no console error, no bare base-unit figure, no glued symbol, and the contrast floor
+     * measured on what it actually painted. One visit per deployment keeps the cost bounded; the
+     * page's own default is the v1 recorded scenario, which is where the refusal lives. */
+    for (const deployment of ['v1', 'v3'].filter((d) => !only || d === only)) {
+      const target = await openTarget(session, base);
+      const pageErrors = [];
+      const listener = (msg) => {
+        if (msg.sessionId !== target.call.sessionId && msg.method !== undefined) return;
+        if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
+          pageErrors.push(msg.params.args.map((a) => a.value ?? a.description ?? a.type).join(' '));
+        }
+        if (msg.method === 'Runtime.exceptionThrown') {
+          const d = msg.params.exceptionDetails;
+          pageErrors.push(`uncaught: ${d.exception?.description ?? d.text}`);
+        }
+        if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error') {
+          pageErrors.push(`${msg.params.entry.source}: ${msg.params.entry.text}`);
+        }
+      };
+      session.on(listener);
+      await target.call('Page.navigate', { url: `${base}?deployment=${deployment}` });
+      await waitFor(target.call,
+        `document.getElementById('stats').getAttribute('aria-busy') === 'false' &&
+         document.getElementById('artifacts').getAttribute('aria-busy') === 'false'`,
+        budget, `landing ${deployment} to read chain state`);
+      await waitFor(target.call, `document.getElementById('artifacts').querySelectorAll('.artifact .read').length === 6`,
+        30_000, `landing ${deployment} artifact cards`);
+      await new Promise((r) => setTimeout(r, 200));
+
+      if (shotDir) {
+        await mkdir(shotDir, { recursive: true });
+        const shot = await target.call('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
+        await writeFile(join(shotDir, `landing-${deployment}.png`), Buffer.from(shot.data, 'base64'));
+      }
+
+      const page = await evaluate(target.call, `(() => ({
+        main: document.querySelector('main').innerText,
+        foot: document.getElementById('foot-head').textContent,
+        stats: document.getElementById('stats').innerText,
+        artifacts: document.getElementById('artifacts').innerText
+      }))()`);
+      const text = `${page.main}\n${page.foot}`;
+      seen.push({ deployment: `landing-${deployment}`, companyId: '-', screen: 'page', text });
+
+      if (!/Read at block \d+/.test(page.foot)) failures.push(`landing ${deployment}: the footer does not say which block it read`);
+      if (/Reading chain state/.test(text)) failures.push(`landing ${deployment}: a figure is still a skeleton after the read settled`);
+      if (/NaN/.test(text)) failures.push(`landing ${deployment}: renders "NaN"`);
+      if (/undefined/.test(text)) failures.push(`landing ${deployment}: renders "undefined"`);
+      if (!page.artifacts.includes('base units') &&
+          /(PerTxCapExceeded|DailyCapExceeded|MonthlyCapExceeded|MandateRevoked|StaleControlVersion|NonceAlreadyUsed|NotAppointedExecutionKey)[(]\d/.test(page.artifacts)) {
+        failures.push(`landing ${deployment}: a revert argument is shown without saying it is in base units`);
+      }
+      for (const line of text.split('\n')) {
+        if (!/tUSD8/.test(line)) continue;
+        if (/base units/.test(line)) continue;
+        const bare = [];
+        for (const m of line.matchAll(/(?<![\w.…])\d{6,}(?![\w.…])/g)) {
+          const before = line.slice(0, m.index);
+          if (/block\s*$/.test(before)) continue;
+          if (/[…]\s*$/.test(before)) continue;
+          bare.push(m[0]);
+        }
+        if (bare.length) failures.push(`landing ${deployment}: bare integer ${bare.join(', ')} beside tUSD8 — "${line.trim()}"`);
+      }
+      for (const glued of gluedFigures(text)) failures.push(`landing ${deployment}: token symbol glued to its number — "${glued}"`);
+      for (const bad of await measureContrast(target.call)) {
+        failures.push(`landing ${deployment}: contrast ${bad.ratio.toFixed(2)}:1 < ${bad.floor}:1 — ` +
+          `"${bad.text}" in <${bad.cls}> at ${bad.size}px/${bad.weight} (${rgb(bad.fg)} on ${rgb(bad.bg)})`);
+      }
+      if (pageErrors.length) failures.push(`landing ${deployment}: console errors — ${pageErrors.join(' | ')}`);
+      await target.close();
+    }
   } finally {
     try { session?.ws.close(); } catch { /* already closed */ }
     browser.kill('SIGKILL');
@@ -422,6 +618,13 @@ async function main() {
     const amounts = [...new Set((s.text.match(/-?[\d,]+(\.\d+)?\s*tUSD8/g) ?? []).map((m) => m.replace(/\s+/g, ' ')))];
     const headline = s.text.split('\n').find((l) => l.trim()) ?? '';
     console.log(`${s.deployment} c${s.companyId} ${s.screen.padEnd(11)} ${headline.slice(0, 44).padEnd(46)} ${amounts.join(' · ')}`);
+  }
+  if (args.get('pairs')) {
+    console.log('\nmeasured text contrast, worst pair first:');
+    for (const p of summarisePairs()) {
+      const floor = p.size >= 24 || (p.size >= 19 && p.weight >= 700) ? 3 : 4.5;
+      console.log(`  ${p.ratio.toFixed(2).padStart(6)}:1  (floor ${floor}:1)  ${p.key.padEnd(48)} ${String(p.cls).slice(0, 26)}`);
+    }
   }
   if (shotDir) console.log(`screenshots in ${shotDir}`);
   if (failures.length) {

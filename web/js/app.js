@@ -19,6 +19,23 @@
   var state = null;
   var attemptsPromise = null;
 
+  /* One line at the foot of each screen, so a first-time reader has a path through the console
+   * rather than a wall of six equal tabs. It names the screen that answers the next question. */
+  var NEXT_STEPS = {
+    overview: '<p class="next-step">Next: <a href="#/approvals">Approvals</a> — the recorded attempts, ' +
+      'including the ones the contract refused and why.</p>',
+    people: '<p class="next-step">Next: <a href="#/treasury">Treasury</a> — the balance those keys can ' +
+      'reach, and the caps that bound them.</p>',
+    treasury: '<p class="next-step">Next: <a href="#/obligations">Obligations</a> — what the treasury owes, ' +
+      'and which of it is blocked.</p>',
+    obligations: '<p class="next-step">Next: <a href="#/approvals">Approvals</a> — an approval binds one of ' +
+      'these obligations to one exact payment.</p>',
+    approvals: '<p class="next-step">Next: <a href="#/activity">Activity &amp; evidence</a> — every event ' +
+      'this company emitted, with the transaction that carried it.</p>',
+    activity: '<p class="next-step">Next: <a href="#/overview">Company overview</a> — back to the claim, ' +
+      'or <a href="index.html">the overview page</a> that summarises it.</p>'
+  };
+
   function banner(kind, html) {
     document.getElementById('banners').innerHTML += '<div class="banner ' + kind + '">' + html + '</div>';
   }
@@ -30,7 +47,10 @@
 
   function markNav(name) {
     document.querySelectorAll('#nav a').forEach(function (a) {
-      a.classList.toggle('active', a.dataset.screen === name);
+      var on = a.dataset.screen === name;
+      a.classList.toggle('active', on);
+      if (on) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
     });
   }
 
@@ -42,7 +62,7 @@
     if (!screen) { location.hash = '#/overview'; return; }
     var el = document.getElementById('screen');
     el.setAttribute('aria-busy', 'false');
-    el.innerHTML = screen.render(state, { attempts: attemptsPromise });
+    el.innerHTML = screen.render(state, { attempts: attemptsPromise }) + NEXT_STEPS[name];
     screen.mount && screen.mount(el, state);
   }
 
