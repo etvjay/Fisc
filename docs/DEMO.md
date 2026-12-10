@@ -15,7 +15,7 @@ it, rather than describing a video that does not exist.
 |---|---|---|
 | Contracts | `contracts/` from this repo, Foundry installed | **Yes** |
 | Local chain | `anvil` on `:8545` | **Yes** |
-| AI CFO runtime | `cfo-runtime/` in this repo; `node --experimental-strip-types src/cli.ts demo` runs | **Yes** — 139 tests, 35 suites green, transcript reproduced 2026-12-10 |
+| AI CFO runtime | `cfo-runtime/` in this repo; `node --experimental-strip-types src/cli.ts demo` runs | **Yes** — 182 tests, 52 suites green, transcript reproduced 2026-12-10 |
 | Operator console | `web/index.html`, served by any static server | **Yes** — recorded in [docs/fisc-demo.mp4](fisc-demo.mp4) |
 | Live Aevum | funded deployer; `./script/live-northstar.sh` completed | **Yes** — nine verified contracts, ten transactions, both refusals onchain |
 
@@ -23,8 +23,8 @@ Verify the two beats that are shootable today before recording, so nothing surpr
 
 ```bash
 cd contracts
-forge test                                   # expect: 89 passed, 0 failed, 8 suites
-python3 script/check-opcodes.py              # expect: OK: 9 artifacts ...
+forge test                                   # expect: 272 passed, 0 failed, 27 suites
+python3 script/check-opcodes.py              # expect: OK: 14 artifacts ...
 anvil &                                      # terminal 1
 export ANVIL_PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
 forge script script/Northstar.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
@@ -251,15 +251,15 @@ cast gas-price --rpc-url https://rpc-test.qday.info       # 0x3b9aca00
 **On screen.** `forge test` output, then the invariants run.
 
 ```
-Ran 8 test suites in 10.29s: 89 tests passed, 0 failed, 0 skipped (89 total tests)
+Ran 27 test suites in 33.43s (33.41s CPU time): 272 tests passed, 0 failed, 0 skipped (272 total tests)
 InvariantsTest invariants (runs: 256, calls: 16384, reverts: 0)
 ```
 
 **Narration.**
 
-> Eighty-nine tests, and a stateful fuzz campaign that settles, replays, tampers, tries to drain,
-> suspends, raises caps and revokes — sixteen thousand calls, five invariants, zero violations. The
-> settlement chokepoint holds across all of it.
+> Two hundred and seventy-two tests, and a stateful fuzz campaign that settles, replays, tampers,
+> tries to drain, suspends, raises caps and revokes — sixteen thousand calls per invariant suite,
+> fourteen invariants, zero violations. The settlement chokepoint holds across all of it.
 
 ---
 

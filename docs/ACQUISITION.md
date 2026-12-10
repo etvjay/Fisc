@@ -6,7 +6,7 @@ hold without it:
 
 > A control change requires the company's approved transition path.
 
-Everything below is verifiable from `contracts/test/Acquisition.t.sol` (17 tests) and
+Everything below is verifiable from `contracts/test/Acquisition.t.sol` (23 tests) and
 `contracts/src/AcquisitionManager.sol`.
 
 ## The state machine

@@ -35,10 +35,10 @@ intending it.
 
 | Part | State | Evidence |
 |---|---|---|
-| Contracts (`contracts/src/`, `contracts/test/`, `contracts/script/`) | **Working and tested.** 89 tests across 8 suites, plus 5 invariants over a stateful fuzz campaign. | `forge test` output in [Testing](#testing) |
+| Contracts (`contracts/src/`, `contracts/test/`, `contracts/script/`) | **Working and tested.** 272 tests across 27 suites, plus 14 invariants over a stateful fuzz campaign. | `forge test` output in [Testing](#testing) |
 | Northstar scenario, local chain | **Runs end to end.** Treasury 100 tUSD8 → settles 15 → 85, refuses 30 on the per-tx cap, refuses again after revocation. | [Reproduce](#reproduce) |
 | Live Aevum deployment | **Deployed, verified, and exercised.** Nine contracts on Aevum testnet 44005, every one `is_verified: true` with `solc 0.8.24`. A real 1.0 tUSD8 settlement, a real revocation, and **two real refusals** are onchain: `MandateRevoked(1)` and a 2.0 tUSD8 payment refused against the 1.0 tUSD8 cap, which the revert prints in base units as `PerTxCapExceeded(2000000, 1000000)`. Both were sent by the appointed execution key with a valid controller signature — see [the precise reading](#read-the-refusals-precisely). Two earlier hashes are withdrawn as cap evidence because they reverted at the caller check; that is explained in the same section and must not be confused with the live refusals. | [Deployed addresses](#deployed-addresses) |
-| AI CFO runtime (LLM → policy engine → executor) | **Built and tested** (139 tests, 35 suites). In `cfo-runtime/`. | Component status below |
+| AI CFO runtime (LLM → policy engine → executor) | **Built and tested** (182 tests, 52 suites). In `cfo-runtime/`. | Component status below |
 | Web console | **Built.** Six screens (`web/`) — overview, people and agents, treasury, obligations, approvals, activity and evidence — reading the live chain over JSON-RPC in the browser. No key, no build, no dependencies. | Component status below |
 
 No address, transaction hash or screenshot in this document is invented. Where a claim rests on a
@@ -50,8 +50,8 @@ The submission is three packages, all in this repository.
 
 | Package | Contains | State |
 |---|---|---|
-| `contracts/` | Identity, treasury, appointment, mandate, obligation, settlement | **Tested and deployed.** 89 Forge tests, 8 suites, 5 invariants; nine verified contracts on Aevum testnet 44005. |
-| `cfo-runtime/` | Context builder → LLM intent → **deterministic policy engine** → executor, plus a local HTTP server | **Runs standalone.** Verified on 2026-12-10: `pnpm verify` → **139 tests, 139 pass, 0 fail**, 35 suites; `pnpm demo` reproduces the transcript quoted below with no network, no model key and no chain access. |
+| `contracts/` | Identity, treasury, appointment, mandate, obligation, settlement | **Tested and deployed.** 272 Forge tests, 27 suites, 14 invariants; nine verified contracts on Aevum testnet 44005. |
+| `cfo-runtime/` | Context builder → LLM intent → **deterministic policy engine** → executor, plus a local HTTP server | **Runs standalone.** Verified on 2026-12-10: `pnpm verify` → **182 tests, 182 pass, 0 fail**, 52 suites; `pnpm demo` reproduces the transcript quoted below with no network, no model key and no chain access. |
 | `web/` | Six-screen console: company overview, people and agents, treasury, obligations, approvals, activity and evidence | **Built and committed.** Reads the live chain over JSON-RPC in the browser, on either deployment: `?deployment=v2` reads the v2 set (governance, authority classes, participation, evidence registry) and the default reads v1; `?company=1` shows the revoked exhibit on both. It never holds a key and never signs. See `web/README.md`. |
 
 ---
@@ -261,12 +261,12 @@ forge test --match-contract InvariantsTest -vv
 python3 script/check-opcodes.py
 ```
 
-Expected, from a run on this tree:
+Captured from a run on this tree (2026-12-10, `c4ca5c5`):
 
 ```
-Ran 8 test suites in 10.29s: 89 tests passed, 0 failed, 0 skipped (89 total tests)
+Ran 27 test suites in 33.43s (33.41s CPU time): 272 tests passed, 0 failed, 0 skipped (272 total tests)
 InvariantsTest invariants (runs: 256, calls: 16384, reverts: 0)
-OK: 9 artifacts contain no post-Shanghai opcodes
+OK: 14 artifacts contain no post-Shanghai opcodes
 ```
 
 ### The demo scenario, on a local chain
@@ -338,7 +338,7 @@ refusal.
 
 Both are in this tree.
 
-- `cfo-runtime/` — `pnpm verify` (139 tests, 35 suites), `pnpm demo` (the recorded Northstar and
+- `cfo-runtime/` — `pnpm verify` (182 tests, 52 suites), `pnpm demo` (the recorded Northstar and
   injection runs, offline), `pnpm serve` (the HTTP surface: `GET /health`, `POST /run`,
   `GET /evidence`).
 - `web/` — no build. Serve the folder and open it: `python3 -m http.server 8080 --directory web`, then
@@ -514,7 +514,7 @@ The platform is not a backdrop here; four of its properties shape the design.
 first such opcode — the worst failure mode, because it looks like a successful deploy.
 [`contracts/script/check-opcodes.py`](contracts/script/check-opcodes.py) is a real disassembler that walks `PUSH`
 immediates and strips the CBOR metadata tail before scanning, so it reports real findings rather than
-false positives from push data. It runs as a gate: `OK: 9 artifacts contain no post-Shanghai
+false positives from push data. It runs as a gate: `OK: 14 artifacts contain no post-Shanghai
 opcodes`.
 
 That gate is a static check, and a static check is not proof. The proof is that the whole scenario —
@@ -679,7 +679,7 @@ Stated plainly, because a submission that hides these is not a submission a judg
 - **Fee-on-transfer and blacklist behaviour is untested.** `tUSD8` is a plain FiatToken-style token;
   a fee-on-transfer token would deliver less than the obligation amount while the counter charges the
   full amount — conservative, never a cap breach, but the recipient would be short.
-- **No independent audit, no formal verification.** What exists is the Foundry suite, 5 invariants
+- **No independent audit, no formal verification.** What exists is the Foundry suite, 14 invariants
   over a stateful fuzz campaign, and an internal adversarial review that found and fixed four real defects
   (including a revocation that `revise()` could undo). The details are in
   [contracts/DECISIONS.md](contracts/DECISIONS.md) and [SECURITY.md](SECURITY.md). None of that is an audit.
@@ -698,23 +698,42 @@ Stated plainly, because a submission that hides these is not a submission a judg
 
 ```
 $ forge test
-Ran 31 tests for test/AcceptanceTest.t.sol:AcceptanceTest        — ok
-Ran  8 tests for test/AuditFindings.t.sol:AuditFindingsTest      — ok
-Ran  3 tests for test/CapFuzz.t.sol:CapFuzzTest                  — ok
-Ran  4 tests for test/invariants/Invariants.t.sol:InvariantsTest — ok
-Ran  3 tests for test/Meta.t.sol:MetaTest                        — ok
-Ran 34 tests for test/Modules.t.sol:ModulesTest                  — ok
-Ran  1 test  for test/Reentrancy.t.sol:ReentrancyTest            — ok
-Ran  5 tests for test/TimeLib.t.sol:TimeLibTest                  — ok
+Ran 17 tests for test/AcceptanceSpec.t.sol:AcceptanceSpecTest
+Ran 31 tests for test/AcceptanceTest.t.sol:AcceptanceTest
+Ran 23 tests for test/Acquisition.t.sol:AcquisitionTest
+Ran  8 tests for test/AuditFindings.t.sol:AuditFindingsTest
+Ran 12 tests for test/AuthorityClasses.t.sol:AuthorityClassesTest
+Ran  3 tests for test/CapFuzz.t.sol:CapFuzzTest
+Ran 12 tests for test/ContractController.t.sol:ContractControllerTest
+Ran  4 tests for test/DeployV3.t.sol:SystemBootstrapResumeTest
+Ran  6 tests for test/Evidence.t.sol:EvidenceTest
+Ran  8 tests for test/Governance.t.sol:GovernanceTest
+Ran  2 tests for test/InterfacesDoc.t.sol:InterfacesDocTest
+Ran  4 tests for test/invariants/Invariants.t.sol:InvariantsTest
+Ran  6 tests for test/LimitAccounting.t.sol:LimitAccountingTest
+Ran  3 tests for test/Meta.t.sol:MetaTest
+Ran 34 tests for test/Modules.t.sol:ModulesTest
+Ran  4 tests for test/invariants/MultiAsset.t.sol:MultiAssetInvariantsTest
+Ran 16 tests for test/MultiAssetMandate.t.sol:MultiAssetMandateTest
+Ran 10 tests for test/PartialSettlement.t.sol:PartialSettlementTest
+Ran  7 tests for test/Participation.t.sol:ParticipationTest
+Ran 15 tests for test/RecurringObligations.t.sol:RecurringObligationsTest
+Ran  1 test  for test/Reentrancy.t.sol:ReentrancyTest
+Ran 12 tests for test/RotationTimelock.t.sol:RotationTimelockTest
+Ran  2 tests for test/invariants/Schedule.t.sol:ScheduleInvariantsTest
+Ran  3 tests for test/invariants/SettlementDepth.t.sol:SettlementDepthInvariantsTest
+Ran  5 tests for test/TimeLib.t.sol:TimeLibTest
+Ran 13 tests for test/V3Surface.t.sol:V3SurfaceTest
+Ran 11 tests for test/Versions.t.sol:VersionsTest
 
-Ran 8 test suites: 89 tests passed, 0 failed, 0 skipped
+Ran 27 test suites in 33.43s (33.41s CPU time): 272 tests passed, 0 failed, 0 skipped (272 total tests)
 ```
 
 | Suite | What it pins down |
 |---|---|
 | `AcceptanceTest` | The nine requirements, one named test each: isolation, soulbound identity, cross-company keys, 15 settles to 85/15, 30 refused on the per-tx cap, daily-cap crossing, splitting cannot bypass, settle-once, replay, tampered amount/recipient/asset, revocation |
 | `CapFuzz` | Property tests that no payment sequence beats the caps |
-| `Invariants` | 5 invariants over a stateful handler that settles, tampers, replays, tries to drain, suspends, revises and revokes |
+| `Invariants` | 5 invariants over a stateful handler that settles, tampers, replays, tries to drain, suspends, revises and revokes — one of four invariant suites, 14 properties in all |
 | `AuditFindings` | Regression tests for each defect found in review |
 | `Modules` | Registry and lifecycle guards |
 | `Reentrancy` | A malicious ERC-20 re-entering settlement mid-transfer |
@@ -747,17 +766,17 @@ reads as proof.
 |---|---|
 | **Equity or tokenised ownership** | A company NFT that could be sold is a securities question, not an engineering one. The NFT is soulbound precisely so the demo makes no such claim. |
 | **Profit participation / distributions** | Needs a legal wrapper, a cap table and a jurisdiction. Not a hackathon week. |
-| **Acquisitions, mergers, share transfer** | The interesting part is authority over a treasury. Everything else is corporate plumbing that would double the surface area and prove nothing new. |
+| **Share transfer and statutory mergers** | `AcquisitionManager` records an authorised handover of *control*, not a transfer of shares. The NFT is soulbound, there is no consideration escrow and no marketplace, and nothing here is a legal instrument. |
 | **Multi-jurisdiction payroll and tax compliance** | Payments here are obligation settlement, not employment. Withholding, reporting and contractor classification differ per country and are a product of their own. |
 | **Participations, containers, governance voting** | In the design docs, out of this slice. The MVP is one company, one agent, one mandate. |
 
 ### Next, in order
 
-1. **Point every surface at the v3 deployment.** The contracts, the indexer and the console all exist;
-   `web/js/config.js` still has `contracts: null` for v3, `cfo-runtime` still names v1's addresses, and
-   `services/` defaults to the v2 manifest. v3 is deployed and exercised but not what the product reads.
-2. **Multi-asset mandates.** Spend counters are keyed per `(companyId, asset)` already; the mandate
-   record holds a single `asset`, so paying in two tokens needs two mandates and two approval paths.
+1. **Deploy the acquisition module.** `AcquisitionManager` is built, tested and wired into
+   `SystemBootstrap` and `DeployV3`, but no live deployment record carries its address, so no surface
+   can point at it yet; a console reads it from `FounderGovernance.acquisition()`.
+2. **A consideration rail.** `recordConsideration` records the commitment and a hash of the funding
+   reference; nothing moves the money. An escrow contract is the missing half.
 3. **A governance topology that shares the seat.** `FounderGovernance` is the single-founder topology
    behind `ICompanyGovernance`: one controller, no board, no vote, no threshold. Rotation timelocks the
    move — 2 days to mature, 7 days to accept — but it moves the one seat rather than sharing it.
