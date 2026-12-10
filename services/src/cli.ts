@@ -41,6 +41,7 @@ async function main(): Promise<void> {
     addresses: deploymentAddresses(deployment),
     contractByAddress: addressIndex(deployment.contracts) as Map<string, string>,
     includeV2: true,
+    includeV3: true,
   });
 
   const progress = await indexer.run({

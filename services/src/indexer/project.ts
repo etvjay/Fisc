@@ -105,16 +105,31 @@ export function applyEvent(context: ProjectContext, event: DecodedLog, blockTime
     case 'AgentAppointed': {
       const companyId = text(event, 'companyId');
       const agentId = text(event, 'agentId');
+      // v3 adds appointmentId and expiresAt; v2 logs carry neither and write NULL. The
+      // mandate link arrives separately as AppointmentMandateUpdated.
       db.prepare(
         `INSERT INTO appointments(company_id, agent_id, execution_key, status, control_version,
-                                  block_number, tx_hash, block_hash, revoked_block, revoked_tx)
-         VALUES(?,?,?,'active',?,?,?,?,NULL,NULL)
+                                  block_number, tx_hash, block_hash, revoked_block, revoked_tx,
+                                  appointment_id, expires_at)
+         VALUES(?,?,?,'active',?,?,?,?,NULL,NULL,?,?)
          ON CONFLICT(company_id, agent_id) DO UPDATE SET
            execution_key = excluded.execution_key, status = 'active',
            control_version = excluded.control_version, block_number = excluded.block_number,
            tx_hash = excluded.tx_hash, block_hash = excluded.block_hash,
-           revoked_block = NULL, revoked_tx = NULL`,
-      ).run(companyId, agentId, text(event, 'executionKey'), optionalText(event, 'controlVersion'), block, tx, hash);
+           revoked_block = NULL, revoked_tx = NULL,
+           appointment_id = COALESCE(excluded.appointment_id, appointments.appointment_id),
+           expires_at = COALESCE(excluded.expires_at, appointments.expires_at)`,
+      ).run(
+        companyId,
+        agentId,
+        text(event, 'executionKey'),
+        optionalText(event, 'controlVersion'),
+        block,
+        tx,
+        hash,
+        optionalText(event, 'appointmentId'),
+        optionalText(event, 'expiresAt'),
+      );
       break;
     }
 
@@ -230,11 +245,12 @@ export function applyEvent(context: ProjectContext, event: DecodedLog, blockTime
 
     case 'ObligationProposed': {
       db.prepare(
-        `INSERT INTO obligations(obligation_id, company_id, recipient, asset, amount, request_id,
-                                 status, created_by, category, created_block, created_tx, block_hash)
-         VALUES(?,?,?,?,?,?,'proposed',?,?,?,?,?)
+        `INSERT INTO obligations(obligation_id, company_id, recipient, asset, amount, total_amount,
+                                 request_id, status, created_by, category, created_block, created_tx, block_hash)
+         VALUES(?,?,?,?,?,?,?,'proposed',?,?,?,?,?)
          ON CONFLICT(obligation_id) DO UPDATE SET
            recipient = excluded.recipient, asset = excluded.asset, amount = excluded.amount,
+           total_amount = excluded.total_amount,
            request_id = excluded.request_id, status = 'proposed',
            created_by = COALESCE(excluded.created_by, obligations.created_by),
            category = COALESCE(excluded.category, obligations.category),
@@ -243,9 +259,16 @@ export function applyEvent(context: ProjectContext, event: DecodedLog, blockTime
       ).run(
         text(event, 'obligationId'),
         text(event, 'companyId'),
-        text(event, 'recipient'),
+        // v3 renames `recipient` to `beneficiary` and `amount` to `totalAmount`, with the same
+        // types, so both versions share a topic0 and are told apart by which fields exist.
+        optionalText(event, 'beneficiary') ?? text(event, 'recipient'),
         text(event, 'asset'),
-        text(event, 'amount'),
+        // `amount` is written for every version so a v2 client keeps reading the same column;
+        // `total_amount` is the v3 name for the same number. Both are filled from whichever
+        // name the decoded log carries: v1 and v3 share a topic0, so the decoder may have
+        // matched the v1 definition and named the field `amount`.
+        optionalText(event, 'totalAmount') ?? optionalText(event, 'amount') ?? text(event, 'totalAmount'),
+        optionalText(event, 'totalAmount') ?? optionalText(event, 'amount'),
         text(event, 'requestId'),
         optionalText(event, 'createdBy'),
         optionalText(event, 'category'),
@@ -270,12 +293,17 @@ export function applyEvent(context: ProjectContext, event: DecodedLog, blockTime
       );
       break;
 
-    case 'ObligationSettled':
+    case 'ObligationSettled': {
+      // v3 carries settledAmount explicitly. v2 does not, so the fallback is the obligation's
+      // own total, read from the row rather than assumed.
+      const settledAmount = optionalText(event, 'settledAmount');
       db.prepare(
-        `UPDATE obligations SET status = 'settled', settled_block = ?, settled_tx = ?, block_hash = ?
+        `UPDATE obligations SET status = 'settled', settled_block = ?, settled_tx = ?, block_hash = ?,
+                                settled_amount = COALESCE(?, total_amount, amount)
          WHERE obligation_id = ?`,
-      ).run(block, tx, hash, text(event, 'obligationId'));
+      ).run(block, tx, hash, settledAmount, text(event, 'obligationId'));
       break;
+    }
 
     case 'PaymentExecuted':
       // Treasury outflow. The treasury has no company id in its event, so the company
@@ -369,10 +397,11 @@ export function applyEvent(context: ProjectContext, event: DecodedLog, blockTime
     case 'EvidenceRecorded': {
       db.prepare(
         `INSERT INTO evidence_records(settlement_digest, company_id, obligation_id, decision,
-                                      authority_class, block_number, tx_hash, block_hash, log_index)
-         VALUES(?,?,?,?,?,?,?,?,?)
+                                      authority_class, actor, block_number, tx_hash, block_hash, log_index)
+         VALUES(?,?,?,?,?,?,?,?,?,?)
          ON CONFLICT(settlement_digest) DO UPDATE SET
            decision = excluded.decision, authority_class = excluded.authority_class,
+           actor = COALESCE(excluded.actor, evidence_records.actor),
            block_number = excluded.block_number, tx_hash = excluded.tx_hash,
            block_hash = excluded.block_hash, log_index = excluded.log_index`,
       ).run(
@@ -381,6 +410,7 @@ export function applyEvent(context: ProjectContext, event: DecodedLog, blockTime
         text(event, 'obligationId'),
         optionalText(event, 'decision') ?? '',
         optionalText(event, 'authorityClass') ?? 'none',
+        optionalText(event, 'actor'),
         block,
         tx,
         hash,
@@ -451,6 +481,103 @@ export function applyEvent(context: ProjectContext, event: DecodedLog, blockTime
       );
       break;
     }
+
+    case 'ParticipantRegistered': {
+      db.prepare(
+        `INSERT INTO participants(participant_id, company_id, account, role, consent_ref, status,
+                                  created_at, terminated_at, block_number, tx_hash, block_hash)
+         VALUES(?,?,?,?,?,'proposed',?,NULL,?,?,?)
+         ON CONFLICT(participant_id) DO UPDATE SET
+           account = excluded.account, role = excluded.role,
+           status = 'proposed', created_at = excluded.created_at,
+           terminated_at = NULL, block_number = excluded.block_number,
+           tx_hash = excluded.tx_hash, block_hash = excluded.block_hash`,
+      ).run(
+        text(event, 'participantId'),
+        text(event, 'companyId'),
+        text(event, 'account'),
+        optionalText(event, 'role'),
+        optionalText(event, 'consentRef'),
+        blockTimestamp === 0 ? null : blockTimestamp,
+        block,
+        tx,
+        hash,
+      );
+      break;
+    }
+
+    case 'ParticipantStatusChanged': {
+      // `terminatedAt` is written once, when the participant reaches Terminated. Terminated is
+      // terminal, so a later event cannot walk it back; the status string is what changes.
+      const status = participantStatusName(optionalText(event, 'status'));
+      db.prepare(
+        `UPDATE participants SET status = ?,
+                                terminated_at = CASE WHEN ? = 'terminated' THEN ? ELSE terminated_at END,
+                                block_hash = ?
+         WHERE participant_id = ?`,
+      ).run(status, status, blockTimestamp === 0 ? null : blockTimestamp, hash, text(event, 'participantId'));
+      break;
+    }
+
+    case 'ParticipantConsentSet':
+      db.prepare('UPDATE participants SET consent_ref = ?, block_hash = ? WHERE participant_id = ?').run(
+        optionalText(event, 'consentRef'),
+        hash,
+        text(event, 'participantId'),
+      );
+      break;
+
+    case 'ObligationFunded': {
+      // An attestation, not a gate: `available` is the treasury balance the controller saw.
+      // Both approved and funded are settleable, so this cannot be treated as a precondition.
+      db.prepare(
+        `UPDATE obligations SET status = 'funded', block_hash = ?
+         WHERE obligation_id = ? AND status = 'approved'`,
+      ).run(hash, text(event, 'obligationId'));
+      break;
+    }
+
+    case 'CompanyStatusChanged':
+      db.prepare('UPDATE companies SET status = ?, block_hash = ? WHERE company_id = ?').run(
+        companyStatusName(optionalText(event, 'status')),
+        hash,
+        text(event, 'companyId'),
+      );
+      break;
+
+    case 'RecipientAllowedSet': {
+      const allowed = event.args['allowed'] === true ? 1 : 0;
+      db.prepare(
+        `INSERT INTO mandate_recipients(mandate_id, recipient, allowed, block_number, tx_hash, block_hash)
+         VALUES(?,?,?,?,?,?)
+         ON CONFLICT(mandate_id, recipient) DO UPDATE SET
+           allowed = excluded.allowed, block_number = excluded.block_number,
+           tx_hash = excluded.tx_hash, block_hash = excluded.block_hash`,
+      ).run(text(event, 'mandateId'), text(event, 'recipient'), allowed, block, tx, hash);
+      break;
+    }
+
+    case 'AppointmentSuspended':
+    case 'AppointmentResumed':
+      db.prepare('UPDATE appointments SET status = ?, block_hash = ? WHERE company_id = ? AND agent_id = ?').run(
+        event.name === 'AppointmentSuspended' ? 'suspended' : 'active',
+        hash,
+        text(event, 'companyId'),
+        text(event, 'agentId'),
+      );
+      break;
+
+    case 'AppointmentMandateUpdated':
+      db.prepare(
+        `UPDATE appointments SET mandate_id = ?, mandate_version = ?, block_hash = ?
+         WHERE appointment_id = ?`,
+      ).run(
+        text(event, 'mandateId'),
+        text(event, 'mandateVersion'),
+        hash,
+        text(event, 'appointmentId'),
+      );
+      break;
 
     case 'RecipientCapSet':
     case 'CategoryCapSet':
@@ -535,4 +662,18 @@ const INSTRUMENT_KINDS = [
 function instrumentKindName(value: string | null): string {
   if (value === null) return 'none';
   return INSTRUMENT_KINDS[Number(value)] ?? 'none';
+}
+
+const PARTICIPANT_STATUS = ['none', 'proposed', 'active', 'suspended', 'terminated'] as const;
+
+function participantStatusName(value: string | null): string {
+  if (value === null) return 'none';
+  return PARTICIPANT_STATUS[Number(value)] ?? 'none';
+}
+
+const COMPANY_STATUS = ['none', 'created', 'active', 'suspended', 'closed'] as const;
+
+function companyStatusName(value: string | null): string {
+  if (value === null) return 'none';
+  return COMPANY_STATUS[Number(value)] ?? 'none';
 }

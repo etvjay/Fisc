@@ -1,7 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { toEventSelector } from 'viem';
-import { PUBLISHED_V2_TOPICS, V1_EVENT_DEFINITIONS, V2_EVENT_DEFINITIONS } from '../src/abi/events.ts';
+import {
+  PUBLISHED_V2_TOPICS,
+  V1_EVENT_DEFINITIONS,
+  V2_EVENT_DEFINITIONS,
+  V3_EVENT_DEFINITIONS,
+} from '../src/abi/events.ts';
 import { loadFixture, V1_DEPLOY_BLOCK } from '../src/chain/fixture.ts';
 
 /**
@@ -73,8 +78,33 @@ test('v2 events that changed signature do not collide with their v1 namesakes', 
   }
 });
 
+test('a pure rename shares its topic0, and a changed shape does not', () => {
+  // `recipient` -> `beneficiary` and `amount` -> `totalAmount` are renames with identical
+  // indexed types, so v2 and v3 `ObligationProposed` must hash the same. Anything else is a
+  // shape change and gets its own selector.
+  const proposed = [...V1_EVENT_DEFINITIONS, ...V2_EVENT_DEFINITIONS].find((d) => d.name === 'ObligationProposed');
+  assert.ok(proposed);
+  assert.ok(
+    !V3_EVENT_DEFINITIONS.some((d) => d.name === 'ObligationProposed'),
+    'v3 must not re-register ObligationProposed: its selector is unchanged',
+  );
+
+  for (const name of ['ObligationSettled', 'EvidenceRecorded', 'AgentAppointed', 'AppointmentRevoked']) {
+    const older = [...V1_EVENT_DEFINITIONS, ...V2_EVENT_DEFINITIONS].find((d) => d.name === name);
+    const v3 = V3_EVENT_DEFINITIONS.find((d) => d.name === name);
+    assert.ok(v3, `${name} must be registered for v3`);
+    if (older) {
+      assert.notEqual(
+        toEventSelector(older.abi),
+        toEventSelector(v3.abi),
+        `${name} changed shape, so its v3 selector must differ`,
+      );
+    }
+  }
+});
+
 test('no two registered signatures share a topic0', () => {
-  const all = [...V1_EVENT_DEFINITIONS, ...V2_EVENT_DEFINITIONS];
+  const all = [...V1_EVENT_DEFINITIONS, ...V2_EVENT_DEFINITIONS, ...V3_EVENT_DEFINITIONS];
   const seen = new Map<string, string>();
   for (const definition of all) {
     const selector = toEventSelector(definition.abi).toLowerCase();

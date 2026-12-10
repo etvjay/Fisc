@@ -85,6 +85,34 @@ export const V2_EVENTS = parseAbi([
 ]);
 
 /**
+ * v3 — read from `contracts/src` at the commit that implemented it (b09933e), every topic0
+ * computed with `toEventSelector` rather than transcribed.
+ *
+ * Which v2 events change shape, and which do not, matters:
+ *
+ * - `ObligationProposed` keeps its selector, because the rename `recipient` → `beneficiary` is
+ *   a pure rename: the indexed types are identical, so v2 and v3 logs share a topic0. It is
+ *   registered once, in the v1/v2 table, and decodes for both.
+ * - `ObligationSettled`, `EvidenceRecorded`, `AgentAppointed` and `AppointmentRevoked` all gain
+ *   arguments, so each has a new selector and is registered here alongside its predecessor.
+ */
+export const V3_EVENTS = parseAbi([
+  'event ParticipantRegistered(uint256 indexed participantId, uint256 indexed companyId, address indexed account, bytes32 role)',
+  'event ParticipantStatusChanged(uint256 indexed participantId, uint256 indexed companyId, uint8 status)',
+  'event ParticipantConsentSet(uint256 indexed participantId, bytes32 consentRef)',
+  'event ObligationFunded(uint256 indexed obligationId, uint256 indexed companyId, uint256 available)',
+  'event ObligationSettled(uint256 indexed obligationId, uint256 indexed companyId, bytes32 indexed requestId, address beneficiary, address asset, uint256 totalAmount, uint256 settledAmount)',
+  'event AgentAppointed(uint256 indexed appointmentId, uint256 indexed companyId, uint256 indexed agentId, address executionKey, uint64 expiresAt, uint256 controlVersion)',
+  'event AppointmentRevoked(uint256 indexed appointmentId, uint256 indexed companyId, uint256 indexed agentId, uint256 controlVersion)',
+  'event AppointmentSuspended(uint256 indexed appointmentId, uint256 indexed companyId, uint256 indexed agentId, uint256 controlVersion)',
+  'event AppointmentResumed(uint256 indexed appointmentId, uint256 indexed companyId, uint256 indexed agentId, uint256 controlVersion)',
+  'event AppointmentMandateUpdated(uint256 indexed appointmentId, uint256 mandateId, uint256 mandateVersion)',
+  'event EvidenceRecorded(bytes32 indexed settlementDigest, uint256 indexed companyId, uint256 indexed obligationId, address actor, uint8 decision, uint8 authorityClass)',
+  'event CompanyStatusChanged(uint256 indexed companyId, uint8 status)',
+  'event RecipientAllowedSet(uint256 indexed mandateId, address indexed recipient, bool allowed)',
+]);
+
+/**
  * The topic0 values published in the crew brief, computed there from the same source.
  * Pinned here because three other threads code against them: if this table ever produces a
  * different number, that is a defect in this file, not a reason to have their threads change.
@@ -136,6 +164,24 @@ const V1_LAYOUT: readonly [string, readonly string[]][] = [
   ],
 ];
 
+const V3_LAYOUT: readonly [string, readonly string[]][] = [
+  ['ParticipantRegistry', ['ParticipantRegistered', 'ParticipantStatusChanged', 'ParticipantConsentSet']],
+  ['ObligationManager', ['ObligationFunded', 'ObligationSettled']],
+  [
+    'AppointmentRegistry',
+    [
+      'AgentAppointed',
+      'AppointmentRevoked',
+      'AppointmentSuspended',
+      'AppointmentResumed',
+      'AppointmentMandateUpdated',
+    ],
+  ],
+  ['EvidenceRegistry', ['EvidenceRecorded']],
+  ['CompanyRegistry', ['CompanyStatusChanged']],
+  ['MandateRegistry', ['RecipientAllowedSet']],
+];
+
 const V2_LAYOUT: readonly [string, readonly string[]][] = [
   ['EvidenceRegistry', ['EvidenceRecorded']],
   ['CompanyGovernance', ['FounderTransferProposed', 'FounderTransferred', 'FounderTransferCancelled']],
@@ -171,6 +217,10 @@ export const V1_EVENT_DEFINITIONS: readonly EventDefinition[] = V1_LAYOUT.flatMa
 
 export const V2_EVENT_DEFINITIONS: readonly EventDefinition[] = V2_LAYOUT.flatMap(([contract, names]) =>
   definitions(V2_EVENTS, contract, names),
+);
+
+export const V3_EVENT_DEFINITIONS: readonly EventDefinition[] = V3_LAYOUT.flatMap(([contract, names]) =>
+  definitions(V3_EVENTS, contract, names),
 );
 
 /** Marker used when a log's topic0 matches nothing in the table. */
