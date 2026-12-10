@@ -111,8 +111,8 @@
   <span class="sep">/</span>
   <span class="meta">Aevum testnet · 44005 · tUSD8</span>
   <span class="spacer"></span>
-  <span class="chip"><span class="dot ok"></span>contracts 89 tests</span>
-  <span class="chip"><span class="dot ok"></span>runtime 139 tests</span>
+  <span class="chip"><span class="dot ok"></span>contracts 272 tests</span>
+  <span class="chip"><span class="dot ok"></span>runtime 182 tests</span>
   <span class="chip"><span class="dot ok"></span>live · 2 status-0 refusals onchain</span>
 </div></div>
 
@@ -123,8 +123,8 @@
   authority dies the instant the mandate behind it is revoked. If the model is manipulated, wrong or
   hallucinating, the worst outcome is a denied intent with a readable reason — not a payment.</p>
   <div class="statusline">
-    <span class="chip"><span class="dot ok"></span>89 contract tests · 5 invariants</span>
-    <span class="chip"><span class="dot ok"></span>139 runtime tests</span>
+    <span class="chip"><span class="dot ok"></span>272 contract tests · 14 invariants</span>
+    <span class="chip"><span class="dot ok"></span>182 runtime tests</span>
     <span class="chip"><span class="dot ok"></span>9 contracts deployed + verified</span>
     <span class="chip"><span class="dot ok"></span>scenario ran onchain</span>
   </div>
@@ -236,21 +236,22 @@ treasury <span class="k-amt">60 → 48</span></pre>
   <h2>What was run to produce this page</h2>
   <table>
     <tr><th>Check</th><th>Command</th><th>Result</th></tr>
-    <tr><td>Contract suite</td><td><code>forge test</code></td><td class="num">89 passed · 8 suites</td></tr>
+    <tr><td>Contract suite</td><td><code>forge test</code></td><td class="num">272 passed · 27 suites</td></tr>
     <tr><td>Stateful invariants</td><td><code>forge test --match-contract InvariantsTest -vv</code></td>
         <td class="num">256 runs × 64 · 16,384 calls · 0 violations</td></tr>
     <tr><td>Shanghai opcode gate</td><td><code>python3 script/check-opcodes.py</code></td>
-        <td class="num">9 artifacts clean</td></tr>
+        <td class="num">14 artifacts clean</td></tr>
     <tr><td>Scenario on a Shanghai chain</td><td><code>anvil --hardfork shanghai</code> + Northstar script</td>
         <td class="num">100 → 85 / 15</td></tr>
     <tr><td>Runtime suite</td><td><code>node --experimental-strip-types --test test/*.test.ts</code></td>
-        <td class="num">139 passed</td></tr>
+        <td class="num">182 passed</td></tr>
     <tr><td>Evidence log integrity</td><td><code>... src/cli.ts verify</code></td>
         <td class="num">hash chain valid</td></tr>
   </table>
-  <p class="note">Five invariants hold across the fuzz campaign: settled spend never exceeds the
-  caps, settled amount never exceeds the approved amount, a request id settles at most once, the
-  treasury balance is conserved, and the treasury's module is fixed.</p>
+  <p class="note">Fourteen invariants hold across four fuzz campaigns: settled spend never exceeds the
+  caps, settled amount never exceeds the approved amount, a request id settles at most once, funds are
+  conserved, each asset stays inside its own caps, a schedule respects its cap and window, and the
+  rest.</p>
 </div></section>
 
 <section><div class="wrap">

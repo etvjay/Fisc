@@ -24,7 +24,7 @@ The fastest way to judge this project needs no keys, no wallet and no network:
 
 ```bash
 git clone https://github.com/etvjay/Fisc.git && cd Fisc
-./contracts/script/test.sh                   # 249 tests, 26 suites, 14 invariants, then the SDK ABI check
+./contracts/script/test.sh                   # 272 tests, 27 suites, 14 invariants, then the SDK ABI check
 (cd cfo-runtime && pnpm install && pnpm verify)   # 182 tests, 52 suites
 (cd cfo-runtime && pnpm demo)                # the whole Northstar scenario, offline
 ```
@@ -71,8 +71,9 @@ cannot reach. That place is the contract.
 
 Fisc is the MVP of a **Programmable Company OS**: a company as a governed, composable onchain object
 rather than a wallet with a logo. The full thesis is in the design package — identity and namespace,
-governance, participation instruments, acquisitions and controlled change of control. This repository
-builds one vertical slice of it, end to end, for real:
+governance, participation instruments, acquisitions and controlled change of control. The governance,
+participation and acquisition modules it names are built here too. What this repository proves end to
+end, for real, is one vertical slice:
 
 > A founder creates a company, funds an isolated treasury, appoints an AI CFO under a bounded
 > mandate, records an obligation, watches the CFO settle it — then proves that an over-cap payment is
@@ -201,18 +202,20 @@ where each one stands in this build, so the gaps are visible rather than implied
 | Splitting payments cannot bypass cumulative counters | UTC-window counters charged before the transfer, keyed per company and asset | `CapFuzz`, `Invariants` |
 | A direct Company NFT transfer cannot occur | `CompanyNFT._update` reverts; operator approvals still fail at the move | `AcceptanceTest`, a test per transfer path |
 | An unauthorised actor cannot change control | `onlyController` on every mutator, resolved through the registry | `Modules` |
-| A control change requires the approved transition path | **Out of scope.** `controlVersion` bumps on authority change, but there is no acquisition flow | — |
+| A control change requires the approved transition path | `FounderGovernance.acceptFounder` refuses any nominee but `AcquisitionManager.approvedAcquirerOf` while an approved acquisition is live, and marks every rotation that skips one with `ControlChangeOutsideAcquisition` | `Acquisition.test_approved_acquisition_blocks_rotation_until_it_expires` |
 | Old approvals cannot authorise different terms | EIP-712 typed hash over every field, term-for-term obligation match, epoch check | `Meta` freezes the typehash; `AcceptanceTest` tampers each field |
 | One request or obligation cannot settle twice | `ObligationManager` settle-once plus a per-signer nonce | `AcceptanceTest`, `Invariants` |
-| Terminating an instrument preserves accrued rights | **Out of scope.** No participation instruments in this slice | — |
+| Terminating an instrument preserves accrued rights | `ParticipationRegistry.terminate` keeps the accrued entitlement and refuses a terminated participant a new accrual | `V3Surface.test_participation_refuses_terminated_participant_but_keeps_accruals` |
 | Outflow cannot exceed the treasury balance | The ERC-20 transfer itself reverts | `AcceptanceTest` |
 | A compromised frontend or API cannot bypass onchain authorisation | The console and the runtime hold no key that can authorise a payment; the controller signs | by construction — see the trust-boundary diagram |
 | Revocation works with the AI runtime offline | `revoke` is one controller transaction; nothing offchain is consulted | **Live row 8**, and row 9 after it |
-| Indexer lag cannot create false finality | There is no indexer; chain state is the source of truth | by construction |
+| Indexer lag cannot create false finality | `services/` projects `PaymentSettled` into SQLite, labels every cached number with the block it is current to, and re-reads balances from chain | `services` suite |
 | Public metadata does not expose private payroll data | Only hashes and ids are written onchain; documents stay offchain | `ObligationManager` stores `termsHash`, not terms |
 
-Two of the sixteen are explicitly out of scope, and they are the two that need governed transitions
-rather than payment enforcement.
+All sixteen now have an enforcement point, and two of them are bounded rather than absolute. The
+acquisition gate holds *while an approved deal is inside its window* — it does not stop a compromised
+founder key from approving an acquisition as the founder, and only the sitting founder can cancel a
+proposed transfer. Instrument termination preserves accrual; it moves no money.
 
 Revocation is durable in two independent ways: `revoke` latches the company halted, so `issue` and
 `revise` both revert `CompanyHalted` afterwards, and it bumps the control epoch, so any approval signed
@@ -317,6 +320,34 @@ is [`contracts/script/V3Live.s.sol`](contracts/script/V3Live.s.sol). The earlier
 in [`docs/V3-ATTEMPT.md`](docs/V3-ATTEMPT.md) because the four defects it found in the deploy tooling —
 no budget check, nonce wedging, RPC timeouts, and a broadcast log that lies — are still true of this
 chain and cost several hours to rediscover.
+
+## Acquisitions: a change of control that has to be approved
+
+`AcquisitionManager` — the brief's own P2 module — implements the sixteenth security invariant: *a
+control change requires the company's approved transition path*. The flow is propose → approve → due
+diligence (scoped, revocable, time-boxed) → consideration recorded → obligation reconciliation →
+appointments frozen → `FounderGovernance.proposeFounder`/`acceptFounder` → `complete`.
+
+The manager does not move control itself. `acceptFounder` is still the only path that changes a
+controller; what the manager does is make that path conditional. `FounderGovernance.acceptFounder`
+consults `approvedAcquirerOf`, and while an approved acquisition is live and the approving controller
+still holds the company, **only the named acquirer may accept** — any other nominee reverts
+`AcquisitionNomineeMismatch`. Every rotation that skips an approved acquisition emits
+`ControlChangeOutsideAcquisition`, so each `ControlVersionBumped` is classifiable as a sale or a
+recovery.
+
+The gate is bounded, and the bound is the honest part. It holds *for an approved acquisition inside
+its window*: the window ends at the proposal's `expiresAt`, after which `approvedAcquirerOf` answers
+zero and a founder who lost a key can rotate again. It does not make founder-initiated recovery
+impossible — a compromised founder key can approve an acquisition as the founder, and only the sitting
+founder can cancel a proposed transfer, which is the same thing [`docs/SECURITY.md`](docs/SECURITY.md)
+says about the rotation timelock: the delay produces notice, not recovery.
+
+Twenty-three tests in `contracts/test/Acquisition.t.sol` cover the lifecycle, the gate, the recovery
+paths and the due-diligence grants. The module is built and tested but **not in the live v3 deployment
+record**, and it is one global module rather than a per-company one, so a surface resolves it through
+`FounderGovernance.acquisition()` rather than a company's module manifest. The full account, including
+the three things it deliberately does not do, is [`docs/ACQUISITION.md`](docs/ACQUISITION.md).
 
 ## What has actually run
 
@@ -436,7 +467,7 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
 
 ## What is not shown
 
-- **No audit and no formal verification.** What exists is 249 contract tests, 182 runtime tests, 89 service tests, 48 SDK tests, 14 invariants over a stateful fuzz
+- **No audit and no formal verification.** What exists is 272 contract tests, 182 runtime tests, 133 service tests, 80 SDK tests, 14 invariants over a stateful fuzz
   campaign, and an internal adversarial review that found and fixed four real defects. None of that is
   an audit, and nothing here is production software. It is a testnet prototype on test tokens.
 - **A contract can hold the company, but the EIP-1271 path is only tested against mocks.**
@@ -462,8 +493,10 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
   period distributes to each of them as an auditable, hash-verified record — but the calculation moves
   no money: entitlements become obligations through the same propose/approve/settle path. A sellable
   company NFT would be a securities question rather than an engineering one, and the NFT is soulbound
-  precisely so this demo makes no such claim. No acquisitions. Every designed-but-unbuilt capability,
-  with the reason, is in
+  precisely so this demo makes no such claim. An acquisition is a governed change of control, not a
+  sale of the token: `AcquisitionManager` records propose → due diligence → approve → consideration →
+  obligation reconciliation → freeze → handover while the NFT stays put, and no consideration escrow
+  or marketplace exists. Every designed-but-unbuilt capability, with the reason, is in
   [`docs/ROADMAP.md`](docs/ROADMAP.md).
 - **No indexer, database or backend.** Chain state is the source of truth. `PaymentSettled` carries
   every correlated id so an indexer can be added later without touching a contract.
@@ -545,7 +578,7 @@ web/
 ## Run it
 
 ```bash
-# Contracts, then the SDK's ABI check against the build they produce: 249 tests, 26 suites,
+# Contracts, then the SDK's ABI check against the build they produce: 272 tests, 27 suites,
 # 14 invariants over a stateful fuzz campaign, and the comparison that only works once built.
 ./contracts/script/test.sh
 
@@ -555,7 +588,7 @@ cd cfo-runtime && pnpm install && pnpm verify
 # The full scenario with no model key and no network.
 cd cfo-runtime && pnpm demo
 
-# The SDK and the MCP surface. 70 tests, no network, no key. The ABI check compares the SDK's
+# The SDK and the MCP surface. 80 tests, no network, no key. The ABI check compares the SDK's
 # ABIs against contracts/out, which `contracts/script/test.sh` above builds; FISC_ABI_REQUIRE_BUILD=1
 # makes a missing build a failure instead of a skip, so this block cannot pass by not having been
 # built. There is no CI on this repository: this block is the check.

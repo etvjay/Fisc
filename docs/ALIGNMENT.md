@@ -17,7 +17,7 @@ a contradiction.
 | Document | State |
 |---|---|
 | `WHITEPAPER.md` | Its ten-step MVP protocol is deployed and exercised. Its threat-model controls: 9 of 11 deployed, 1 code-only, 1 absent. |
-| `ARCHITECTURE.md` | 12 of 13 modules deployed, the thirteenth (acquisitions) is the brief's own P2. 10 of 12 required protections deployed. All nine §12 acceptance criteria hold. |
+| `ARCHITECTURE.md` | 13 of 13 modules implemented; the thirteenth (`AcquisitionManager`, the brief's own P2) is built and tested but not in the live v3 deployment record. 10 of 12 required protections deployed. All nine §12 acceptance criteria hold. |
 | `SPEC.md` | Requirements FR-01 to FR-11 deployed. Seven of the eight domain-model gaps are closed in deployed v3; `bytes32` ids remain a documented deviation. Section 8's seventeen acceptance tests exist and pass. |
 | `SYSTEM_DESIGN.md` | Explicitly illustrative ("sketches clarify boundaries only"), so exact struct fidelity is not required. All 20 payment-algorithm steps and all 14 approval fields are enforced. Two gaps: no payment-request entity, no reconciliation outcome in evidence. |
 | `PRODUCT.md` | All thirteen MVP capabilities, all seven success criteria and all five MVP screens deployed. |
@@ -39,8 +39,9 @@ manifest can be replaced by the factory and versions bump, but there is no gover
 
 ## ARCHITECTURE.md
 
-**Section 3, module responsibilities.** Twelve of thirteen deployed. `AcquisitionManager` (§3.13) is
-absent, and the brief's own module map rates it P2.
+**Section 3, module responsibilities.** Thirteen of thirteen implemented. `AcquisitionManager` (§3.13),
+which the brief's own module map rates P2, is built and tested in `contracts/test/Acquisition.t.sol`;
+its address is not in the live v3 deployment record, and `SystemBootstrap`/`DeployV3` now deploy it.
 
 **Section 5, data placement.** Conforms throughout: ids, configuration, counters, obligation core,
 approvals and settlements onchain; documents and AI context offchain behind hashes; policy versions
@@ -51,15 +52,20 @@ service — the runtime builds obligation context directly. The operational data
 the PostgreSQL §6.8 calls "a reasonable MVP default", which is a default, not a requirement.
 
 **Section 7, primary flows.** Company creation, the CFO payment and revocation are deployed.
-Revocation does not wait on an offchain worker, which the brief insists on. Change of control is absent.
+Revocation does not wait on an offchain worker, which the brief insists on. Change of control is
+implemented as the acquisition lifecycle, and `FounderGovernance.acceptFounder` refuses any nominee but
+the acquirer an approved acquisition names while that deal is live.
 
 **Section 8, contract interaction rules.** Seven of eight. The exception is the first: the brief says all
 treasury outflows must pass "through Governance or ExecutionModule". Ours has one path — the module. A
 single enforcement point is arguably stronger than two, but it is not what the sentence asks for, and it
 means there is no governance-initiated emergency payment.
 
-**Section 9, versioning.** Four of six: `controlVersion`, `manifestVersion`, `mandateVersion`, and the
-policy version committed in evidence. Absent: a governance version and an agent implementation version.
+**Section 9, versioning.** Six of six: `controlVersion`, `manifestVersion`, `mandateVersion`, the
+policy version committed in evidence, `governanceVersion` (bumped only by a registered control mutator)
+and the agent's `implementationVersion` (set by the controller, carried into every settlement record).
+`test/Versions.t.sol` pins that a governance change does not stale a signed approval while a control
+change does.
 
 **Section 10, required protections.** Ten of twelve deployed. Absent: governed module upgrades in the
 voting sense, and offchain record encryption with access control — the API binds to loopback and has no
@@ -90,7 +96,7 @@ All but 4.1 are now deployed: v3 added `ParticipantRegistry`, the obligation `du
 an attestation, the allowed-recipient list, and evidence `actor`/`storageRef`. The `uint256` id remains
 the one deliberate departure.
 
-**Section 5, state machines.** 5.1 (company lifecycle) is code-only. 5.3 and 5.4 are partially
+**Section 5, state machines.** 5.1 (company lifecycle) is deployed in v3. 5.3 and 5.4 are partially
 deployed: an agent identity has Registered and operator rotation but not Suspended or Retired, and an
 appointment has active/revoked but not Pending, Suspended or Expired. 5.5, 5.6 and 5.7 are deployed.
 
@@ -150,10 +156,14 @@ execution, no shared treasury pool.
 
 ## 00-CURRENT-BASELINE.md
 
-**Section 11, module map.** 9 of 9 P0, 2 of 2 P1, 0 of 1 P2 (acquisitions).
+**Section 11, module map.** 9 of 9 P0, 2 of 2 P1, 1 of 1 P2 (`AcquisitionManager`, built and tested,
+not in the live deployment).
 
-**Section 14, security invariants.** 15 of 16 deployed. The exception is "a control change requires the
-company's approved transition path", which needs the acquisition workflow the brief rates P2.
+**Section 14, security invariants.** 16 of 16 have an enforcement point. The sixteenth — "a control
+change requires the company's approved transition path" — is enforced for an approved acquisition
+inside its window: only the acquirer it names may accept, and every rotation that skips one is marked
+`ControlChangeOutsideAcquisition`. It does not make founder-initiated recovery impossible, which is the
+same bound `docs/SECURITY.md` records for the rotation timelock.
 
 **Section 15.2, MVP scope.** Every line met, including participants-as-a-registry, which v3 added and
 deployed.
@@ -173,5 +183,6 @@ Aevum, and it is a funding limit rather than a design choice.
 
 The brief's architecture, authority model, invariants, flows, services and screens are implemented. The
 residual gaps are one family — domain-model fields and entities (SPEC 4.1, 4.4, 4.7, 4.9, 4.12) — plus
-three structural items: acquisition, a payment-request entity, and governance/agent versioning. All of
-the first family is built, deployed and exercised; none of it is claimed beyond what the chain shows.
+one structural item: a payment-request entity. The first family is built, deployed and exercised. The
+acquisition path and the two versioning fields are built and tested; no live deployment record carries
+an acquisition address, so on-chain they are unproven. None of it is claimed beyond what the chain shows.

@@ -6,7 +6,7 @@ is [`../docs/SDK.md`](../docs/SDK.md).
 
 ```bash
 pnpm install
-pnpm verify          # typecheck, ABI drift check, 64 tests; no network, no key
+pnpm verify          # typecheck, ABI drift check, 80 tests; no network, no key
 pnpm mcp             # the MCP server on stdio
 pnpm abi:sync        # regenerate src/abi/*.json from contracts/out after a contract change
 ```

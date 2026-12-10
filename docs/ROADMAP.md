@@ -23,7 +23,7 @@ Everything below the line marked **built** is design, not code, unless it is lis
 | Obligation lifecycle, settle-once per request id | `ObligationManager` | live, tested |
 | Single onchain settlement gate with typed errors | `ExecutionModule` | live, tested |
 | Control epoch that invalidates approvals on any authority change | `CompanyRegistry` | live, tested |
-| Deterministic policy engine over chain state, with readable denials | `cfo-runtime/` | 139 tests |
+| Deterministic policy engine over chain state, with readable denials | `cfo-runtime/` | 182 tests |
 | Browser console reading live chain state, running the policy check | `web/` | committed, recorded |
 | Emergency halt: revoke latches the company shut | `MandateRegistry` | live, tested |
 | **Governance as a module**, with two-step founder rotation that bumps the control epoch | `FounderGovernance` | v2, tested |
@@ -36,6 +36,11 @@ Everything below the line marked **built** is design, not code, unless it is lis
 | **Contract controllers**: an EOA or a contract, the verifier chosen by the authority, with no fallback in either direction | `AuthoritySignature`, `ExecutionModule` | v2, tested |
 | **Financial indexer** with reorg-safe chunked reads and SQLite projections | `services/` | built, tested |
 | **Company API** and evidence service that verifies the commitment on read | `services/` | built, tested |
+| **Partial settlement**: `settledAmount` accumulates slice by slice, only the last slice is terminal, over-settlement reverts and cancellation keeps what was paid | `ObligationManager` | built, tested; no dispute states |
+| **Recurring obligations**: a schedule materialises one approved obligation per run, inside its own interval, window, run cap and category budget | `ObligationManager`, `Schedule` | built, tested; no pre-cap threshold warnings |
+| **Multi-asset mandates**: one mandate covers several assets, each with its own per-tx, daily and monthly caps | `MandateRegistry` | built, tested |
+| **Governed acquisition**: propose → due diligence → approve → consideration → reconciliation → freeze → handover, gated in `FounderGovernance.acceptFounder` | `AcquisitionManager` | built, tested, not in the live v3 set; no consideration escrow, no marketplace |
+| **Governance and agent implementation versioning**, committed with each settlement's evidence | `CompanyRegistry`, `AppointmentRegistry` | built, tested |
 
 ## Designed, not built
 
@@ -46,15 +51,11 @@ In the order the design brief puts them. Each line names why it is not here.
 | **Governance topologies** | Founder, multisig, board, role-based and threshold governance behind one replaceable interface | **Partly built.** `FounderGovernance` implements `ICompanyGovernance` and the registry resolves every controller through it, so a multisig, board or threshold topology can be substituted without a caller changing. Those topologies themselves are not written — only the founder one is. |
 | **Controller rotation** | A lost governance key should not brick a treasury | **Built, with a timelock.** Three gates: the founder proposes, the proposal matures for `DEFAULT_PROPOSE_DELAY` (2 days), and only then may the nominee accept, before `readyAt + DEFAULT_PROPOSAL_WINDOW` — a 7-day window. Acceptance bumps `controlVersion`, so approvals signed by the old founder go stale (SPEC 8, test 16). |
 | **Participation instruments** | Typed equity references, profit participation, revenue participation, compensation, each with terms, acceptance, accrual, amendment, termination | **Built, with one deliberate limit.** `ParticipationRegistry` stores all four kinds with a full lifecycle, and termination preserves accrued entitlement. `services/src/participation/` computes each participant's entitlement for a period into a hash-verified record. Nothing is tokenised and nothing is transferred by the calculation; equity as a sellable claim stays outside this slice because that is a securities question. |
-| **Acquisitions and change of control** | Propose → due diligence → approval → consideration → obligation reconciliation → control transfer → authority rotation | `controlVersion` bumps correctly on authority change, but there is no acquisition workflow, no due-diligence permissioning, no consideration handling. |
-| **Partial settlement** | `settledAmount` between zero and total, with dispute states | `ObligationManager` is full-payment only. The field shape anticipates partial settlement; the state machine does not. |
-| **Recurring obligations and budgets** | Payroll runs, subscriptions, budget categories and thresholds | One obligation, one payment. Nothing recurring. |
 | **Evidence registry** | Onchain commitments for request, policy version, approval, settlement, reconciliation | **Built for settlement and denial.** `EvidenceRegistry` records one commitment per decision, including refusals the module re-derived. Reconciliation commitments are not written. |
 | **Scoped read access** | Auditors, investors and workers see a slice, not the whole company | Everything onchain is public. There is no permissioned read layer, and worker identity is a bare address. |
 | **SDK, API, MCP** | Typed interfaces for external agents to read and submit requests | **Built** in `sdk/` and specified in `docs/SDK.md`: a typed client over the deployed ABIs, and an MCP server with four read tools and exactly one write (propose an obligation). There is no settlement tool, by design and by test. |
-| **Multi-asset mandates** | A mandate spanning assets | One asset per mandate. Spend counters are already per `(company, asset)`; the mandate record is not. |
 | **Profit and revenue participation calculation** | Adapters that compute a distribution from accounting sources | **Partly built.** The calculation exists and is integer-exact (`services/src/participation/`), but its revenue and profit figures are supplied by the caller and committed by the record hash rather than reconciled against an accounting system. |
-| **Six-screen console** | Overview, people and agents, treasury, obligations, approvals, activity | In progress. |
+| **Six-screen console** | Overview, people and agents, treasury, obligations, approvals, activity | **Built.** `web/` reads the live chain, runs the policy check client-side, holds no key, and needs no build. |
 | **Fee-on-transfer and blacklist safe accounting** | Correct settlement against tokens that move less than asked | Untested. A fee-on-transfer token would deliver less than the obligation while the counter charges the full amount. |
 | **An independent audit** | Before anyone points this at money that matters | Not done. Tests and an internal review are not an audit. |
 
@@ -82,13 +83,11 @@ broadcast log can report a failure for a transaction that mines minutes later.
 
 ## The next three, in order
 
-1. **Point every surface at v3.** The indexer exists, reads `PaymentSettled` into a `settlements` table
-   and passes its tests with the API around it. What is missing is that **no surface reads the v3 set at
-   all** — `web/js/config.js` has `contracts: null` for v3, `cfo-runtime` still names v1's addresses,
-   and `services/` defaults to the v2 manifest. v3 is deployed, exercised and invisible to the product.
-2. **Multi-asset mandates.** Spend counters are keyed per `(company, asset)` already, but a mandate
-   record names one `asset`, so a company paying in two tokens needs two mandates and two approval
-   paths. The mandate struct is the thing to change, not the cap accounting.
+1. **Deploy the acquisition module.** It is built, tested and wired into `SystemBootstrap` and
+   `DeployV3` (`SLOTS` 11 → 12), but no live deployment record carries its address, so no surface can
+   point at it yet. Until then a console reads it from `FounderGovernance.acquisition()`.
+2. **A consideration rail.** `recordConsideration` records an asset, an amount, an escrowed flag and a
+   hash of the funding reference; nothing moves the money. An escrow contract is the missing half.
 3. **A governance topology that shares the seat.** `FounderGovernance` implements the single-founder
    topology behind `ICompanyGovernance`: one controller, no board, no vote, no threshold. Rotation moves
    that seat and timelocks the move (2 days to mature, then a 7-day window to accept); it does not share it. A

@@ -83,11 +83,11 @@ and still cannot pay the attacker.
 
 ### 5. Technical quality and platform integration — 15 points
 
-**Where.** 89 tests across 8 suites, including a stateful invariant campaign: 256 runs × 64 depth,
-16,384 calls, five invariants (`invariant_settledSpendNeverExceedsCaps`,
-`invariant_settledAmountNeverExceedsApproved`, `invariant_requestIdSettlesAtMostOnce`,
-`invariant_treasuryBalanceIsConserved`, `invariant_treasuryModuleIsFixed`), zero violations. A
-reentrancy test with a hostile ERC-20. An opcode gate proving no post-Shanghai bytecode. The whole
+**Where.** 272 tests across 27 suites, including a stateful invariant campaign: 256 runs × 64 depth,
+16,384 calls, 14 invariants across four invariant suites — settled spend never exceeds the caps,
+settled amount never exceeds the approved amount, a request id settles at most once, funds are
+conserved, per-asset counters equal their own charges, a schedule respects its cap and window, and the
+rest — with zero violations. A reentrancy test with a hostile ERC-20. An opcode gate proving no post-Shanghai bytecode. The whole
 scenario executed on `anvil --hardfork shanghai`, not merely compiled for it.
 
 **Honest weakness.** No fuzz target for signature malleability; no gas report; no coverage number in
@@ -140,12 +140,12 @@ export ANVIL_PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784
 forge script script/Northstar.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
 ```
 
-Expected, from a run on this tree:
+Captured from a run on this tree (2026-12-10, `c4ca5c5`):
 
 ```
-Ran 8 test suites in 10.29s: 89 tests passed, 0 failed, 0 skipped (89 total tests)
+Ran 27 test suites in 33.43s (33.41s CPU time): 272 tests passed, 0 failed, 0 skipped (272 total tests)
 InvariantsTest invariants (runs: 256, calls: 16384, reverts: 0)
-OK: 9 artifacts contain no post-Shanghai opcodes
+OK: 14 artifacts contain no post-Shanghai opcodes
 ```
 
 and from step 4:
