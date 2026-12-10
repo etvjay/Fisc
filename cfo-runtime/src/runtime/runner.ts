@@ -253,8 +253,6 @@ interface ProcessOptions extends RunOptions {
   readonly companyId: bigint;
 }
 
-const DAY = 86_400;
-
 async function processIntent(
   intent: PaymentIntent,
   options: ProcessOptions,
@@ -533,17 +531,29 @@ function instrumentFor(
 }
 
 interface SpendIndex {
+  /** Lifetime cumulative, because the contract's recipient cap is lifetime. */
   readonly recipientSpent: ReadonlyMap<string, bigint>;
+  /** Current UTC calendar month, because the contract's category cap is monthly. */
   readonly categorySpent: ReadonlyMap<string, bigint>;
+  /** Lifetime cumulative per instrument. */
   readonly instrumentSettled: ReadonlyMap<string, bigint>;
 }
 
+/** UTC calendar month index, the same window `TimeLib.monthIndex` uses. */
+function monthIndexOf(seconds: number): number {
+  const d = new Date(seconds * 1000);
+  return d.getUTCFullYear() * 12 + d.getUTCMonth();
+}
+
 /**
- * Today's settled spend, indexed the three ways the optional caps ask for it.
+ * Settled spend, indexed the three ways the optional caps ask for it:
+ * recipient is lifetime-cumulative, category is per UTC calendar month, and an
+ * instrument's entitlement is lifetime. Not one day for all of them — the
+ * contract's windows differ per cap and a runtime that used its own would
+ * refuse payments the chain would allow, or worse, allow ones it would refuse.
  *
  * Settlement history is the only trustworthy source: a submission does not
- * consume a cap, a settlement does. Windows are UTC days, matching the
- * contract's clock convention, never a rolling 24 hours.
+ * consume a cap, a settlement does.
  */
 async function buildSpendIndex(
   chain: ChainReader,
@@ -564,15 +574,16 @@ async function buildSpendIndex(
   const recipientSpent = new Map<string, bigint>();
   const categorySpent = new Map<string, bigint>();
   const instrumentSettled = new Map<string, bigint>();
-  const today = Math.floor(now / DAY);
+  const thisMonth = monthIndexOf(now);
 
   for (const s of settlements) {
-    if (Math.floor(s.settledAt / DAY) !== today) continue;
     const recipient = s.recipient.toLowerCase();
     recipientSpent.set(recipient, (recipientSpent.get(recipient) ?? 0n) + s.amount);
 
-    const category = (categoryOf.get(s.obligationId) ?? ZERO_CATEGORY).toLowerCase();
-    categorySpent.set(category, (categorySpent.get(category) ?? 0n) + s.amount);
+    if (monthIndexOf(s.settledAt) === thisMonth) {
+      const category = (categoryOf.get(s.obligationId) ?? ZERO_CATEGORY).toLowerCase();
+      categorySpent.set(category, (categorySpent.get(category) ?? 0n) + s.amount);
+    }
 
     const terms = termsOf.get(s.obligationId);
     const instrumentId = terms ? instrumentByTerms.get(terms.toLowerCase()) : undefined;
