@@ -309,6 +309,76 @@ recorded reports `"at": "block:5354349"` rather than an invented time.
 
 ---
 
+## `GET /companies/:id/denials`
+
+Refusals the module recorded through `recordDenial`. A status-0 refusal emits nothing by itself, so a
+denial is a **separate successful transaction** that re-derives the refusal onchain; this endpoint
+reads what that transaction committed.
+
+Empty when nothing has been denied:
+
+```json
+{
+  "companyId": "1",
+  "denials": [],
+  "provenance": { "source": "projection", "indexedThroughBlock": 5356371, "lagBlocks": 0 }
+}
+```
+
+A recorded denial, with an inner gate resolved:
+
+```json
+{
+  "companyId": "2",
+  "obligationId": "3",
+  "requestId": "0xabab…",
+  "authorityClass": "1",
+  "recordedReason": "0x93df0372",
+  "recordedReasonName": "mandate-refused",
+  "approvalDigest": "0xcdcd…",
+  "transactionHash": "0xefef…",
+  "blockNumber": 5356360,
+  "at": "2026-12-10T16:01:49Z",
+  "innerReason": { "gate": "per-tx-cap-exceeded", "selector": "0xc154b3a8" },
+  "innerReasonNote": "resolved by previewConsume against current chain state, not the state at the time of the denial"
+}
+```
+
+**Why there are two reasons.** `recordDenial` stores the *outermost* selector from the reverted
+check. When the mandate is what refused, that is the `MandateRefused(bytes4)` wrapper — the real code
+is its argument and it is not in the event. So:
+
+| Field | Means |
+|---|---|
+| `recordedReason` | The selector exactly as `PaymentDenied` emitted it. May be the wrapper. |
+| `recordedReasonName` | Its name. `mandate-refused` means **the envelope, not the letter**. |
+| `innerReason` | The gate `previewConsume` returns now: `per-tx-cap-exceeded`, `daily-cap-exceeded`, `recipient-cap-exceeded`, `mandate-expired`, … |
+| `innerReasonNote` | Says whether a replay happened and that it answers for **current** state. |
+
+`innerReason` is `null` in two cases, both stated in the note: the recorded reason already names the
+gate (nothing to replay), or the obligation or an active mandate is not indexed. A selector outside the
+known table is reported as `gate: "unknown-gate"` with the raw selector — it is never rounded to a
+nearest match.
+
+A replay answers for **now**, so a gate can differ from the one that fired. The note says so on every
+response; do not present `innerReason` as history.
+
+### The payee-history rule, stated as it is
+
+A payment is `autonomous` only when it is at or below the mandate's autonomous limit **and** the
+recipient has at least one prior `PaymentSettled` from this company. A payee the company has never
+paid cannot be paid inside the autonomous band at all — neither the agent's signature nor the
+controller's works there, because the class says Autonomous while the payee rule says
+established-payee-only. That refusal is `gate: "recipient-not-established"`, and it is pinned by
+`test_a_new_payee_cannot_be_paid_inside_the_autonomous_band` in the contracts suite.
+
+Showing that band with its limits, and the payee rule beside it, is the honest rendering. A screen
+that implies an agent can pay a stranger is wrong. `docs/ROADMAP.md` records this under **Known
+defects**: the class says the agent signs alone, the payee rule says established-payee-only, so a
+never-paid payee cannot be paid inside the band at all and the transaction reverts whichever signature
+it carries. The API does not paper over it — `GET /companies/:id/agents` returns the band's limits as
+the chain holds them, and a refusal of this kind reads `gate: "recipient-not-established"`.
+
 ## `GET /settlements/:digest/evidence`
 
 The onchain Evidence record beside the offchain context it commits to. `:digest` is the settlement

@@ -29,14 +29,94 @@
     "1": {
       "treasury": "0xc059471FB94064817899d5C68b3c53d424A267b5",
       "executionModule": "0x324119CF3e80032724A8548CFbB4b3A2aDd71395",
-      "treasuryBalance": "600000"
+      "treasuryBalance": "150000",
+      "treasuryFunded": "600000",
+      "mandateId": "1",
+      "mandateStatus": "revoked",
+      "isHalted": true,
+      "perTxCap": "250000",
+      "dailyCap": "600000",
+      "monthlyCap": "600000",
+      "autonomousLimit": "100000",
+      "conditionalLimit": "250000",
+      "controlVersion": 4
     },
     "2": {
       "treasury": "0xE87BF18761cc920A24Af956e7E97Ab5fafe34DF7",
       "executionModule": "0x7dd9037324858d3f2de2966af32BcC60474fB31c",
-      "treasuryBalance": "400000"
+      "treasuryBalance": "400000",
+      "treasuryFunded": "400000",
+      "mandateId": "2",
+      "mandateStatus": "active",
+      "isHalted": false,
+      "perTxCap": "150000",
+      "dailyCap": "400000",
+      "monthlyCap": "400000",
+      "autonomousLimit": "50000",
+      "conditionalLimit": "150000",
+      "controlVersion": 3,
+      "agentId": "2",
+      "note": "live v2 company with an active mandate; obligations empty, nothing settled"
     }
   },
   "fundingNote": "1.0 tUSD8 is the entire movable supply: 0.6 to company 1 and 0.4 to company 2. tUSD8 is not mintable by this project (masterMinter 0x4d4b7031, owner 0x94ef5dB1 are external) and the faucet is exhausted.",
-  "unverified": "No v2 scenario has run yet: no settlement, no refusal, no mandate. The addresses and balances above are read from chain; nothing else about v2 is claimed yet."
+  "unverified": "Both refusals were replayed from the appointed key against block-1 and reproduce their revert strings. The v1 deployment is untouched and its evidence is in aevum-testnet.json.",
+  "scenario": {
+    "settlements": [
+      {
+        "amount": "150000",
+        "authorityClass": 2,
+        "authorityClassLabel": "conditional",
+        "tx": "0x0003c37827cd8aafd9eb31a130b96b64efd31a5fd685d8754a18476e0d5d5ad8",
+        "block": 5356356
+      },
+      {
+        "amount": "100000",
+        "authorityClass": 1,
+        "authorityClassLabel": "autonomous",
+        "tx": "0xc41f8e79ce6dc6fb11a1001183383e8837515c18b4d8be3bb144029187a7b674",
+        "block": 5356372
+      },
+      {
+        "amount": "200000",
+        "authorityClass": 2,
+        "authorityClassLabel": "conditional",
+        "tx": "0xe59025c33c19908014d783e75874eb706727b2768a97f5ad174440ca355d648f",
+        "block": 5356410
+      }
+    ],
+    "refusals": [
+      {
+        "reason": "PerTxCapExceeded(300000, 250000)",
+        "tx": "0x2c9b79adc7f47489e5c98f6aa11a97ee9ab81a47b8c807947e390a55a9a8487b",
+        "status": "0x0",
+        "block": 5356457,
+        "gas": 100648,
+        "from": "0x24eEAf419f14Ec8EBb30C9e7110111D862246199"
+      },
+      {
+        "reason": "MandateRevoked(1)",
+        "tx": "0xaa6718397e52f96e325b2e64c9cd7af26003f0bb9c610d179e2a9c5dc0792793",
+        "status": "0x0",
+        "block": 5356495,
+        "gas": 53146,
+        "from": "0x24eEAf419f14Ec8EBb30C9e7110111D862246199"
+      }
+    ],
+    "denialRecords": [
+      {
+        "reason": "MandateRefused(0xc154b3a8)",
+        "tx": "0xef9f63e2eaf23f32c1d7babbce7c47d3c10987b947fc61d944e83b17e4bd73a0"
+      }
+    ],
+    "final": {
+      "treasury1": "150000",
+      "payee": "450000",
+      "paidCount": 3,
+      "recordCount": 5,
+      "isHalted": true,
+      "controlVersion": 4
+    },
+    "note": "Three settlements decode from their own PaymentSettled events: the 100000 one carries authorityClass 1, autonomous, signed by the execution key alone."
+  }
 }

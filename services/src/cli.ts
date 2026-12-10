@@ -40,6 +40,7 @@ async function main(): Promise<void> {
     deployBlock: deployment.deployBlock,
     addresses: deploymentAddresses(deployment),
     contractByAddress: addressIndex(deployment.contracts) as Map<string, string>,
+    includeV2: true,
   });
 
   const progress = await indexer.run({
@@ -76,7 +77,7 @@ async function main(): Promise<void> {
  */
 function resolveDeployment(override: string | undefined): string {
   if (override) return override;
-  for (const candidate of ['deployments/aevum-testnet.json', '../deployments/aevum-testnet.json']) {
+  for (const candidate of ['deployments/aevum-testnet-v2.json', '../deployments/aevum-testnet-v2.json', 'deployments/aevum-testnet.json', '../deployments/aevum-testnet.json']) {
     if (existsSync(candidate)) return candidate;
   }
   return 'deployments/aevum-testnet.json';
