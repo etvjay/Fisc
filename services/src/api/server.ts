@@ -1,11 +1,12 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { Db } from '../db/database.ts';
-import { all, one } from '../db/database.ts';
+import { one } from '../db/database.ts';
 import type { DeploymentConfig } from '../config.ts';
 import type { ChainRpc } from '../chain/rpc.ts';
-import { ReadModel, authorityClassName, rfc3339, type ApprovalView } from './readmodel.ts';
-import { EvidenceStore } from '../evidence/service.ts';
+import { ReadModel, authorityClassName, rfc3339, type ApprovalView, type DenialView } from './readmodel.ts';
+import { EvidenceStore, environmentKeyring } from '../evidence/service.ts';
+import type { Keyring } from '../evidence/crypto.ts';
 import { readEvidence } from '../chain/evidence-reader.ts';
 import { checkRecipientAllowed } from '../chain/mandate-allowlist.ts';
 import {
@@ -14,6 +15,20 @@ import {
   previewConsume,
   type SpendInput,
 } from '../chain/mandate-preview.ts';
+import { authenticate, DEVELOPMENT_CALLER, type Caller } from '../auth/keys.ts';
+import { ACCESS, inCompanyScope, permits, visibleCompanies, type Section } from '../auth/policy.ts';
+import {
+  access,
+  identityFor,
+  scopeActivity,
+  scopeApprovals,
+  scopeCompany,
+  scopeDenials,
+  scopeObligations,
+  scopeParticipants,
+  scopeTreasury,
+  ScopeError,
+} from './scope.ts';
 
 /**
  * The Company API: eight endpoints plus `/health`, per `docs/INTERFACES.md` section 8.
@@ -25,7 +40,21 @@ import {
  * Every response that carries a projection says so, and carries the block it is current
  * to. `GET /companies/:id/treasury` re-reads the balance from the chain when an RPC is
  * configured, because a balance is the one number a caller will act on immediately.
+ *
+ * Access control is two questions asked in this order, on every route:
+ *
+ * 1. **Is someone asking?** No, malformed or revoked bearer token answers 401 before any
+ *    projection is touched, so an unauthenticated caller learns nothing about what exists.
+ * 2. **May they read this?** A caller scoped to companies 1 and 2 who asks for company 3 gets
+ *    403, and so does an auditor asking for the treasury the controller keeps. Both are 403
+ *    with a different `reason`, because the caller is authenticated and the route is real.
+ *
+ * Every 200 carries an `access` block naming the key, the role and the scope that produced it,
+ * plus the fields this role did not receive — so a reader can tell a redacted answer from a
+ * complete one without knowing the schema.
  */
+
+export type AuthMode = 'required' | 'development';
 
 export interface ApiOptions {
   readonly db: Db;
@@ -34,6 +63,25 @@ export interface ApiOptions {
   /** Base URL of the CFO runtime, e.g. http://127.0.0.1:8787. Absent disables /run. */
   readonly runtimeUrl?: string;
   readonly startedAt?: number;
+  /**
+   * `required` authenticates every request against an issued API key. `development` serves
+   * anonymously as a controller scoped to every company, and refuses to bind to anything but
+   * a loopback address — see `guardDevelopmentBind`. There is no third mode and no default:
+   * a server has to say which one it is.
+   */
+  readonly auth: AuthMode;
+  /**
+   * The evidence keyring. `FISC_EVIDENCE_KEY` / `FISC_EVIDENCE_KEY_FILE` are used when it is
+   * omitted, and the key is only resolved when a record is actually sealed or opened.
+   */
+  readonly keyring?: Keyring | (() => Keyring);
+}
+
+export class ApiConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ApiConfigError';
+  }
 }
 
 export const ENDPOINTS = [
@@ -51,27 +99,62 @@ export const ENDPOINTS = [
   'POST /companies/:id/run',
 ] as const;
 
+const BEARER_CHALLENGE = 'Bearer realm="fisc-company-api"';
+const LOOPBACK = /^(::1|::ffff:127\.|127\.\d+\.\d+\.\d+|localhost)$/i;
+
 export function createApiServer(options: ApiOptions): Server {
+  if (options.auth !== 'required' && options.auth !== 'development') {
+    throw new ApiConfigError(
+      'createApiServer needs an auth mode: { auth: "required" } for a real deployment, or { auth: "development" } for a loopback-only server with no keys',
+    );
+  }
+  const development = options.auth === 'development';
+
   const model = new ReadModel({
     db: options.db,
     deployment: options.deployment,
     ...(options.rpc === undefined ? {} : { rpc: options.rpc }),
   });
-  const evidence = new EvidenceStore(options.db);
+  const evidence = new EvidenceStore(options.db, options.keyring ?? environmentKeyring());
   const startedAt = options.startedAt ?? Date.now();
 
-  return createServer(async (req, res) => {
+  const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
     const path = url.pathname.replace(/\/+$/, '') || '/';
 
     try {
+      const caller = resolveCaller(req, options.auth, options.db);
+      if (caller === null) {
+        writeJson(
+          res,
+          401,
+          {
+            error: 'unauthorized',
+            message:
+              'this API requires a bearer token: `Authorization: Bearer fisc_...`, issued with `pnpm key issue`',
+          },
+          { 'www-authenticate': BEARER_CHALLENGE },
+        );
+        return;
+      }
+
       if (req.method === 'GET' && path === '/health') {
-        writeJson(res, 200, await health(options, startedAt));
+        // Health is a liveness answer, not a company record, so every authenticated role may
+        // read it. It is still behind the token: an unauthenticated caller should not be able
+        // to fingerprint a deployment's indexer state.
+        writeJson(res, 200, { ...(await health(options, startedAt)), access: access(caller) });
         return;
       }
 
       if (req.method === 'GET' && path === '/companies') {
-        writeJson(res, 200, { companies: model.listCompanies(), provenance: await model.provenance() });
+        const all = model.listCompanies();
+        const visible = visibleCompanies(caller, all.map((company) => company.companyId));
+        const companies = all.filter((company) => visible.includes(company.companyId));
+        writeJson(res, 200, {
+          companies: companies.map((company) => scopeCompany(caller, company).value),
+          provenance: await model.provenance(),
+          access: access(caller),
+        });
         return;
       }
 
@@ -80,8 +163,12 @@ export function createApiServer(options: ApiOptions): Server {
         const companyId = companyMatch[1]!;
         const section = companyMatch[2];
 
+        if (!inCompanyScope(caller, companyId)) return outOfScope(res, caller, companyId);
+
         if (req.method === 'POST' && section === 'run') {
-          await handleRun(req, res, options, model, companyId);
+          if (!denyRole(res, caller, 'run', companyId)) {
+            await handleRun(req, res, options, model, companyId, caller);
+          }
           return;
         }
         if (req.method !== 'GET') {
@@ -90,64 +177,108 @@ export function createApiServer(options: ApiOptions): Server {
         }
 
         if (section === undefined) {
+          if (denyRole(res, caller, 'company', companyId)) return;
           const company = await model.company(companyId);
           if (!company) return notFound(res, `company ${companyId}`);
-          writeJson(res, 200, company);
+          const scoped = scopeCompany(caller, company);
+          const participants = model.participants(companyId);
+          const identity = identityFor(
+            caller,
+            participants,
+            // Either the manifest names a registry or the projection holds rows from one;
+            // otherwise the honest answer is that no registry exists to resolve against.
+            Boolean(options.deployment.contracts.ParticipantRegistry) || participants.length > 0,
+          );
+          writeJson(res, 200, {
+            ...scoped.value,
+            ...(identity === null ? {} : { identity }),
+            access: access(caller, scoped.redacted),
+          });
           return;
         }
-        switch (section) {
+
+        const known: readonly Section[] = ['agents', 'treasury', 'obligations', 'approvals', 'participants', 'denials', 'activity'];
+        if (!(known as readonly string[]).includes(section)) {
+          writeJson(res, 404, { error: 'not_found', path, paths: ENDPOINTS });
+          return;
+        }
+        const route = section as Section;
+        if (denyRole(res, caller, route, companyId)) return;
+
+        switch (route) {
           case 'agents': {
             if (!(await model.company(companyId))) return notFound(res, `company ${companyId}`);
-            writeJson(res, 200, { companyId, agents: await model.agents(companyId), provenance: await model.provenance() });
+            writeJson(res, 200, {
+              companyId,
+              agents: await model.agents(companyId),
+              provenance: await model.provenance(),
+              access: access(caller),
+            });
             return;
           }
           case 'treasury': {
             const treasury = await model.treasury(companyId);
             if (!treasury) return notFound(res, `company ${companyId}`);
-            writeJson(res, 200, treasury);
+            const scoped = scopeTreasury(treasury);
+            writeJson(res, 200, { ...scoped.value, access: access(caller, scoped.redacted) });
             return;
           }
           case 'obligations': {
             if (!(await model.company(companyId))) return notFound(res, `company ${companyId}`);
-            writeJson(res, 200, { companyId, obligations: await model.obligations(companyId), provenance: await model.provenance() });
+            const scoped = scopeObligations(caller, await model.obligations(companyId));
+            writeJson(res, 200, {
+              companyId,
+              obligations: scoped.value,
+              provenance: await model.provenance(),
+              access: access(caller, scoped.redacted),
+            });
             return;
           }
           case 'approvals': {
             if (!(await model.company(companyId))) return notFound(res, `company ${companyId}`);
-            const approvals = await model.approvals(companyId);
+            const approvals = await withAllowlistOutcome(options, await model.approvals(companyId));
+            const scoped = scopeApprovals(caller, approvals as unknown as ApprovalView[]);
             writeJson(res, 200, {
               companyId,
-              approvals: await withAllowlistOutcome(options, approvals),
+              approvals: scoped.value,
               provenance: await model.provenance(),
+              access: access(caller, scoped.redacted),
             });
             return;
           }
           case 'participants': {
             if (!(await model.company(companyId))) return notFound(res, `company ${companyId}`);
+            const scoped = scopeParticipants(caller, model.participants(companyId));
             writeJson(res, 200, {
               companyId,
-              participants: model.participants(companyId),
+              participants: scoped.value,
               provenance: await model.provenance(),
+              access: access(caller, scoped.redacted),
             });
             return;
           }
           case 'denials': {
             const company = await model.company(companyId);
             if (!company) return notFound(res, `company ${companyId}`);
+            const scoped = scopeDenials(caller, (await resolveDenials(options, model, companyId)) as DenialView[]);
             writeJson(res, 200, {
               companyId,
-              denials: await resolveDenials(options, model, companyId),
+              denials: scoped.value,
               provenance: await model.provenance(),
+              access: access(caller, scoped.redacted),
             });
             return;
           }
           case 'activity': {
             if (!(await model.company(companyId))) return notFound(res, `company ${companyId}`);
             const limit = Number(url.searchParams.get('limit') ?? 100);
+            const rows = model.activity(companyId, Number.isFinite(limit) ? Math.min(Math.max(limit, 1), 1000) : 100);
+            const scoped = scopeActivity(caller, rows);
             writeJson(res, 200, {
               companyId,
-              activity: model.activity(companyId, Number.isFinite(limit) ? Math.min(Math.max(limit, 1), 1000) : 100),
+              activity: scoped.value,
               provenance: await model.provenance(),
+              access: access(caller, scoped.redacted),
             });
             return;
           }
@@ -164,15 +295,96 @@ export function createApiServer(options: ApiOptions): Server {
           return;
         }
         const digest = evidenceMatch[1]!;
-        await handleEvidence(res, options, model, evidence, digest);
+        // Scope is checked against the settlement's company, and the settlement is looked up
+        // first so an out-of-scope digest answers 403 rather than pretending it does not exist.
+        const settlement = model.settlement(digest);
+        if (settlement && !inCompanyScope(caller, settlement.companyId)) {
+          return outOfScope(res, caller, settlement.companyId);
+        }
+        if (denyRole(res, caller, 'evidence', settlement?.companyId ?? null)) return;
+        await handleEvidence(res, options, model, evidence, digest, caller);
         return;
       }
 
       writeJson(res, 404, { error: 'not_found', paths: ENDPOINTS });
     } catch (error) {
+      if (error instanceof ScopeError) {
+        writeJson(res, 403, { error: 'forbidden', reason: error.code, message: error.message });
+        return;
+      }
       writeJson(res, 500, { error: 'internal_error', message: error instanceof Error ? error.message : String(error) });
     }
   });
+
+  if (development) guardDevelopmentBind(server);
+  return server;
+}
+
+/**
+ * A development server has no authentication, so the only thing standing between it and the
+ * public internet is where it is allowed to listen. Binding to a non-loopback host is refused
+ * rather than warned about: a warning in a startup log is not a control, and the failure it
+ * guards against is serving every company's records to whoever finds the port.
+ *
+ * `listen()` with no host binds every interface, so that form is refused too.
+ */
+function guardDevelopmentBind(server: Server): void {
+  const listen = server.listen.bind(server) as (...args: unknown[]) => Server;
+  (server as unknown as { listen: typeof listen }).listen = (...args: unknown[]): Server => {
+    const host = hostOf(args);
+    if (host === null || !LOOPBACK.test(host)) {
+      throw new ApiConfigError(
+        `refusing to bind an unauthenticated development server to ${host === null ? 'every interface (no host given)' : host}; bind to 127.0.0.1 or ::1, or start the API with auth "required" and issued keys`,
+      );
+    }
+    return listen(...args);
+  };
+}
+
+function hostOf(args: readonly unknown[]): string | null {
+  const [first, second] = args;
+  if (typeof first === 'object' && first !== null) {
+    const options = first as { host?: unknown; path?: unknown };
+    if (typeof options.path === 'string') return null;
+    return typeof options.host === 'string' ? options.host : null;
+  }
+  if (typeof second === 'object' && second !== null) {
+    const options = second as { host?: unknown };
+    return typeof options.host === 'string' ? options.host : null;
+  }
+  return typeof second === 'string' ? second : null;
+}
+
+function resolveCaller(req: IncomingMessage, mode: AuthMode, db: Db): Caller | null {
+  if (mode === 'development') return DEVELOPMENT_CALLER;
+  const header = req.headers.authorization;
+  const outcome = authenticate(db, typeof header === 'string' ? header : undefined);
+  return outcome.ok ? outcome.caller : null;
+}
+
+function outOfScope(res: ServerResponse, caller: Caller, companyId: string): void {
+  writeJson(res, 403, {
+    error: 'forbidden',
+    reason: 'company_out_of_scope',
+    message: `this key is not scoped to company ${companyId}`,
+    companyId,
+    companyScope: caller.companies,
+  });
+}
+
+/** `true` when the response has already been written. */
+function denyRole(res: ServerResponse, caller: Caller, section: Section, companyId: string | null): boolean {
+  if (permits(section, caller.role)) return false;
+  writeJson(res, 403, {
+    error: 'forbidden',
+    reason: 'role_not_permitted',
+    message: `the ${caller.role} role may not read ${section === 'company' ? 'the company record' : section}`,
+    route: section,
+    ...(companyId === null ? {} : { companyId }),
+    role: caller.role,
+    permittedRoles: ACCESS[section],
+  });
+  return true;
 }
 
 async function health(options: ApiOptions, startedAt: number): Promise<Record<string, unknown>> {
@@ -336,6 +548,7 @@ async function handleEvidence(
   model: ReadModel,
   evidence: EvidenceStore,
   digest: string,
+  caller: Caller,
 ): Promise<void> {
   const settlement = model.settlement(digest);
   if (!settlement) {
@@ -352,11 +565,24 @@ async function handleEvidence(
 
   const stored = evidence.get(digest);
   if (!stored.ok) {
+    // A record that will not decrypt is not a settlement whose evidence disagrees with the
+    // chain; it is this service failing to read its own store. That is a 500 with the reason,
+    // never a 409, and never partial plaintext.
+    if (stored.code === 'decrypt_failed' || stored.code === 'key_unknown' || stored.code === 'key_missing') {
+      writeJson(res, 500, {
+        error: 'evidence_undecryptable',
+        settlement,
+        reason: stored.reason,
+        code: stored.code,
+      });
+      return;
+    }
     // 409, not 404: the settlement exists onchain, the evidence does not match it.
     writeJson(res, 409, {
       error: 'evidence_mismatch',
       settlement,
       reason: stored.reason,
+      access: access(caller),
     });
     return;
   }
@@ -369,6 +595,7 @@ async function handleEvidence(
         settlement,
         onchain: onchainRecord,
         reason: committed.reason,
+        access: access(caller),
       });
       return;
     }
@@ -402,15 +629,18 @@ async function handleEvidence(
           },
         }
       : {}),
-    // The offchain context: what was read, why, and what was decided.
+    // The offchain context: what was read, why, and what was decided. `keyId` names the key
+    // that sealed the stored copy, so a record's rotation state is visible from the API.
     offchain: {
       contextHash: stored.evidence!.contextHash,
       policyVersion: stored.evidence!.policyVersion,
       source: stored.evidence!.source,
       storedAt: stored.evidence!.storedAt,
+      keyId: stored.evidence!.keyId,
       context: stored.evidence!.context,
     },
     verified: true,
+    access: access(caller),
   });
 }
 
@@ -420,6 +650,7 @@ async function handleRun(
   options: ApiOptions,
   model: ReadModel,
   companyId: string,
+  caller: Caller,
 ): Promise<void> {
   if (!options.runtimeUrl) {
     writeJson(res, 503, {
@@ -480,7 +711,11 @@ async function handleRun(
     return;
   }
 
-  res.writeHead(response.status, { 'content-type': 'application/json; charset=utf-8' });
+  res.writeHead(response.status, {
+    'content-type': 'application/json; charset=utf-8',
+    'access-control-allow-origin': '*',
+    'x-fisc-role': caller.role,
+  });
   res.end(text);
 }
 
@@ -513,10 +748,17 @@ function notFound(res: ServerResponse, what: string): void {
   writeJson(res, 404, { error: 'not_found', message: `${what} is not indexed` });
 }
 
-export function writeJson(res: ServerResponse, status: number, body: unknown): void {
+export function writeJson(
+  res: ServerResponse,
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {},
+): void {
   const payload = JSON.stringify(body, (_key, value) => (typeof value === 'bigint' ? value.toString() : value), 2);
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*' });
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'access-control-allow-origin': '*',
+    ...headers,
+  });
   res.end(payload);
 }
-
-export { rfc3339, all };

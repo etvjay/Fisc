@@ -16,12 +16,62 @@ export function openDatabase(path: string): Db {
     | undefined;
   if (!row) {
     db.prepare('INSERT INTO meta(key, value) VALUES(?, ?)').run('schema_version', String(SCHEMA_VERSION));
-  } else if (Number(row.value) !== SCHEMA_VERSION) {
-    throw new Error(
-      `projection schema is version ${row.value}, this build expects ${SCHEMA_VERSION}; reindex into a fresh file`,
-    );
+    return db;
+  }
+
+  const version = Number(row.value);
+  if (version !== SCHEMA_VERSION) {
+    const migrated = migrate(db, version);
+    if (!migrated) {
+      throw new Error(
+        `projection schema is version ${row.value}, this build expects ${SCHEMA_VERSION}; reindex into a fresh file`,
+      );
+    }
   }
   return db;
+}
+
+/**
+ * Forward migrations that lose nothing. A schema change that cannot preserve the rows already
+ * stored is not migrated here — it throws and asks for a reindex, because a silent downgrade of
+ * an audit trail is worse than a loud failure.
+ */
+function migrate(db: Db, from: number): boolean {
+  if (from === 5) {
+    // Schema 6 seals evidence at rest. Existing rows keep their plaintext in `context`;
+    // `pnpm reencrypt` seals them, so nothing written under schema 5 becomes unreadable.
+    db.exec(`
+      CREATE TABLE evidence_contexts_v6 (
+        settlement_digest TEXT PRIMARY KEY,
+        context_hash      TEXT NOT NULL,
+        context           TEXT,
+        ciphertext        TEXT,
+        iv                TEXT,
+        tag               TEXT,
+        key_id            TEXT,
+        policy_version    TEXT,
+        source            TEXT NOT NULL,
+        stored_at         TEXT NOT NULL
+      );
+      INSERT INTO evidence_contexts_v6(settlement_digest, context_hash, context, policy_version, source, stored_at)
+        SELECT settlement_digest, context_hash, context, policy_version, source, stored_at FROM evidence_contexts;
+      DROP TABLE evidence_contexts;
+      ALTER TABLE evidence_contexts_v6 RENAME TO evidence_contexts;
+      CREATE TABLE IF NOT EXISTS api_keys (
+        key_id     TEXT PRIMARY KEY,
+        label      TEXT,
+        role       TEXT NOT NULL,
+        companies  TEXT NOT NULL,
+        address    TEXT,
+        token_hash TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        revoked_at TEXT
+      );
+      UPDATE meta SET value = '${SCHEMA_VERSION}' WHERE key = 'schema_version';
+    `);
+    return true;
+  }
+  return false;
 }
 
 /**

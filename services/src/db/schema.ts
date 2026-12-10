@@ -15,7 +15,7 @@
  * exactly the rows it invalidated and no others.
  */
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export const DDL = `
 PRAGMA journal_mode = WAL;
@@ -283,13 +283,36 @@ CREATE TABLE IF NOT EXISTS mandate_recipients (
 -- Offchain evidence context, stored by the evidence service and keyed by settlement digest.
 -- The onchain Evidence record is the authority for the commitment; this is the document
 -- that must hash to it, and the service refuses to serve a mismatch.
+--
+-- The document is sealed with AES-256-GCM: ciphertext/iv/tag are base64, and key_id names
+-- the key that sealed it so a rotation can re-key one record at a time. context_hash is the
+-- hash of the PLAINTEXT, computed before encryption, because that is the value the chain
+-- committed to. context holds plaintext only for rows written before schema 6; the
+-- reencrypt command seals them and clears it.
 CREATE TABLE IF NOT EXISTS evidence_contexts (
   settlement_digest TEXT PRIMARY KEY,
   context_hash      TEXT NOT NULL,
-  context           TEXT NOT NULL,
+  context           TEXT,
+  ciphertext        TEXT,
+  iv                TEXT,
+  tag               TEXT,
+  key_id            TEXT,
   policy_version    TEXT,
   source            TEXT NOT NULL,
   stored_at         TEXT NOT NULL
+);
+
+-- Bearer-token API keys. The token itself is never stored: token_hash is the SHA-256 of a
+-- 256-bit random token, which is enough because there is nothing to brute-force.
+CREATE TABLE IF NOT EXISTS api_keys (
+  key_id     TEXT PRIMARY KEY,
+  label      TEXT,
+  role       TEXT NOT NULL,
+  companies  TEXT NOT NULL,
+  address    TEXT,
+  token_hash TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  revoked_at TEXT
 );
 `;
 

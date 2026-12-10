@@ -12,13 +12,19 @@ them. The API surface is `docs/INTERFACES.md` section 8, documented in [`../docs
 
 ```bash
 pnpm install
-FISC_DB=.data/fisc.sqlite pnpm index     # backfill from block 5354230, then catch up
-FISC_DB=.data/fisc.sqlite pnpm serve     # Company API on http://127.0.0.1:8788
-pnpm verify                              # typecheck + 39 tests, no network
+pnpm keygen                                          # evidence keyring, 0600, refuses to overwrite
+FISC_DB=.data/fisc.sqlite pnpm index                 # backfill from block 5354230, then catch up
+pnpm key issue --company 1 --role controller         # one API key; the token is printed once
+FISC_DB=.data/fisc.sqlite pnpm serve                 # Company API on http://127.0.0.1:8788
+pnpm verify                                          # typecheck + 104 tests, no network
 ```
 
-`pnpm index` prints the windows it read and the cursor it reached. Neither command needs a key: every
-chain call is a read.
+`pnpm index` prints the windows it read and the cursor it reached. No chain key is read and none is
+needed: every chain call is a read.
+
+The API requires a bearer token on every route. A local console session that does not want to
+manage keys starts the server with `FISC_AUTH=development` — it serves anonymously and refuses to
+bind to anything but loopback.
 
 ## The three properties worth checking
 
@@ -45,8 +51,9 @@ may happen.
 | `src/indexer/` | Event decoding, the projection fold, and the cursor/reorg logic |
 | `src/abi/` | The event table. v1 signatures are checked against real topic0s from the live chain; v2 only where `INTERFACES.md` states them exactly |
 | `src/db/` | SQLite schema via `node:sqlite` — no native build |
-| `src/api/` | The read model and the HTTP surface |
-| `src/evidence/` | Context storage keyed by settlement digest, verified on read |
+| `src/api/` | The read model, the HTTP surface, and the field-scoping layer (`scope.ts`) |
+| `src/auth/` | API keys (issued, hashed, revoked) and the role/route matrix |
+| `src/evidence/` | Context storage keyed by settlement digest, sealed with AES-256-GCM, verified on read |
 | `fixtures/` | Real logs recorded from Aevum testnet, so the offline suite folds real events |
 | `scripts/record-fixture.ts` | How the fixtures were produced |
 
@@ -58,9 +65,34 @@ may happen.
   no v2 `PaymentSettled` is registered. Such logs would be stored raw and counted in
   `unrecognizedEvents` rather than decoded against a guessed layout.
 
+## Offchain security
+
+Two controls, both at the layer that owns the data.
+
+**Access control is enforced at the router.** A key is issued by `pnpm key issue` for one role
+(`worker`, `auditor`, `investor`, `counterparty`, `controller`, `ops`) and one company scope, and is
+stored as the SHA-256 of a 256-bit token. Every route answers `401` without a valid key and `403`
+for an out-of-scope company or a role that may not read the route; `src/auth/policy.ts` holds the
+matrix and `test/auth.test.ts` holds it to the HTTP status codes. Every `200` carries an `access`
+block naming the key, role, scope and the fields that were removed.
+
+**Field scoping lives in the projection layer**, not in SQL and not in the console:
+`src/api/scope.ts` whitelists the fields each role receives, so a field added to a view is invisible
+to a role that was not given it. Workers and counterparties see only the obligations and approvals
+that pay the participant account their key names, and the company record is reduced to identity.
+Where `ParticipantRegistry` has a record for that account, `identity` names it; where it does not,
+the response says so rather than inferring an identity from an address.
+
+**Evidence is sealed at rest** with AES-256-GCM under a key from `FISC_EVIDENCE_KEY` or the keyring
+`pnpm keygen` writes. The plaintext hash is computed before encryption, so the onchain commitment
+still verifies; a record that will not decrypt is refused with `evidence_undecryptable` rather than
+served as bytes. Each row stores the `key_id` that sealed it, `pnpm rotate` adds a key,
+`pnpm reencrypt` seals existing rows under the active one, and records sealed under a retired key
+stay readable while the keyring still holds it.
+
 ## What this package does not do
 
-- No authentication or company-scoped authorisation. It binds to loopback and is a demo surface.
+- No user accounts. A key is the caller: one role, one company scope, no sessions.
 - No writes except `POST /companies/:id/run`, which forwards to the CFO runtime and refuses an answer
   that names a different company.
 - No accounting. It reports what the chain emitted; it does not decide whether an invoice was honest.
