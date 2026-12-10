@@ -539,6 +539,8 @@ check above.
 
 ## Documentation
 
+[`docs/ALIGNMENT.md`](docs/ALIGNMENT.md) is the clause-by-clause audit of the build against all six brief documents.
+
 | Topic | Document |
 |---|---|
 | The commands that check this project, and what each proves | [`docs/START_HERE.md`](docs/START_HERE.md) |

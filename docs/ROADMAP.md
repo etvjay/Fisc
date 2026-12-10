@@ -87,3 +87,8 @@ and tested are v2's, which is what runs.
 
 A dashboard. The interesting property here is that the contract refuses things, not that a page can
 draw a treasury balance. Any roadmap that starts with interface work is solving the wrong problem.
+
+## Conformance
+
+[`ALIGNMENT.md`](ALIGNMENT.md) checks this build against every normative statement in the six
+brief documents and separates what is deployed, what is code-only, and what is absent.

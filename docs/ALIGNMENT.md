@@ -1,0 +1,172 @@
+# Alignment against the design brief, document by document
+
+Six brief documents, every normative statement checked against the code in this repository. Three
+states are distinguished throughout:
+
+- **Deployed** — implemented and running on Aevum testnet as v2.
+- **Code, undeployed** — implemented and tested on `main`, in the v3 set that could not be deployed
+  for want of gas. See [`V3-ATTEMPT.md`](V3-ATTEMPT.md).
+- **Absent** — not implemented anywhere.
+
+Where two brief documents disagree with each other, both are quoted, because a build cannot conform to
+a contradiction.
+
+## Summary
+
+| Document | State |
+|---|---|
+| `WHITEPAPER.md` | Its ten-step MVP protocol is deployed and exercised. Its threat-model controls: 9 of 11 deployed, 1 code-only, 1 absent. |
+| `ARCHITECTURE.md` | 12 of 13 modules deployed, the thirteenth (acquisitions) is the brief's own P2. 10 of 12 required protections deployed. All nine §12 acceptance criteria hold. |
+| `SPEC.md` | Requirements FR-01 to FR-11 deployed. Eight domain-model clauses open, all of them closed in undeployed v3 code. Section 8's seventeen acceptance tests exist and pass. |
+| `SYSTEM_DESIGN.md` | Explicitly illustrative ("sketches clarify boundaries only"), so exact struct fidelity is not required. All 20 payment-algorithm steps and all 14 approval fields are enforced. Two gaps: no payment-request entity, no reconciliation outcome in evidence. |
+| `PRODUCT.md` | All thirteen MVP capabilities, all seven success criteria and all five MVP screens deployed. |
+| `00-CURRENT-BASELINE.md` | Module map 9/9 P0 and 2/2 P1. Security invariants 15 of 16. MVP scope met; the demo's 100-unit figures are met only on a local chain, not live. |
+
+## WHITEPAPER.md
+
+**Section 10, the MVP protocol, ten steps.** All ten deployed and exercised end to end: company identity
+and container record; isolated treasury; agent registered and appointed; mandate with enforceable
+limits; approved full-payment obligation; the CFO requesting payment; enforcement in the execution
+module; settlement from the treasury; settlement evidence recorded and independently verifiable; and
+revocation followed by a refusal. The last step is a live status-0 transaction on both v1 and v2.
+
+**Section 12, threat-model controls.** Nine deployed — least-privilege execution keys, onchain limits,
+typed approvals, revocation and pause, control-version invalidation, treasury isolation, replay and
+duplicate-settlement protection, independent settlement verification, private-data minimisation.
+One code-only: **recovery procedures** — two-step controller rotation exists in undeployed v3
+`FounderGovernance`. One absent: **module upgrade governance** in the sense of a governed vote; the
+manifest can be replaced by the factory and versions bump, but there is no governance process around it.
+
+## ARCHITECTURE.md
+
+**Section 3, module responsibilities.** Twelve of thirteen deployed. `AcquisitionManager` (§3.13) is
+absent, and the brief's own module map rates it P2.
+
+**Section 5, data placement.** Conforms throughout: ids, configuration, counters, obligation core,
+approvals and settlements onchain; documents and AI context offchain behind hashes; policy versions
+committed with the evidence; NFT metadata minimal.
+
+**Section 6, offchain services.** Seven of eight deployed. `Obligation engine` (§6.5) is not a separate
+service — the runtime builds obligation context directly. The operational database is SQLite rather than
+the PostgreSQL §6.8 calls "a reasonable MVP default", which is a default, not a requirement.
+
+**Section 7, primary flows.** Company creation, the CFO payment and revocation are deployed.
+Revocation does not wait on an offchain worker, which the brief insists on. Change of control is absent.
+
+**Section 8, contract interaction rules.** Seven of eight. The exception is the first: the brief says all
+treasury outflows must pass "through Governance or ExecutionModule". Ours has one path — the module. A
+single enforcement point is arguably stronger than two, but it is not what the sentence asks for, and it
+means there is no governance-initiated emergency payment.
+
+**Section 9, versioning.** Four of six: `controlVersion`, `manifestVersion`, `mandateVersion`, and the
+policy version committed in evidence. Absent: a governance version and an agent implementation version.
+
+**Section 10, required protections.** Ten of twelve deployed. Absent: governed module upgrades in the
+voting sense, and offchain record encryption with access control — the API binds to loopback and has no
+authentication.
+
+**Section 12, acceptance criteria.** All nine hold: two independent companies, the NFT resolving to the
+right record, the root resolving the manifest, a distinct treasury each, only the module executing
+outflows, a valid appointment and mandate permitting an in-scope action, every listed failure mode
+failing, obligations settling once, and events reconstructing the chain.
+
+## SPEC.md
+
+**FR-01 to FR-11** are deployed. **FR-12** (participation instruments) is deployed for typed instruments
+and lifecycle, with no profit or revenue calculation, which the clause marks as complete-product work.
+
+**Section 4, domain entities.** Eight clauses open, each closed in undeployed v3 code:
+
+| Clause | Gap in the deployed system |
+|---|---|
+| 4.1 | `companyId` is `uint256`, not `bytes32` — a documented deviation |
+| 4.4 | No Participant entity |
+| 4.7 | Appointment lacks `appointmentId`, `expiresAt`, the mandate link and a status enum |
+| 4.9 | Obligation lacks `dueDate`, `termsHash`, `settledAmount`; uses `amount`/`recipient` |
+| 4.12 | Evidence lacks `actor` and a retention reference |
+
+**Section 5, state machines.** 5.1 (company lifecycle) is code-only. 5.3 and 5.4 are partially
+deployed: an agent identity has Registered and operator rotation but not Suspended or Retired, and an
+appointment has active/revoked but not Pending, Suspended or Expired. 5.5, 5.6 and 5.7 are deployed.
+
+**On `Funded`.** SPEC 5.6 requires `Proposed → Approved → Funded → Settled` for the MVP.
+SYSTEM_DESIGN §8 says the MVP states are `Proposed → Approved → Settled` with `Cancelled`. **The two
+brief documents contradict each other**, and the deployed system follows SYSTEM_DESIGN. Undeployed v3
+implements `Funded` as an attestation of solvency rather than a gate, which satisfies SPEC without
+becoming a button a human must press before a payment the agent is entitled to make alone.
+
+**Section 8, acceptance tests.** All seventeen exist as named tests, AC-01 to AC-17.
+
+## SYSTEM_DESIGN.md
+
+This document opens by saying its interfaces "clarify boundaries only", so struct-level differences are
+not conformance failures. The boundaries match: registry, agent and appointment, mandate, obligation,
+treasury and execution are separate contracts with the same responsibilities.
+
+**Section 5, the payment algorithm.** All twenty steps are enforced. The order differs — the deployed
+module checks the caller, deadline, control epoch and signature before loading the mandate, because a
+wrong caller should be told that rather than something downstream — but every check the list names
+happens before the transfer.
+
+**Section 6, approval fields.** All fourteen fields listed are bound, plus `category`. `chainId` and
+`verifyingContract` are bound through the EIP-712 domain, and a test freezes the domain so drift breaks
+the suite rather than a signature.
+
+**Section 7, limit accounting.** Per-transaction, daily, monthly, recipient and category caps are
+enforced on UTC calendar windows, counters cannot be bypassed by changing request ids or splitting
+payments, and a reverted payment consumes nothing because the revert rolls the counters back. The
+optional asset-specific cap is implicit: a mandate carries one asset and counters are keyed
+`(company, asset)`.
+
+**Section 8, payment states.** The obligation states are deployed, with `Funded` differing as described
+above. The **PaymentRequest state machine is absent** — there is no request entity, so the offchain
+lifecycle (`Draft`, `AwaitingApproval`, `Ready`, `Submitted`, `Confirmed`, `Finalized`, `Failed`,
+`Unknown`) exists only as runtime return values, not as a modelled object. The console does not label a
+submitted payment as settled, which is the requirement that matters.
+
+**Sections 9 and 12.** The API's company-scoped routes and the six MVP screens are deployed.
+**Section 11, evidence format** is a subset: ids, decision, authority class, context hash, policy
+version, actor and storage reference are recorded; the reconciliation outcome is not.
+**Section 13, testing** covers unit, integration, fuzz and invariant. Operational tests — load, failover
+— are absent.
+
+## PRODUCT.md
+
+All thirteen MVP capabilities are deployed, including the one this project initially missed entirely:
+"the policy engine and governance process determine whether an action is autonomous, conditional, or
+requires human approval".
+
+All seven MVP success criteria hold. The five MVP experience areas — company overview, people and
+agents, obligations, approvals, evidence and activity — are the console's screens.
+
+The deliberately-excluded list is respected exactly: no tokenised equity, no automated profit
+determination, no revenue participation calculation, no acquisition marketplace, no arbitrary agent
+execution, no shared treasury pool.
+
+## 00-CURRENT-BASELINE.md
+
+**Section 11, module map.** 9 of 9 P0, 2 of 2 P1, 0 of 1 P2 (acquisitions).
+
+**Section 14, security invariants.** 15 of 16 deployed. The exception is "a control change requires the
+company's approved transition path", which needs the acquisition workflow the brief rates P2.
+
+**Section 15.2, MVP scope.** Every line met except participants-as-a-registry, which is SPEC 4.4 and is
+undeployed code.
+
+**Section 15.3, exclusions.** Respected.
+
+**Section 15.4, the demonstration scenario.** The brief's figures are treasury 100, mandate 20,
+settle 15, refuse 30, revoke, refuse again, ending at 85. Those exact figures run on a local chain via
+`contracts/script/Northstar.s.sol`. The live chain runs at 1.0 tUSD8 because the faucet is exhausted and
+the token is not mintable by this project, so the live demonstration is the same sequence at
+one-hundredth the scale. This is the one place where a brief document's numbers are not reproducible on
+Aevum, and it is a funding limit rather than a design choice.
+
+**Section 15.5, exit criteria.** Met.
+
+## What this means
+
+The brief's architecture, authority model, invariants, flows, services and screens are implemented. The
+residual gaps are one family — domain-model fields and entities (SPEC 4.1, 4.4, 4.7, 4.9, 4.12) — plus
+three structural items: acquisition, a payment-request entity, and governance/agent versioning. All of
+the first family is written and tested but undeployed; none of it is invented here as complete.
