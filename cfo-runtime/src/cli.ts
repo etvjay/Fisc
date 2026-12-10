@@ -343,8 +343,8 @@ async function demo(evidenceDir: string): Promise<number> {
     console.log(c('red', `authority evidence chain broken at ${authorityCheck.brokenAt}`));
     return 1;
   }
-  const commitments = meridian.evidenceRegistry as { records?: unknown[] } | undefined;
-  console.log(`evidence commitments submitted: ${commitments?.records?.length ?? 0}`);
+  const onchainRecords = meridian.module.evidence?.length ?? 0;
+  console.log(`EvidenceRegistry records the module would have written: ${onchainRecords}`);
   console.log(
     check.valid
       ? c('green', `hash chain valid — ${check.events} events`)

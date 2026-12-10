@@ -106,13 +106,23 @@ export interface EvidenceRecord {
 }
 
 /**
- * Write side of `EvidenceRegistry`. Only present when a registry is configured;
- * when it is absent the runtime keeps its local hash-chained trail and nothing
- * else, and says so rather than pretending a commitment was made.
+ * Denials, recorded onchain.
+ *
+ * `EvidenceRegistry.record` is execution-module-only, so the runtime never calls
+ * it. A settlement's record is written by `ExecutionModule.executePayment`
+ * itself, in the same transaction as the money. A refusal has no transaction to
+ * carry a log, so the module exposes `recordDenial`, which re-derives the reason
+ * and refuses to attest to a denial that would actually have settled.
+ *
+ * The upside of that shape is that the commitment is the contract's, not the
+ * runtime's claim about itself. The consequence, which this runtime states
+ * plainly, is that a denial can only be recorded when the runtime can produce a
+ * signature that class would accept — and for a conditional or human payment
+ * that means the controller's key.
  */
-export interface EvidenceRegistryClient {
-  /** `EvidenceRegistry.record(evidence)`. Returns the transaction hash. */
-  record(evidence: EvidenceRecord): Promise<Hex>;
+export interface EvidenceSubmitter {
+  /** `ExecutionModule.recordDenial(approval, signature)`. Returns the tx hash. */
+  recordDenial(approval: PaymentApproval, signature: Hex): Promise<Hex>;
 }
 
 export type ReceiptStatus = 'success' | 'reverted';
@@ -137,6 +147,12 @@ export interface ExecutionModuleClient {
   approvalDigest(approval: PaymentApproval): Promise<Hex>;
   /** `ExecutionModule.executePayment(approval, signature)`. Sent by the agent's key. */
   submitPayment(input: { approval: PaymentApproval; signature: Hex }): Promise<Hex>;
+  /**
+   * `ExecutionModule.recordDenial(approval, signature)`. v2 only; the module
+   * re-checks, reverts `DenialWouldSucceed` if the payment would settle, and
+   * otherwise writes `EvidenceRegistry` decision=2 and emits `PaymentDenied`.
+   */
+  recordDenial?(input: { approval: PaymentApproval; signature: Hex }): Promise<Hex>;
   /**
    * Returns `null` when it gives up waiting — a null is not a failure, it is an
    * unknown, and the executor must treat it as such.

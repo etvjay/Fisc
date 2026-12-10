@@ -56,6 +56,10 @@ export interface ExecutorOptions {
   readonly pollIntervalMs?: number;
 }
 
+export type DenialOutcome =
+  | { readonly recorded: true; readonly txHash: `0x${string}` }
+  | { readonly recorded: false; readonly kind: 'skipped' | 'failed'; readonly reason: string };
+
 export interface AuthorizedPaymentForExecution {
   readonly mandateId: string;
   readonly requestId: `0x${string}`;
@@ -181,6 +185,60 @@ export class Executor {
       approvalDigest: digest,
       authorityClass: payment.authorityClass,
     };
+  }
+
+  /**
+   * Ask the module to record a refusal, which is the only path a denial has to
+   * an onchain commitment: `EvidenceRegistry.record` is module-only, and the
+   * module will not attest to a denial that would have settled.
+   *
+   * It needs an approval signed by the class's own key, because the module
+   * re-runs its gates before recording. Without that key — the normal case for
+   * a conditional or human payment in an autonomous runtime — nothing is sent
+   * and the caller is told why.
+   */
+  async recordDenial(payment: AuthorizedPaymentForExecution): Promise<DenialOutcome> {
+    if (!this.opts.module.recordDenial) {
+      return {
+        recorded: false,
+        kind: 'skipped',
+        reason: 'the execution module exposes no recordDenial (v1)',
+      };
+    }
+    const signer = this.signerFor(payment.authorityClass);
+    if (!signer) {
+      return {
+        recorded: false,
+        kind: 'skipped',
+        reason: `${payment.authorityClass} denial needs the controller's signature to be recorded onchain, and this runtime holds no controller key`,
+      };
+    }
+    try {
+      const live = await this.opts.approvalContext(payment.mandateId);
+      const approval: PaymentApproval = {
+        companyId: this.opts.companyId,
+        controlVersion: live.controlVersion,
+        treasury: this.opts.treasury,
+        requestId: payment.requestId,
+        obligationId: toUint256(payment.obligationId),
+        recipient: payment.recipient,
+        asset: payment.asset,
+        amount: payment.amount,
+        ...(this.opts.approvalShape === 'v2' && payment.category
+          ? { category: payment.category }
+          : {}),
+        mandateId: toUint256(payment.mandateId),
+        mandateVersion: live.mandateVersion,
+        nonce: live.nonce,
+        deadline: payment.deadline,
+      };
+      const digest = await this.opts.module.approvalDigest(approval);
+      const signature = await signer.sign(digest);
+      const txHash = await this.opts.module.recordDenial({ approval, signature });
+      return { recorded: true, txHash };
+    } catch (err) {
+      return { recorded: false, kind: 'failed', reason: (err as Error).message };
+    }
   }
 
   /**

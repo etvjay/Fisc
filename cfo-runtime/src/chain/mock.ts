@@ -14,7 +14,6 @@ import type {
   ChainReader,
   Clock,
   EvidenceRecord,
-  EvidenceRegistryClient,
   ExecutionModuleClient,
   PaymentApproval,
   TxReceipt,
@@ -377,27 +376,7 @@ export interface CompanyFixture {
   }[];
 }
 
-/**
- * A stand-in for `EvidenceRegistry`. It keeps every commitment so a test can
- * assert what would have gone onchain, and can be told to fail so the runtime's
- * honest `evidence.failed` path is exercised.
- */
-export class MockEvidenceRegistry implements EvidenceRegistryClient {
-  readonly records: EvidenceRecord[] = [];
-  private readonly fail: boolean;
 
-  constructor(opts: { fail?: boolean } = {}) {
-    this.fail = opts.fail ?? false;
-  }
-
-  async record(evidence: EvidenceRecord): Promise<Hex> {
-    if (this.fail) throw new Error('EvidenceRegistry reverted: NotExecutionModule');
-    this.records.push(evidence);
-    return `0x${sha256(`evidence:${evidence.settlementDigest}:${this.records.length}`)
-      .replace('sha256:', '')
-      .slice(0, 64)}` as Hex;
-  }
-}
 
 function scale(amount: string, asset: Asset): string {
   const [whole = '0', frac = ''] = amount.split('.');
@@ -419,18 +398,27 @@ export class MockExecutionModule implements ExecutionModuleClient {
   readonly scriptedReverts: ReadonlyMap<string, string>;
   readonly hang: boolean;
   readonly submitted: { approval: PaymentApproval; signature: Hex; txHash: Hex }[] = [];
+  /** What `EvidenceRegistry` would hold: the module writes both decisions. */
+  readonly evidence: EvidenceRecord[] = [];
   private readonly usedNonces = new Set<string>();
   private nonce = 0;
+
+  private readonly failDenialRecord: boolean;
 
   constructor(
     chain: MockChain,
     clock: Clock,
-    opts: { reverts?: ReadonlyMap<string, string>; hang?: boolean } = {},
+    opts: {
+      reverts?: ReadonlyMap<string, string>;
+      hang?: boolean;
+      failDenialRecord?: boolean;
+    } = {},
   ) {
     this.chain = chain;
     this.clock = clock;
     this.scriptedReverts = opts.reverts ?? new Map();
     this.hang = opts.hang ?? false;
+    this.failDenialRecord = opts.failDenialRecord ?? false;
   }
 
   /** Mirrors `ExecutionModule.approvalDigest`: a deterministic stand-in for keccak. */
@@ -527,6 +515,25 @@ export class MockExecutionModule implements ExecutionModuleClient {
       txHash,
       settledAt: this.clock.now(),
     });
+    // `executePayment` writes the settlement's EvidenceRegistry record itself,
+    // in the same transaction as the money. The mock does the same so the
+    // runtime's evidence path is exercised against the real shape.
+    this.evidence.push({
+      settlementDigest: digest,
+      companyId: approval.companyId,
+      obligationId: approval.obligationId,
+      requestId: approval.requestId,
+      contextHash: `0x${sha256(`context:${obligationId}:${digest}`).replace('sha256:', '').slice(0, 64)}` as Hex,
+      policyVersion: `0x${sha256('policy').replace('sha256:', '').slice(0, 64)}` as Hex,
+      decision: 1,
+      authorityClass:
+        approval.amount <= mandate.autonomousLimit
+          ? 1
+          : approval.amount <= mandate.conditionalLimit
+            ? 2
+            : 3,
+      recordedAt: this.clock.now(),
+    });
     return { status: 'success', blockNumber: this.clock.now(), settlementId };
   }
 
@@ -540,6 +547,81 @@ export class MockExecutionModule implements ExecutionModuleClient {
       if (signature === signatureFor(candidate, digest)) return candidate;
     }
     return undefined;
+  }
+
+  /**
+   * `ExecutionModule.recordDenial`. Re-derives the refusal and refuses to attest
+   * to a denial that would have settled — the same `DenialWouldSucceed` guard
+   * the contract has, because a denial record is evidence only if it is true.
+   */
+  async recordDenial(input: { approval: PaymentApproval; signature: Hex }): Promise<Hex> {
+    if (this.failDenialRecord) throw new Error('EvidenceRegistry reverted: NotExecutionModule');
+    const { approval, signature } = input;
+    const digest = await this.approvalDigest(approval);
+    const wouldSettle = await this.wouldSettle(approval, signature, digest);
+    if (wouldSettle === null) throw new Error('DenialWouldSucceed');
+
+    const obligationId = approval.obligationId.toString();
+    if (this.evidence.some((e) => e.settlementDigest === digest)) {
+      throw new Error('AlreadyRecorded');
+    }
+    this.evidence.push({
+      settlementDigest: digest,
+      companyId: approval.companyId,
+      obligationId: approval.obligationId,
+      requestId: approval.requestId,
+      contextHash: `0x${sha256(`context:${obligationId}:${digest}`).replace('sha256:', '').slice(0, 64)}` as Hex,
+      policyVersion: `0x${sha256('policy').replace('sha256:', '').slice(0, 64)}` as Hex,
+      decision: 2,
+      authorityClass:
+        this.chain === undefined
+          ? 0
+          : approval.amount <= this.chain.state.mandate.autonomousLimit
+            ? 1
+            : approval.amount <= this.chain.state.mandate.conditionalLimit
+              ? 2
+              : 3,
+      recordedAt: this.clock.now(),
+    });
+    return `0x${sha256(`denial:${digest}:${this.evidence.length}`).replace('sha256:', '').slice(0, 64)}` as Hex;
+  }
+
+  /** The revert reason this payment would hit, or null when it would settle. */
+  private async wouldSettle(
+    approval: PaymentApproval,
+    signature: Hex,
+    digest: Hex,
+  ): Promise<string | null> {
+    const mandate = this.chain.state.mandate;
+    if (this.chain.state.halted) return 'CompanyHalted';
+    if (mandate.revoked) return 'MandateRevoked';
+    if (mandate.suspended) return 'MandateSuspended';
+    if (approval.controlVersion !== this.chain.state.controlVersion) return 'StaleControlVersion';
+    if (approval.deadline < this.clock.now()) return 'ApprovalExpired';
+    if (approval.amount > mandate.perTxCap) return 'PerTxCapExceeded';
+    const obligation = this.chain.state.obligations.find(
+      (o) => o.obligationId === approval.obligationId.toString(),
+    );
+    if (!obligation) return 'UnknownObligation';
+    if (obligation.status !== 'approved') return 'ObligationNotSettleable';
+    const paidBefore = this.chain.state.paidCount.get(approval.recipient.toLowerCase()) ?? 0n;
+    const signer = this.signerOf(signature, digest);
+    if (!signer) return 'InvalidApprovalSignature';
+    const fromAgent = signer.toLowerCase() === mandate.agent.toLowerCase();
+    if (fromAgent) {
+      if (approval.amount > mandate.autonomousLimit) return 'AuthorityClassMismatch';
+      if (paidBefore === 0n) return 'AutonomousRecipientNotPaid';
+    } else if (signer.toLowerCase() !== this.chain.state.controller.toLowerCase()) {
+      return 'InvalidApprovalSignature';
+    }
+    if (
+      approval.amount > mandate.conditionalLimit &&
+      obligation.createdBy !== undefined &&
+      obligation.createdBy.toLowerCase() !== this.chain.state.controller.toLowerCase()
+    ) {
+      return 'HumanRequiresControllerObligation';
+    }
+    return null;
   }
 
   /** Deterministic pseudo-hash, shaped like a real 32-byte transaction hash. */

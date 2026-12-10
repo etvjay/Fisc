@@ -174,6 +174,15 @@ describe('ABI — v2 changes the typehash, so the shape is explicit', () => {
     const names = event.inputs.map((i) => i.name);
     assert.ok(names.includes('authorityClass'));
     assert.ok(names.includes('category'));
+    // Order matters for topic/data decoding: authorityClass then category, and
+    // approvalDigest last, after nonce (ExecutionModule.sol at HEAD).
+    assert.deepEqual(names.slice(-5), [
+      'authorityClass',
+      'category',
+      'controlVersion',
+      'nonce',
+      'approvalDigest',
+    ]);
     const byName = new Map(event.inputs.map((i) => [i.name, i.type]));
     assert.equal(byName.get('authorityClass'), 'uint8');
     assert.equal(byName.get('category'), 'bytes32');
@@ -190,13 +199,31 @@ describe('ABI — v2 changes the typehash, so the shape is explicit', () => {
 });
 
 describe('ABI — the v2 mandate carries the two authority limits', () => {
-  test('the mandate tuple ends with autonomousLimit and conditionalLimit', () => {
+  test('the mandate tuple places the limits exactly where the struct does', () => {
     const fn = MANDATE_REGISTRY_ABI_V2.find(
       (e) => e.type === 'function' && e.name === 'mandateOf',
     ) as { outputs: readonly { components?: readonly { name: string }[] }[] };
+    // Copied from `contracts/src/MandateRegistry.sol`: the limits sit between
+    // `monthlyCap` and `validFrom`. A positional decode with a wrong order
+    // misreads every field after it without failing, which is why this is pinned.
     assert.deepEqual(
-      fn.outputs[0]!.components!.map((c) => c.name).slice(-2),
-      ['autonomousLimit', 'conditionalLimit'],
+      fn.outputs[0]!.components!.map((c) => c.name),
+      [
+        'mandateId',
+        'companyId',
+        'version',
+        'asset',
+        'perTxCap',
+        'dailyCap',
+        'monthlyCap',
+        'autonomousLimit',
+        'conditionalLimit',
+        'validFrom',
+        'validUntil',
+        'status',
+        'issuedAtControlVersion',
+        'createdAt',
+      ],
     );
   });
 

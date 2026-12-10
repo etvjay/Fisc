@@ -16,7 +16,7 @@ import type {
   RunReport,
   ViolationCode,
 } from '../domain/types.ts';
-import type { ChainReader, Clock, EvidenceRegistryClient, ExecutorLike } from './deps.ts';
+import type { AuthorizedPaymentForExecution, ChainReader, Clock, ExecutorLike } from './deps.ts';
 import { buildContext } from '../context/builder.ts';
 import { buildPrompt } from '../model/prompt.ts';
 import { parseModelOutput, SchemaError } from '../schema/intents.ts';
@@ -24,12 +24,7 @@ import { evaluate } from '../policy/engine.ts';
 import { ZERO_CATEGORY } from '../domain/constants.ts';
 import { POLICY_VERSION } from '../policy/version.ts';
 import type { EvidenceLog } from '../evidence/log.ts';
-import {
-  buildEvidenceRecord,
-  commitEvidence,
-  decisionDigest,
-  obligationContextHash,
-} from '../evidence/registry.ts';
+import { decisionDigest, noteDenialEvidence, obligationContextHash } from '../evidence/registry.ts';
 import { sha256 } from '../util/hash.ts';
 
 /**
@@ -59,8 +54,12 @@ export interface RunOptions {
   readonly executor?: ExecutorLike;
   readonly evidence: EvidenceLog;
   readonly clock: Clock;
-  /** Submits the Evidence commitment when configured; absent means local only. */
-  readonly evidenceRegistry?: EvidenceRegistryClient;
+  /**
+   * Whether this deployment has an `EvidenceRegistry`. A settlement's record is
+   * written by the module itself; this only decides whether the runtime asks the
+   * module to record denials too, so the trail does not claim a path it lacks.
+   */
+  readonly evidenceRegistryConfigured?: boolean;
   /** The company's onchain id, needed for the evidence record. */
   readonly companyId?: bigint;
   readonly maxObligations?: number;
@@ -381,6 +380,27 @@ async function processIntent(
     await options.evidence.recordExecution(options.runId, executed);
   }
 
+  /**
+   * A denial can only be recorded onchain through the module, which re-runs its
+   * own gates first — so it needs the exact payment this intent describes, not a
+   * summary of it. When there is no obligation to describe, there is nothing to
+   * ask the module about.
+   */
+  const refusalTarget: AuthorizedPaymentForExecution | undefined = obligation
+    ? {
+        mandateId: (mandate ?? options.mandate).mandateId,
+        requestId,
+        obligationId: obligation.obligationId,
+        asset: obligation.asset,
+        recipient: obligation.beneficiary,
+        amount: intent.amount,
+        category: obligation.category ?? ZERO_CATEGORY,
+        deadline: Math.min((mandate ?? options.mandate).validUntil, options.clock.now() + 900),
+        controlVersion,
+        authorityClass: decision.authorityClass,
+      }
+    : undefined;
+
   await commitDecisionEvidence({
     options,
     intent,
@@ -388,15 +408,22 @@ async function processIntent(
     requestId,
     contextHash,
     execution: executed.execution,
+    ...(refusalTarget ? { refusalTarget } : {}),
   });
 
   return executed;
 }
 
 /**
- * One commitment per decided obligation. An allowed payment is keyed by the
- * EIP-712 digest the contract verified; a denial by the digest of the decision,
- * because no transaction exists for it.
+ * Evidence for one decided obligation.
+ *
+ * A settlement's record is written by the module during `executePayment`, keyed
+ * by the approval digest it verified — the runtime writes down the key and says
+ * who wrote the record. A denial has no transaction, so the module's
+ * `recordDenial` is the only path to an onchain commitment, and it needs a
+ * signature the class would accept; when this runtime cannot produce one the
+ * trail records `evidence.skipped` with that reason, so "not recorded" is never
+ * confused with "recorded".
  */
 async function commitDecisionEvidence(input: {
   options: ProcessOptions;
@@ -405,38 +432,91 @@ async function commitDecisionEvidence(input: {
   requestId: Hex;
   contextHash: Hex;
   execution?: ExecutionResult;
+  refusalTarget?: AuthorizedPaymentForExecution;
 }): Promise<void> {
   const { options, decision } = input;
-  const settlementDigest =
-    input.execution?.approvalDigest && decision.allowed
-      ? input.execution.approvalDigest
-      : decisionDigest({
-          companyId: options.companyId,
-          obligationId: input.intent.obligationId,
-          contextHash: input.contextHash,
-          policyVersion: POLICY_VERSION,
-          decision,
-        });
 
-  const evidenceRecord = buildEvidenceRecord({
-    settlementDigest,
+  if (decision.allowed) {
+    const digest = input.execution?.approvalDigest;
+    if (digest) {
+      await options.evidence.append('evidence.onchain', options.runId, {
+        obligationId: input.intent.obligationId,
+        settlementDigest: digest,
+        decision: 1,
+        authorityClass: decision.authorityClass,
+        contextHash: input.contextHash,
+        policyVersion: POLICY_VERSION,
+        note: 'EvidenceRegistry record written by ExecutionModule.executePayment in the settlement transaction',
+      });
+      return;
+    }
+    // Authorised but never signed: there is no settlement digest to key on.
+    await options.evidence.append('evidence.skipped', options.runId, {
+      obligationId: input.intent.obligationId,
+      decision: 1,
+      authorityClass: decision.authorityClass,
+      reason: 'the payment was authorised but not executed, so the module wrote no evidence record',
+    });
+    return;
+  }
+
+  const digest = decisionDigest({
     companyId: options.companyId,
-    obligationId: /^\d+$/.test(input.intent.obligationId)
-      ? BigInt(input.intent.obligationId)
-      : 0n,
-    requestId: input.requestId,
+    obligationId: input.intent.obligationId,
     contextHash: input.contextHash,
     policyVersion: POLICY_VERSION,
     decision,
-    recordedAt: options.clock.now(),
   });
 
-  await commitEvidence({
-    registry: options.evidenceRegistry,
-    evidence: evidenceRecord,
+  if (!options.evidenceRegistryConfigured) {
+    await noteDenialEvidence({
+      log: options.evidence,
+      runId: options.runId,
+      obligationId: input.intent.obligationId,
+      digest,
+      outcome: {
+        kind: 'skipped',
+        reason: 'no EvidenceRegistry is configured; only the local hash-chained trail exists',
+      },
+    });
+    return;
+  }
+
+  if (!options.executor?.recordDenial) {
+    await noteDenialEvidence({
+      log: options.evidence,
+      runId: options.runId,
+      obligationId: input.intent.obligationId,
+      digest,
+      outcome: { kind: 'skipped', reason: 'the execution module exposes no recordDenial (v1)' },
+    });
+    return;
+  }
+
+  if (!input.refusalTarget) {
+    await noteDenialEvidence({
+      log: options.evidence,
+      runId: options.runId,
+      obligationId: input.intent.obligationId,
+      digest,
+      outcome: {
+        kind: 'skipped',
+        reason: 'no obligation was read, so there is no payment the module could refuse to attest',
+      },
+    });
+    return;
+  }
+  const result = await options.executor.recordDenial(input.refusalTarget);
+  await noteDenialEvidence({
     log: options.evidence,
     runId: options.runId,
     obligationId: input.intent.obligationId,
+    digest,
+    outcome: result.recorded
+      ? { kind: 'recorded', txHash: result.txHash }
+      : result.kind === 'skipped'
+        ? { kind: 'skipped', reason: result.reason }
+        : { kind: 'failed', reason: result.reason },
   });
 }
 

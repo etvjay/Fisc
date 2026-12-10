@@ -11,8 +11,6 @@ import type {
   ApprovalContext,
   ApprovalSigner,
   ChainReader,
-  EvidenceRecord,
-  EvidenceRegistryClient,
   ExecutionModuleClient,
   PaymentApproval,
   TxReceipt,
@@ -225,11 +223,10 @@ export const PAYMENT_APPROVAL_COMPONENTS_V2 = [
 ] as const;
 
 /**
- * `MandateRegistry.mandateOf` with the two authority limits. INTERFACES.md §2
- * adds the fields without fixing their position in the tuple, so this build
- * appends them after the v1 fields and says so: **unverified against a deployed
- * v2 contract** until the contracts thread lands it. The field names are what
- * the runtime reads; only the position is provisional.
+ * `MandateRegistry.mandateOf`, read from `contracts/src/MandateRegistry.sol` at
+ * HEAD: the two authority limits sit between `monthlyCap` and `validFrom`, not
+ * appended at the end. Field order is positional in an ABI decode, so this is
+ * copied from the struct rather than from prose.
  */
 export const MANDATE_REGISTRY_ABI_V2 = [
   {
@@ -249,13 +246,13 @@ export const MANDATE_REGISTRY_ABI_V2 = [
           { name: 'perTxCap', type: 'uint256' },
           { name: 'dailyCap', type: 'uint256' },
           { name: 'monthlyCap', type: 'uint256' },
+          { name: 'autonomousLimit', type: 'uint256' },
+          { name: 'conditionalLimit', type: 'uint256' },
           { name: 'validFrom', type: 'uint64' },
           { name: 'validUntil', type: 'uint64' },
           { name: 'status', type: 'uint8' },
           { name: 'issuedAtControlVersion', type: 'uint256' },
           { name: 'createdAt', type: 'uint64' },
-          { name: 'autonomousLimit', type: 'uint256' },
-          { name: 'conditionalLimit', type: 'uint256' },
         ],
       },
     ],
@@ -460,6 +457,35 @@ export const EXECUTION_MODULE_ABI_V2 = [
   },
   ...PAID_COUNT_ABI,
   {
+    type: 'function',
+    name: 'recordDenial',
+    stateMutability: 'nonpayable',
+    inputs: [
+      { name: 'approval', type: 'tuple', components: PAYMENT_APPROVAL_COMPONENTS_V2 },
+      { name: 'signature', type: 'bytes' },
+    ],
+    outputs: [{ name: 'reason', type: 'bytes4' }],
+  },
+  {
+    type: 'function',
+    name: 'policyVersion',
+    stateMutability: 'view',
+    inputs: [],
+    outputs: [{ type: 'bytes32' }],
+  },
+  {
+    type: 'event',
+    name: 'PaymentDenied',
+    inputs: [
+      { name: 'companyId', type: 'uint256', indexed: true },
+      { name: 'obligationId', type: 'uint256', indexed: true },
+      { name: 'requestId', type: 'bytes32', indexed: true },
+      { name: 'authorityClass', type: 'uint8', indexed: false },
+      { name: 'reason', type: 'bytes4', indexed: false },
+      { name: 'approvalDigest', type: 'bytes32', indexed: false },
+    ],
+  },
+  {
     type: 'event',
     name: 'PaymentSettled',
     inputs: [
@@ -472,10 +498,10 @@ export const EXECUTION_MODULE_ABI_V2 = [
       { name: 'recipient', type: 'address', indexed: false },
       { name: 'asset', type: 'address', indexed: false },
       { name: 'amount', type: 'uint256', indexed: false },
-      { name: 'controlVersion', type: 'uint256', indexed: false },
-      { name: 'nonce', type: 'uint256', indexed: false },
       { name: 'authorityClass', type: 'uint8', indexed: false },
       { name: 'category', type: 'bytes32', indexed: false },
+      { name: 'controlVersion', type: 'uint256', indexed: false },
+      { name: 'nonce', type: 'uint256', indexed: false },
       { name: 'approvalDigest', type: 'bytes32', indexed: false },
     ],
   },
@@ -998,6 +1024,20 @@ export async function createLiveClients(config: AdapterConfig): Promise<{
         args: [toApprovalArgs(approval), signature],
       });
     },
+    ...(isV2
+      ? {
+          async recordDenial({ approval, signature }: { approval: PaymentApproval; signature: Hex }) {
+            // Asked of the module, never of the registry: a denial has no
+            // transaction to carry a log, and the registry is module-only.
+            return wallet.writeContract({
+              address: config.addresses.executionModule,
+              abi: moduleAbi,
+              functionName: 'recordDenial',
+              args: [toApprovalArgs(approval), signature],
+            });
+          },
+        }
+      : {}),
     async waitForReceipt(txHash, opts): Promise<TxReceipt | null> {
       try {
         const receipt = await publicClient.waitForTransactionReceipt({
@@ -1072,7 +1112,10 @@ export async function createLiveClients(config: AdapterConfig): Promise<{
  */
 function toApprovalArgs(approval: PaymentApproval) {
   return {
-    ...(approval.category !== undefined ? { category: approval.category } : {}),
+    // Always present: viem serialises a tuple by its ABI components and ignores
+    // keys the ABI does not name, so the v1 shape is unaffected while the v2
+    // shape always has a value. The v1 codec never sets it, so it is zero.
+    category: approval.category ?? (`0x${'00'.repeat(32)}` as Hex),
     companyId: approval.companyId,
     controlVersion: approval.controlVersion,
     treasury: approval.treasury,
@@ -1094,59 +1137,3 @@ function toApprovalArgs(approval: PaymentApproval) {
  * approval sent to a v1 module hashes a different typehash and the signature
  * will not recover. `abiVersion` on the config is that choice, made once.
  */
-
-/**
- * Write side of `EvidenceRegistry`, when the deployment has one. Uploading a
- * commitment is one transaction per decided obligation: it is deliberately not
- * batched, so a failed commitment is attributable to a single decision.
- */
-export async function createEvidenceRegistry(config: {
-  rpcUrl: string;
-  chainId: number;
-  address: Address;
-  agentPrivateKey: Hex;
-}): Promise<EvidenceRegistryClient> {
-  let viem: typeof import('viem');
-  let accounts: typeof import('viem/accounts');
-  try {
-    viem = await import('viem');
-    accounts = await import('viem/accounts');
-  } catch {
-    throw new Error('evidence submission needs viem: run `pnpm add viem`');
-  }
-  const { createWalletClient, http, defineChain } = viem;
-  const chain = defineChain({
-    id: config.chainId,
-    name: `chain-${config.chainId}`,
-    nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
-    rpcUrls: { default: { http: [config.rpcUrl] } },
-  });
-  const wallet = createWalletClient({
-    chain,
-    transport: http(config.rpcUrl),
-    account: accounts.privateKeyToAccount(config.agentPrivateKey),
-  });
-
-  return {
-    async record(evidence: EvidenceRecord) {
-      return wallet.writeContract({
-        address: config.address,
-        abi: EVIDENCE_REGISTRY_ABI,
-        functionName: 'record',
-        args: [
-          {
-            settlementDigest: evidence.settlementDigest,
-            companyId: evidence.companyId,
-            obligationId: evidence.obligationId,
-            requestId: evidence.requestId,
-            contextHash: evidence.contextHash,
-            policyVersion: evidence.policyVersion,
-            decision: evidence.decision,
-            authorityClass: evidence.authorityClass,
-            recordedAt: BigInt(evidence.recordedAt),
-          },
-        ],
-      });
-    },
-  };
-}

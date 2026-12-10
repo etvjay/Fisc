@@ -1,20 +1,24 @@
 import type { Address, AuthorityClass, Hex, ModelContext, Obligation, PolicyDecision } from '../domain/types.ts';
-import type { EvidenceRecord, EvidenceRegistryClient } from '../chain/types.ts';
+import type { EvidenceRecord } from '../chain/types.ts';
 import type { EvidenceLog } from './log.ts';
 import { canonicalJson, sha256 } from '../util/hash.ts';
 
 /**
  * Evidence, both halves of it.
  *
- * The local hash-chained trail in `evidence/` is the offchain half: it holds
- * the raw model output, the reasoning, the neutralised memos and the exact
- * figures. The onchain half is a commitment: a `contextHash` over the
- * obligation context the agent actually read, the `policyVersion` that judged
- * it, the decision, and the class. Publishing the hash keeps payroll context
- * private while making it impossible to rewrite after the fact.
+ * The onchain half belongs to the contract, not to this runtime: a settlement's
+ * `EvidenceRegistry` record is written by `ExecutionModule.executePayment` in the
+ * same transaction as the money, and a refusal is written by
+ * `ExecutionModule.recordDenial`, which re-derives the reason and refuses to
+ * attest to a denial that would have settled. The runtime cannot call
+ * `EvidenceRegistry` directly — it is execution-module-only — and it does not
+ * pretend otherwise.
  *
- * Denials are committed too. A refusal that exists only in a log is not
- * evidence that the refusal happened.
+ * The offchain half is the local hash-chained trail: the raw model output, the
+ * reasoning, the neutralised memos, the exact figures. This module builds the
+ * commitment the runtime would want onchain (a hash of the context the agent
+ * read and the ruleset that judged it) so the local trail is auditable on its
+ * own, and so the runtime can check its own numbers against the contract's.
  */
 
 const DECISION = { allowed: 1, denied: 2 } as const;
@@ -65,10 +69,10 @@ export function obligationContextHash(input: {
 }
 
 /**
- * The key a denial is filed under. There is no settlement digest for a payment
- * that was never submitted, so the digest of the decision itself takes its
- * place: deterministic over the decision's inputs, unique per (obligation,
- * context, ruleset).
+ * The digest the contract would key a denial under: the EIP-712 approval digest
+ * the module recomputes, or — when the runtime could not build an approval at
+ * all — a digest of the decision itself, so the local trail still has one key
+ * per decision.
  */
 export function decisionDigest(input: {
   companyId: bigint;
@@ -113,62 +117,42 @@ export function buildEvidenceRecord(input: {
   };
 }
 
-export interface EvidenceCommitResult {
-  readonly committed: boolean;
-  readonly txHash?: Hex;
-  readonly digest: Hex;
-  readonly error?: string;
-}
-
 /**
- * Submit a commitment when a registry is configured, and record the outcome in
- * the local trail either way.
- *
- * An evidence failure never changes a payment's outcome: the commitment is
- * written after the decision, and a settlement that already happened is not
- * undone by a failed bookkeeping call. What it does do is leave a visible
- * `evidence.failed` row, so "we tried and the chain refused" is distinguishable
- * from "we never tried".
+ * Record a denial's outcome in the local trail. The onchain attempt itself is
+ * made by the executor (it is the only component that builds and signs an
+ * approval); this only writes what happened, including when nothing could be
+ * attempted.
  */
-export async function commitEvidence(input: {
-  registry: EvidenceRegistryClient | undefined;
-  evidence: EvidenceRecord;
+export async function noteDenialEvidence(input: {
   log: EvidenceLog;
   runId: string;
   obligationId: string;
-}): Promise<EvidenceCommitResult> {
-  if (!input.registry) {
-    await input.log.append('evidence.skipped', input.runId, {
-      obligationId: input.obligationId,
-      settlementDigest: input.evidence.settlementDigest,
-      reason: 'no EvidenceRegistry is configured; only the local hash-chained trail exists',
-    });
-    return { committed: false, digest: input.evidence.settlementDigest };
-  }
-  try {
-    const txHash = await input.registry.record(input.evidence);
+  digest: Hex;
+  outcome:
+    | { kind: 'recorded'; txHash: Hex }
+    | { kind: 'skipped'; reason: string }
+    | { kind: 'failed'; reason: string };
+}): Promise<void> {
+  if (input.outcome.kind === 'recorded') {
     await input.log.append('evidence.committed', input.runId, {
       obligationId: input.obligationId,
-      settlementDigest: input.evidence.settlementDigest,
-      decision: input.evidence.decision,
-      authorityClass: input.evidence.authorityClass,
-      contextHash: input.evidence.contextHash,
-      policyVersion: input.evidence.policyVersion,
-      txHash,
+      settlementDigest: input.digest,
+      decision: 2,
+      txHash: input.outcome.txHash,
+      note: 'PaymentDenied recorded by ExecutionModule.recordDenial',
     });
-    return { committed: true, txHash, digest: input.evidence.settlementDigest };
-  } catch (err) {
-    await input.log.append('evidence.failed', input.runId, {
-      obligationId: input.obligationId,
-      settlementDigest: input.evidence.settlementDigest,
-      error: (err as Error).message,
-    });
-    return {
-      committed: false,
-      digest: input.evidence.settlementDigest,
-      error: (err as Error).message,
-    };
+    return;
   }
+  await input.log.append(
+    input.outcome.kind === 'failed' ? 'evidence.failed' : 'evidence.skipped',
+    input.runId,
+    {
+      obligationId: input.obligationId,
+      settlementDigest: input.digest,
+      decision: 2,
+      reason: input.outcome.reason,
+    },
+  );
 }
 
 /** The context hash covers the parts of the model context that decision used. */

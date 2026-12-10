@@ -233,8 +233,8 @@ A model's good judgement is defence in depth. The cage is the control.
 5. **Executor** — `src/executor/`. Chooses the signer from that class, signs, submits,
    waits for the receipt. Timeout is `unknown` with the tx hash, never retried —
    retrying an unknown is how an agent pays twice.
-6. **Evidence** — `src/evidence/`. The local hash-chained trail plus an optional
-   onchain commitment per decision.
+6. **Evidence** — `src/evidence/`. The local hash-chained trail, plus asking the
+   module to record a refusal onchain when the class's key is available.
 
 `src/chain/adapter.ts` is the only file bound to real contracts. It carries two
 approval shapes, and the choice is explicit (`abiVersion`), because v2 changes the
@@ -264,18 +264,16 @@ Known gaps, stated rather than papered over: obligations have no `memo` and no
 nonce counter view (the caller supplies `nextNonce`), and there is no obligation
 enumerator (`listOpenObligations` scans `obligationCount()`).
 
-**Unverified against a deployed v2 contract**, and flagged as such in the source:
-`INTERFACES.md` §2 adds `autonomousLimit` and `conditionalLimit` to the mandate
-struct without fixing their position in the returned tuple. This build appends them
-after the v1 fields. Field *names* are what the runtime reads; only the position is
-provisional, and it is a one-line change when the contracts thread lands.
+The v2 tuple orders were copied from `contracts/src/MandateRegistry.sol` and
+`contracts/src/ExecutionModule.sol` at HEAD, not from the prose: `autonomousLimit`
+and `conditionalLimit` sit between `monthlyCap` and `validFrom`, and `PaymentSettled`
+ends `… amount, authorityClass, category, controlVersion, nonce, approvalDigest`.
+An ABI decode is positional, so a wrong order misreads every field after it without
+failing; `test/adapter.test.ts` pins both lists.
 
-**A cross-thread dependency the runtime cannot resolve on its own:** `INTERFACES.md`
-§5 says `EvidenceRegistry.record` is execution-module-only, but a policy denial never
-produces a transaction for the module to record. The runtime submits the denial
-commitment with the appointed execution key and records the outcome honestly; the
-contract needs to permit that call, or denials will show as `evidence.failed` on a v2
-deployment. Nothing here is claimed to work until a v2 contract exists to try it on.
+Still unverified: **no v2 transaction has been sent from this runtime.** The ABIs
+and the flow typecheck and are tested against a mock that mirrors the contract's
+gates, but that is not an onchain run.
 
 ## Participation instruments
 
@@ -297,33 +295,32 @@ revenue sharing are typed and stored, and nothing here pretends to compute them.
 
 ## Evidence
 
-Append-only JSONL under `evidence/`, one object per line, each carrying the hash of
-the previous line. Editing a past decision breaks the chain and `pnpm evidence:verify`
-says where.
+Evidence has two halves, and this runtime only owns one of them.
 
-Every run records: model id, prompt hash, raw output, output hash, the neutralised
-memos and their flags, each intent, each policy verdict with every violation and
-the authority class it fell into, each transaction hash and settlement id.
+**Onchain, written by the contract.** A settlement's `EvidenceRegistry` record is
+written by `ExecutionModule.executePayment`, in the same transaction as the money,
+keyed by the EIP-712 digest it verified. `EvidenceRegistry.record` is
+execution-module-only, so the runtime never calls it and never claims to. A
+refusal has no transaction to carry a log, so the module exposes `recordDenial`,
+which re-runs every gate, refuses to attest to a denial that would have settled,
+writes decision=2, and emits `PaymentDenied`.
 
-## Evidence commitments
+The runtime's part in that is the denial: it builds the exact approval the refusal
+describes and asks the module to record it. It can only do that when it holds a
+key that class would accept, so a conditional or human denial in an autonomous
+deployment comes back `evidence.skipped` with the reason, rather than a claim.
 
-The local JSONL is the offchain half: the reasoning, the exact figures, the raw
-model output. When an `EvidenceRegistry` is configured the runtime also submits a
-commitment for **every decision, denials included**:
+**Offchain, written here.** The local hash-chained trail holds what the chain
+cannot: the raw model output, the rationale, the neutralised memos, the exact
+figures, the class and the reason it was chosen. Removing or editing a row breaks
+the chain and `pnpm evidence:verify` says where.
 
-| Field | What it commits to |
-|---|---|
-| `contextHash` | the obligation, mandate revision, treasury balance and instrument the agent actually read |
-| `policyVersion` | a hash of the rule list in `src/policy/version.ts`; changing a rule changes the commitment |
-| `decision` | 1 allowed, 2 denied |
-| `authorityClass` | 0 none, 1 autonomous, 2 conditional, 3 human |
-| `settlementDigest` | the EIP-712 digest the contract verified, or — for a denial, where no transaction exists — the digest of the decision itself |
-
-Payroll context never goes onchain, only its hash. A settlement that succeeds but
-whose commitment reverts is still a settlement: the failure is written as
-`evidence.failed` and does not undo the payment. With no registry configured the
-trail says `evidence.skipped`, so "no commitment was made" is distinguishable from
-"a commitment was made".
+Each decision also gets a local commitment — a `contextHash` over the obligation,
+mandate revision, treasury balance and instrument the agent actually read, and a
+`policyVersion` that is a hash of the rule list in `src/policy/version.ts` — so a
+decision can be tied to the facts and the ruleset that produced it without
+publishing payroll context. Changing a rule changes the version; the test asserts
+it.
 
 ## Denial reasons
 

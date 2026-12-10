@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { ModelClient } from '../src/domain/types.ts';
 import { Harness } from '../src/scenarios/harness.ts';
 import { ASSET_REGISTRY, MERIDIAN, NOW, meridianFixture } from '../src/scenarios/definitions.ts';
-import { MockEvidenceRegistry, signatureFor } from '../src/chain/mock.ts';
+import { signatureFor } from '../src/chain/mock.ts';
 import { verifyEvidenceChain } from '../src/evidence/log.ts';
 import { POLICY_RULES, POLICY_VERSION, policyVersionOf } from '../src/policy/version.ts';
 import { obligationContextHash, authorityClassCode } from '../src/evidence/registry.ts';
@@ -34,7 +34,7 @@ function proposing(obligationId: string, recipient: string, amount: string): Mod
 
 async function withMeridian<T>(
   fn: (h: Harness, dir: string) => Promise<T>,
-  opts: { registry?: MockEvidenceRegistry; holdControllerKey?: boolean } = {},
+  opts: { holdControllerKey?: boolean; evidenceRegistryConfigured?: boolean } = {},
 ): Promise<T> {
   const dir = await mkdtemp(join(tmpdir(), 'cfo-evidence-'));
   try {
@@ -44,8 +44,8 @@ async function withMeridian<T>(
       evidencePath: join(dir, 'runs.jsonl'),
       assetRegistry: ASSET_REGISTRY,
       receiptTimeoutMs: 5_000,
-      ...(opts.registry ? { evidenceRegistry: opts.registry } : {}),
       ...(opts.holdControllerKey ? { holdControllerKey: true } : {}),
+      ...(opts.evidenceRegistryConfigured === false ? { evidenceRegistryConfigured: false } : {}),
     });
     return await fn(h, dir);
   } finally {
@@ -53,77 +53,72 @@ async function withMeridian<T>(
   }
 }
 
-describe('evidence — a settlement commits what it read and which rules judged it', () => {
-  test('an allowed payment commits decision=1 with its class and the verified digest', async () => {
-    const registry = new MockEvidenceRegistry();
-    await withMeridian(
-      async (h) => {
-        const report = await h.runOnce(
-          proposing(MERIDIAN.repeat, MERIDIAN.beneficiaries.repeat, '20'),
-        );
-        assert.equal(report.outcomes[0]!.execution?.status, 'settled');
-        assert.equal(registry.records.length, 1);
+describe('evidence — the module writes the record, the runtime writes down the key', () => {
+  test('a settlement is recorded by the module, keyed by the digest it verified', async () => {
+    await withMeridian(async (h, dir) => {
+      const report = await h.runOnce(
+        proposing(MERIDIAN.repeat, MERIDIAN.beneficiaries.repeat, '20'),
+      );
+      assert.equal(report.outcomes[0]!.execution?.status, 'settled');
 
-        const record = registry.records[0]!;
-        const approval = h.module.submitted[0]!.approval;
-        const digest = await h.module.approvalDigest(approval);
-        assert.equal(record.decision, 1);
-        assert.equal(record.authorityClass, 1, 'autonomous');
-        assert.equal(record.policyVersion, POLICY_VERSION);
-        assert.match(record.contextHash, /^0x[0-9a-f]{64}$/);
-        assert.equal(record.settlementDigest, digest, 'keyed by the digest the contract verified');
-        assert.equal(record.obligationId, BigInt(MERIDIAN.repeat));
-        assert.equal(record.companyId, 1n);
-      },
-      { registry },
-    );
+      const approval = h.module.submitted[0]!.approval;
+      const digest = await h.module.approvalDigest(approval);
+      const onchain = h.module.evidence;
+      assert.equal(onchain.length, 1, 'the module writes one record per settlement');
+      assert.equal(onchain[0]!.settlementDigest, digest);
+      assert.equal(onchain[0]!.decision, 1);
+      assert.equal(onchain[0]!.authorityClass, 1, 'autonomous');
+
+      const rows = await readRows(dir);
+      const row = rows.find((r) => r.kind === 'evidence.onchain');
+      assert.ok(row, 'the local trail names the onchain record and who wrote it');
+      assert.equal(row.data.settlementDigest, digest);
+      assert.equal(row.data.decision, 1);
+      assert.match(row.data.note, /written by ExecutionModule.executePayment/);
+      assert.equal((await verifyEvidenceChain(join(dir, 'runs.jsonl'))).valid, true);
+    });
   });
 
-  test('a denial is committed too, with decision=2 and no settlement digest to key on', async () => {
-    const registry = new MockEvidenceRegistry();
-    await withMeridian(
-      async (h) => {
-        const report = await h.runOnce(
-          proposing(
-            MERIDIAN.selfOriginated,
-            MERIDIAN.beneficiaries.selfOriginated,
-            '80',
-          ),
-        );
-        assert.equal(report.outcomes[0]!.decision.allowed, false);
-        assert.equal(registry.records.length, 1);
-        const record = registry.records[0]!;
-        assert.equal(record.decision, 2);
-        assert.equal(record.authorityClass, 3, 'human');
-        assert.match(record.settlementDigest, /^0x[0-9a-f]{64}$/);
-        assert.equal(h.module.submitted.length, 0, 'nothing was submitted for the denial');
-      },
-      { registry },
-    );
-  });
-
-  test('the local trail records the commitment and its transaction hash', async () => {
-    const registry = new MockEvidenceRegistry();
+  test('a denial the runtime can sign is recorded through the module and emitted as PaymentDenied', async () => {
     await withMeridian(
       async (h, dir) => {
-        await h.runOnce(proposing(MERIDIAN.repeat, MERIDIAN.beneficiaries.repeat, '20'));
-        const rows = (await readFile(join(dir, 'runs.jsonl'), 'utf8'))
-          .split('\n')
-          .filter((l) => l.trim())
-          .map((l) => JSON.parse(l));
+        const report = await h.runOnce(
+          proposing(MERIDIAN.selfOriginated, MERIDIAN.beneficiaries.selfOriginated, '80'),
+        );
+        assert.equal(report.outcomes[0]!.decision.allowed, false);
+        assert.equal(h.module.submitted.length, 0, 'no payment was submitted');
+
+        const denials = h.module.evidence.filter((e) => e.decision === 2);
+        assert.equal(denials.length, 1, 'the refusal has an onchain record');
+        assert.equal(denials[0]!.authorityClass, 3, 'human');
+
+        const rows = await readRows(dir);
         const committed = rows.find((r) => r.kind === 'evidence.committed');
-        assert.ok(committed, 'the commitment is recorded locally as well');
-        assert.equal(committed.data.policyVersion, POLICY_VERSION);
-        assert.equal(committed.data.decision, 1);
+        assert.ok(committed);
+        assert.equal(committed.data.decision, 2);
+        assert.match(committed.data.note, /recordDenial/);
         assert.equal(typeof committed.data.txHash, 'string');
-        assert.equal((await verifyEvidenceChain(join(dir, 'runs.jsonl'))).valid, true);
       },
-      { registry },
+      { holdControllerKey: true },
     );
   });
 
-  test('without a registry the trail says so: an evidence.skipped row and no commitment', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'cfo-evidence-none-'));
+  test('a denial the runtime cannot sign is marked skipped, not claimed as recorded', async () => {
+    await withMeridian(async (h, dir) => {
+      const report = await h.runOnce(
+        proposing(MERIDIAN.selfOriginated, MERIDIAN.beneficiaries.selfOriginated, '80'),
+      );
+      assert.equal(report.outcomes[0]!.decision.allowed, false);
+      assert.equal(h.module.evidence.filter((e) => e.decision === 2).length, 0);
+      const rows = await readRows(dir);
+      const skipped = rows.find((r) => r.kind === 'evidence.skipped' && r.data.decision === 2);
+      assert.ok(skipped);
+      assert.match(skipped.data.reason, /no controller key/);
+    });
+  });
+
+  test('a module that refuses the denial record leaves a failed row, not a settlement change', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'cfo-evidence-fail-'));
     try {
       const h = new Harness({
         fixture: meridianFixture,
@@ -131,44 +126,45 @@ describe('evidence — a settlement commits what it read and which rules judged 
         evidencePath: join(dir, 'runs.jsonl'),
         assetRegistry: ASSET_REGISTRY,
         receiptTimeoutMs: 5_000,
-        withoutEvidenceRegistry: true,
+        holdControllerKey: true,
+        failDenialRecord: true,
       });
       const report = await h.runOnce(
-        proposing(MERIDIAN.repeat, MERIDIAN.beneficiaries.repeat, '20'),
+        proposing(MERIDIAN.selfOriginated, MERIDIAN.beneficiaries.selfOriginated, '80'),
       );
-      assert.equal(report.outcomes[0]!.execution?.status, 'settled');
-      const rows = (await readFile(join(dir, 'runs.jsonl'), 'utf8'))
-        .split('\n')
-        .filter((l) => l.trim())
-        .map((l) => JSON.parse(l));
-      assert.ok(rows.some((r) => r.kind === 'evidence.skipped'), 'the gap is named');
-      assert.ok(!rows.some((r) => r.kind === 'evidence.committed'), 'nothing was claimed');
+      assert.equal(report.outcomes[0]!.decision.allowed, false);
+      assert.equal(report.failures.length, 0, 'evidence bookkeeping is not a payment failure');
+      const rows = await readRows(dir);
+      const failed = rows.find((r) => r.kind === 'evidence.failed');
+      assert.ok(failed, 'the refusal to record is visible, not swallowed');
+      assert.match(failed.data.reason, /NotExecutionModule/);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
   });
 
-  test('a registry failure is recorded and never undoes a settlement', async () => {
-    const registry = new MockEvidenceRegistry({ fail: true });
+  test('without an EvidenceRegistry the denial is skipped with that exact reason', async () => {
     await withMeridian(
       async (h, dir) => {
-        const report = await h.runOnce(
-          proposing(MERIDIAN.repeat, MERIDIAN.beneficiaries.repeat, '20'),
+        await h.runOnce(
+          proposing(MERIDIAN.selfOriginated, MERIDIAN.beneficiaries.selfOriginated, '80'),
         );
-        assert.equal(report.outcomes[0]!.execution?.status, 'settled', 'the payment still happened');
-        assert.equal(report.failures.length, 0, 'a bookkeeping failure is not a payment failure');
-        const rows = (await readFile(join(dir, 'runs.jsonl'), 'utf8'))
-          .split('\n')
-          .filter((l) => l.trim())
-          .map((l) => JSON.parse(l));
-        const failed = rows.find((r) => r.kind === 'evidence.failed');
-        assert.ok(failed, 'the failure is visible, not swallowed');
-        assert.match(failed.data.error, /NotExecutionModule/);
+        const rows = await readRows(dir);
+        const skipped = rows.find((r) => r.kind === 'evidence.skipped' && r.data.decision === 2);
+        assert.ok(skipped);
+        assert.match(skipped.data.reason, /no EvidenceRegistry is configured/);
       },
-      { registry },
+      { holdControllerKey: true, evidenceRegistryConfigured: false },
     );
   });
 });
+
+async function readRows(dir: string): Promise<{ kind: string; data: Record<string, any> }[]> {
+  return (await readFile(join(dir, 'runs.jsonl'), 'utf8'))
+    .split('\n')
+    .filter((l) => l.trim())
+    .map((l) => JSON.parse(l));
+}
 
 describe('evidence — the two hashes mean what they say', () => {
   test('the policy version is a 32-byte hash of the rule list, and moves when the list does', () => {

@@ -1,5 +1,5 @@
 import type { ExecutionResult } from '../domain/types.ts';
-import type { AuthorizedPaymentForExecution } from '../executor/executor.ts';
+import type { AuthorizedPaymentForExecution, DenialOutcome } from '../executor/executor.ts';
 
 /**
  * The seam the runner talks to for writes. Declared here rather than importing
@@ -8,7 +8,9 @@ import type { AuthorizedPaymentForExecution } from '../executor/executor.ts';
  */
 export interface ExecutorLike {
   execute(payment: AuthorizedPaymentForExecution): Promise<ExecutionResult>;
+  /** v2: ask the module to record a refusal onchain, when it can be signed. */
+  recordDenial?(payment: AuthorizedPaymentForExecution): Promise<DenialOutcome>;
 }
 
-export type { ChainReader, Clock, EvidenceRegistryClient } from '../chain/types.ts';
-export type { AuthorizedPaymentForExecution } from '../executor/executor.ts';
+export type { ChainReader, Clock, EvidenceSubmitter } from '../chain/types.ts';
+export type { AuthorizedPaymentForExecution, DenialOutcome } from '../executor/executor.ts';

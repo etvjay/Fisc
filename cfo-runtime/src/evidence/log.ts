@@ -21,6 +21,7 @@ export interface EvidenceEvent {
     | 'model.rejected'
     | 'intent.decided'
     | 'intent.executed'
+    | 'evidence.onchain'
     | 'evidence.committed'
     | 'evidence.failed'
     | 'evidence.skipped'

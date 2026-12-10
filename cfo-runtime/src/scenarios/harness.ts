@@ -1,11 +1,6 @@
 import type { Address, Asset, ModelClient, RunReport } from '../domain/types.ts';
-import type { Clock, EvidenceRegistryClient } from '../chain/types.ts';
-import {
-  MockApprovalSigner,
-  MockChain,
-  MockEvidenceRegistry,
-  MockExecutionModule,
-} from '../chain/mock.ts';
+import type { Clock } from '../chain/types.ts';
+import { MockApprovalSigner, MockChain, MockExecutionModule } from '../chain/mock.ts';
 import type { CompanyFixture } from '../chain/mock.ts';
 import { Executor } from '../executor/executor.ts';
 import { EvidenceLog } from '../evidence/log.ts';
@@ -41,6 +36,8 @@ export interface HarnessOptions {
   readonly assetRegistry: ReadonlyMap<Address, Asset>;
   readonly hangReceipts?: boolean;
   readonly forceRevert?: ReadonlyMap<string, string>;
+  /** Make `recordDenial` throw, the way a module that refuses to attest would. */
+  readonly failDenialRecord?: boolean;
   readonly receiptTimeoutMs?: number;
   /**
    * Whether this process holds the controller's key. True for the demo and for
@@ -48,10 +45,12 @@ export interface HarnessOptions {
    * agent key, which is the honest default for an autonomous CFO.
    */
   readonly holdControllerKey?: boolean;
-  /** Defaults to a recording stand-in, so every run has a commitment to assert on. */
-  readonly evidenceRegistry?: EvidenceRegistryClient;
-  /** Explicitly run with no registry, the way a v1 deployment does. */
-  readonly withoutEvidenceRegistry?: boolean;
+  /**
+   * Whether the deployment has an `EvidenceRegistry`. A settlement's record is
+   * written by the module; this decides whether denials are submitted to
+   * `recordDenial`, and defaults to true because v2 has one.
+   */
+  readonly evidenceRegistryConfigured?: boolean;
   /** Approval tuple shape. The fixtures model v2, which is what v2 deploys. */
   readonly approvalShape?: 'v1' | 'v2';
 }
@@ -62,7 +61,7 @@ export class Harness {
   readonly signer: MockApprovalSigner;
   readonly controllerSigner?: MockApprovalSigner;
   readonly executor: Executor;
-  readonly evidenceRegistry?: EvidenceRegistryClient;
+  readonly evidenceRegistryConfigured: boolean;
   readonly evidence: EvidenceLog;
   readonly clock: FixedClock;
   readonly assetRegistry: ReadonlyMap<Address, Asset>;
@@ -74,6 +73,7 @@ export class Harness {
     this.module = new MockExecutionModule(this.chain, this.clock, {
       ...(opts.forceRevert ? { reverts: opts.forceRevert } : {}),
       hang: opts.hangReceipts ?? false,
+      failDenialRecord: opts.failDenialRecord ?? false,
     });
     this.signer = new MockApprovalSigner(opts.fixture.mandate.agent);
     this.controllerSigner = opts.holdControllerKey
@@ -97,9 +97,7 @@ export class Harness {
     });
     this.evidence = new EvidenceLog(opts.evidencePath);
     this.assetRegistry = opts.assetRegistry;
-    this.evidenceRegistry = opts.withoutEvidenceRegistry
-      ? undefined
-      : (opts.evidenceRegistry ?? new MockEvidenceRegistry());
+    this.evidenceRegistryConfigured = opts.evidenceRegistryConfigured ?? true;
   }
 
   get company(): Address {
@@ -132,7 +130,7 @@ export class Harness {
       model,
       executor: this.executor,
       evidence: this.evidence,
-      ...(this.evidenceRegistry ? { evidenceRegistry: this.evidenceRegistry } : {}),
+      evidenceRegistryConfigured: this.evidenceRegistryConfigured,
       companyId: 1n,
       clock: this.clock,
     });
