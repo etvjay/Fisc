@@ -367,4 +367,128 @@ export interface AssetCapsInput {
 export interface CoverAssetInput {
   readonly mandateId: bigint;
   readonly caps: AssetCapsInput;
+// ------------------------------------------------------------------ control and acquisition
+
+/** `AcquisitionManager.Phase`, in contract order. */
+export const ACQUISITION_PHASE = [
+  'None',
+  'Proposed',
+  'DueDiligence',
+  'Approved',
+  'SettlementPending',
+  'Reconciled',
+  'Completed',
+  'Rejected',
+  'Cancelled',
+  'Expired',
+] as const;
+
+export type AcquisitionPhase = (typeof ACQUISITION_PHASE)[number];
+
+/** `FounderGovernance.Timelock`. Seconds, for the company it was read from. */
+export interface FounderTimelock {
+  readonly proposeDelay: bigint;
+  readonly proposalWindow: bigint;
+}
+
+/**
+ * A live founder rotation, with the timelock already resolved.
+ *
+ * `readyAt`/`expiresAt` are read from the proposal rather than recomputed from the current
+ * timelock, because a proposal keeps the delay it was made under: shortening the rule
+ * afterwards does not shorten a live proposal.
+ */
+export interface FounderRotation {
+  readonly nominee: Address;
+  readonly proposedAt: bigint;
+  readonly readyAt: bigint;
+  readonly expiresAt: bigint;
+  /** Seconds until `acceptFounder` may be called. Zero once it has matured. */
+  readonly waitSeconds: bigint;
+  readonly matured: boolean;
+  readonly expired: boolean;
+}
+
+export interface GovernanceState {
+  readonly companyId: bigint;
+  readonly controller: Address;
+  /** Bound acquisition workflow, or null on a deployment that has none. */
+  readonly acquisition: Address | null;
+  readonly timelock: FounderTimelock;
+  readonly pending: FounderRotation | null;
+}
+
+/** `AcquisitionManager.Proposal`. */
+export interface AcquisitionProposal {
+  readonly proposalId: bigint;
+  readonly companyId: bigint;
+  readonly proposer: Address;
+  readonly acquirer: Address;
+  readonly considerationAsset: Address;
+  /** Base units and the decimal string, in the one shape the SDK already uses for amounts. */
+  readonly consideration: Money;
+  readonly termsHash: Hex;
+  readonly proposedAt: bigint;
+  readonly expiresAt: bigint;
+  readonly phase: AcquisitionPhase;
+  readonly phaseCode: number;
+  readonly approvalEpoch: bigint;
+  readonly transferEpoch: bigint;
+  readonly considerationEscrowed: boolean;
+  readonly considerationHash: Hex;
+  readonly reconciliationHash: Hex;
+  readonly reconciledObligations: bigint;
+  readonly inheritedMandateId: bigint;
+  readonly inheritedMandateVersion: bigint;
+  readonly inheritedAgentCount: bigint;
+  readonly reconciledAt: bigint;
+  readonly authoritiesFrozenAt: bigint;
+  readonly rotationHash: Hex;
+  readonly expired: boolean;
+}
+
+/** `AcquisitionManager.DueDiligenceGrant`. Present only when one was granted. */
+export interface DueDiligenceGrant {
+  readonly grantee: Address;
+  readonly scope: Hex;
+  readonly grantedAt: bigint;
+  readonly expiresAt: bigint;
+  readonly revoked: boolean;
+  readonly live: boolean;
+}
+
+export interface AcquisitionState {
+  readonly companyId: bigint;
+  readonly manager: Address;
+  readonly liveProposalId: bigint;
+  /** The acquirer an approved acquisition names, or null when none governs the company. */
+  readonly approvedAcquirer: Address | null;
+  readonly proposal: AcquisitionProposal | null;
+  /** Commitment over the company's open obligations, recomputable offchain. */
+  readonly openObligations: { readonly hash: Hex; readonly count: bigint };
+}
+
+export interface ProposeAcquisitionInput {
+  readonly companyId: bigint;
+  readonly acquirer: Address;
+  readonly considerationAsset?: Address;
+  readonly considerationAmount: bigint;
+  readonly termsHash: Hex;
+  /** Unix seconds. The approval and the handover must both land before it. */
+  readonly expiresAt: bigint;
+}
+
+export interface RecordConsiderationInput {
+  readonly companyId: bigint;
+  readonly asset?: Address;
+  readonly amount: bigint;
+  readonly escrowed: boolean;
+  readonly considerationHash: Hex;
+}
+
+export interface GrantDueDiligenceInput {
+  readonly companyId: bigint;
+  readonly grantee: Address;
+  readonly scope: Hex;
+  readonly expiresAt: bigint;
 }

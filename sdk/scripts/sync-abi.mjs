@@ -45,6 +45,7 @@ export const CONTRACTS = [
   'EvidenceRegistry',
   'ExecutionModule',
   'CompanyTreasury',
+  'AcquisitionManager',
 ];
 
 const mode = process.argv.includes('--write') ? 'write' : process.argv.includes('--check') ? 'check' : null;

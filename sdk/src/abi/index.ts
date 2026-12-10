@@ -6,6 +6,7 @@
  */
 import type { Abi } from 'viem';
 
+import AcquisitionManagerJson from './AcquisitionManager.json' with { type: 'json' };
 import AgentIdentityJson from './AgentIdentity.json' with { type: 'json' };
 import AppointmentRegistryJson from './AppointmentRegistry.json' with { type: 'json' };
 import CompanyFactoryJson from './CompanyFactory.json' with { type: 'json' };
@@ -33,6 +34,7 @@ export const ParticipationRegistryAbi = ParticipationRegistryJson as unknown as 
 export const EvidenceRegistryAbi = EvidenceRegistryJson as unknown as Abi;
 export const ExecutionModuleAbi = ExecutionModuleJson as unknown as Abi;
 export const CompanyTreasuryAbi = CompanyTreasuryJson as unknown as Abi;
+export const AcquisitionManagerAbi = AcquisitionManagerJson as unknown as Abi;
 
 export const ABIS = {
   CompanyFactory: CompanyFactoryAbi,
@@ -48,4 +50,5 @@ export const ABIS = {
   EvidenceRegistry: EvidenceRegistryAbi,
   ExecutionModule: ExecutionModuleAbi,
   CompanyTreasury: CompanyTreasuryAbi,
+  AcquisitionManager: AcquisitionManagerAbi,
 } as const;
