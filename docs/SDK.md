@@ -49,7 +49,7 @@ units back with no float in the path.
 | `treasury(companyId)` | balance, current mandate, UTC spend counters, daily/monthly headroom, halted | `CompanyTreasury`, `MandateRegistry` |
 | `obligation(obligationId)` | one obligation, field for field | `obligationOf` |
 | `obligations(companyId, {status?})` | obligations proposed for the company | `ObligationProposed` logs, then `obligationOf` |
-| `evidence(companyId)` / `evidenceOf(digest)` | decision, actor, class, context and policy hashes | `EvidenceRegistry` |
+| `evidence(companyId)` / `evidenceOf(digest)` | decision, actor, class, context and policy hashes, plus the governance version and agent implementation version the decision was made under | `EvidenceRegistry` |
 | `instruments(companyId)` / `instrument(id)` | typed participation instruments | `ParticipationRegistry` |
 | `participants(companyId)` / `participant(id)` | the company-scoped people and entities | `ParticipantRegistry` |
 | `settlements(companyId, toBlock?)` | decoded `PaymentSettled` | the company's `ExecutionModule` |
@@ -129,7 +129,7 @@ as configuration rather than reading a wallet from disk.
 | `company_overview` | read | `companyId` | name, tokenId, controller, status, paused, controlVersion, manifest, asset |
 | `treasury` | read | `companyId` | balance, mandate limits, UTC counters, daily/monthly headroom, halted |
 | `obligations` | read | `companyId`, `status?` | obligations with amounts in base units and decimal |
-| `evidence_lookup` | read | `companyId` or `settlementDigest` | evidence records: actor, decision, class, context and policy hashes |
+| `evidence_lookup` | read | `companyId` or `settlementDigest` | evidence records: actor, decision, class, context and policy hashes, governance version, agent implementation version |
 | `propose_obligation` | **write** | `companyId`, `beneficiary`, `amount`, `reference`, `category?`, `dueDate?` | prepared transaction and request id; a transaction hash when a key is configured |
 
 `companyId` and amounts are strings: ids stay exact above 2^53 and amounts stay integers.

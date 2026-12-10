@@ -112,6 +112,8 @@ function handlers(overrides: Record<string, (args: readonly unknown[]) => unknow
             decision: 2,
             authorityClass: 2,
             recordedAt: 1_760_000_500n,
+            governanceVersion: 4n,
+            agentImplementationVersion: `0x${'12'.repeat(32)}`,
           }
         : {
             settlementDigest: ZERO,
@@ -126,6 +128,8 @@ function handlers(overrides: Record<string, (args: readonly unknown[]) => unknow
             decision: 0,
             authorityClass: 0,
             recordedAt: 0n,
+            governanceVersion: 0n,
+            agentImplementationVersion: ZERO,
           },
     ...overrides,
   };
@@ -249,6 +253,8 @@ describe('the client reads what the chain says', () => {
     assert.equal(record.authorityClass, 'Conditional');
     assert.equal(record.actor, company2.controller);
     assert.equal(record.settlementDigest, EVIDENCE_DIGEST);
+    assert.equal(record.governanceVersion, 4n);
+    assert.equal(record.agentImplementationVersion, `0x${'12'.repeat(32)}`);
   });
 
   test('evidence(): an absent digest decodes to the zero struct, not to a fabricated one', async () => {

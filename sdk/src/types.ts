@@ -173,6 +173,10 @@ export interface Evidence {
   readonly decisionCode: number;
   readonly authorityClass: AuthorityClass;
   readonly recordedAt: bigint;
+  /** The governance rule set in force at the decision (SPEC 9 version kinds 4 and 6). */
+  readonly governanceVersion: bigint;
+  /** The agent software the controller approved for this appointment, not just the key that submitted. */
+  readonly agentImplementationVersion: Hex;
 }
 
 /** `ParticipationRegistry.Instrument`. */

@@ -356,6 +356,8 @@ export class FiscClient {
       decisionCode,
       authorityClass: label(AUTHORITY_CLASS, authorityCode),
       recordedAt: field<bigint>(raw, 'recordedAt', 11),
+      governanceVersion: field<bigint>(raw, 'governanceVersion', 12),
+      agentImplementationVersion: field<Hex>(raw, 'agentImplementationVersion', 13),
     };
   }
 
