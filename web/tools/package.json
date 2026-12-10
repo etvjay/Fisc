@@ -1,0 +1,13 @@
+{
+  "name": "@fisc/web-tools",
+  "private": true,
+  "type": "module",
+  "description": "Checks that drive the console in a headless browser, including the wallet bundle with a provider the harness controls. Dev only: the console itself ships without a build step.",
+  "scripts": {
+    "install-browser": "echo 'expects chromium on PATH'",
+    "check": "node wallet-check.mjs"
+  },
+  "dependencies": {
+    "viem": "^2.21.0"
+  }
+}

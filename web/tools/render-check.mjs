@@ -608,6 +608,42 @@ async function main() {
       if (pageErrors.length) failures.push(`landing ${deployment}: console errors — ${pageErrors.join(' | ')}`);
       await target.close();
     }
+
+    /* The write side, with no wallet in the browser at all. The bundle must load, add its route and
+     * still say truthfully that there is no signer; the console must keep every read-only screen.
+     * The wallet bundle's own four states are exercised in `wallet-check.mjs`, which owns a provider.
+     */
+    try {
+      await readFile(join(WEB_ROOT, 'dist', 'wallet.js'));
+    } catch {
+      failures.push('wallet: web/dist/wallet.js is missing — build it with `cd web/wallet && npm ci && npm run build`');
+    }
+    if (!failures.some((f) => f.startsWith('wallet: web/dist'))) {
+      const target = await openTarget(session, base);
+      scenarioErrors = [];
+      await target.call('Page.navigate', { url: `${base}console.html?deployment=v4` });
+      await waitFor(target.call,
+        `/chain read at block/.test(document.getElementById('chainstate').textContent)`,
+        budget, 'the wallet scenario to read chain state');
+      await waitFor(target.call, `!!document.getElementById('wallet-slot')`, budget, 'the wallet panel');
+      const panel = await evaluate(target.call, `document.getElementById('wallet-slot').innerText`);
+      if (!/Connect wallet/.test(panel)) failures.push(`wallet: the sidebar has no connect control — "${panel}"`);
+      await evaluate(target.call, `document.querySelector('#nav a[data-screen="create"]').click()`);
+      await waitFor(target.call, `!!document.getElementById('fw-name')`, budget, 'the create-company screen');
+      const create = await evaluate(target.call, `document.getElementById('screen').innerText`);
+      seen.push({ deployment: 'v4+wallet', companyId: 1, screen: 'create', text: create });
+      if (!/No signer/.test(create)) failures.push(`wallet: the create screen does not say there is no signer — "${create.split('\n')[0]}"`);
+      if (!/non-transferable/i.test(create)) failures.push('wallet: the create screen does not state that the identity token is non-transferable');
+      const overview = await evaluate(target.call, `
+        (async () => {
+          location.hash = '#/overview';
+          await new Promise((r) => setTimeout(r, 400));
+          return document.getElementById('screen').innerText;
+        })()`);
+      if (!/Non-transferable/.test(overview)) failures.push('wallet: the identity card on the overview does not state that the token is non-transferable');
+      if (scenarioErrors.length) failures.push(`wallet: console errors — ${scenarioErrors.join(' | ')}`);
+      await target.close();
+    }
   } finally {
     try { session?.ws.close(); } catch { /* already closed */ }
     browser.kill('SIGKILL');

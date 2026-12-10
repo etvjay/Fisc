@@ -16,6 +16,7 @@ only what survives both gates.
 **Settling in:** `tUSD8`, 6 decimals, [`0x4565…3483`](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483)
 **Landing page:** [`web/`](web/index.html) — live figures and a decoded refusal read from the chain, no build, no key
 **Console:** [`web/console.html`](web/console.html) — six screens reading the same chain
+**Wallet layer:** [`web/wallet/`](web/wallet/) — connect a wallet, create your company and mint its soulbound identity token, appoint an agent. Additive: without it the console is exactly the read-only page beside it
 **Video:** [`docs/fisc-demo.mp4`](docs/fisc-demo.mp4) — 19 s, the live console against Aevum testnet
 **Full write-up:** [`docs/README.md`](docs/README.md)
 

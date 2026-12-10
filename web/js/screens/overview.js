@@ -171,7 +171,10 @@
       (state.companyStatus
         ? U.row('Lifecycle', U.pill(state.companyStatus.toLowerCase(), U.states().company[state.companyStatus] || 'neutral'))
         : '') +
-      '</div></div>';
+      '</div>' +
+      '<div class="sub" style="margin-top:10px">Non-transferable. This identity token is soulbound to its owner: ' +
+      '<span class="mono">CompanyNFT</span> reverts every transfer with <span class="mono">CompanyNFTTransferDisabled</span>, ' +
+      'so it cannot be sent and no screen offers to.</div></div>';
 
     html += '<div class="card"><h2>Container</h2>' +
       '<div style="margin-bottom:10px">' + statusPill + '</div>' +

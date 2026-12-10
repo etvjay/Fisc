@@ -1,0 +1,136 @@
+/* The wallet layer's styling.
+ *
+ * It defines no colour of its own beyond fallbacks: every value is read from the console's own custom
+ * properties, so this bundle is one visual vocabulary with the screens beside it, dark or light. The
+ * fallbacks are the light language (white cards, near-black ink, #5a5a5a body) so the layer still reads
+ * correctly if it is ever mounted on a page that has the markup but not the tokens.
+ */
+
+.fw-panel,
+.fw-screen,
+.fw-card {
+  --fw-panel: var(--panel, #ffffff);
+  --fw-panel-2: var(--panel-2, #f7f7f5);
+  --fw-ink: var(--ink, #111111);
+  --fw-muted: var(--muted, #5a5a5a);
+  --fw-line: var(--line, rgba(17, 17, 17, 0.1));
+  --fw-line-2: var(--line-2, rgba(17, 17, 17, 0.16));
+  --fw-ok: var(--ok, #15803d);
+  --fw-bad: var(--bad, #b91c1c);
+  --fw-warn: var(--warn, #b45309);
+  color: var(--fw-ink);
+  font: inherit;
+}
+
+/* sidebar panel */
+.fw-panel { display: flex; flex-direction: column; gap: 9px; padding: 12px 2px 14px; }
+.fw-panel-title {
+  font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--fw-muted); font-weight: 620;
+}
+.fw-account { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--fw-ink); flex-wrap: wrap; }
+.fw-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--fw-ok); flex: none; }
+.fw-balance { color: var(--fw-muted); font-size: 11.5px; }
+.fw-ok { font-size: 11.5px; color: var(--fw-muted); }
+.fw-wrong {
+  display: flex; flex-direction: column; gap: 7px; font-size: 11.5px; line-height: 1.5;
+  color: var(--fw-ink); border: 1px solid var(--fw-line-2); border-radius: 9px; padding: 9px 10px;
+}
+.fw-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+.fw-link { color: var(--fw-ink); text-decoration: underline; text-underline-offset: 2px; font-weight: 560; }
+.fw-link:hover { opacity: 0.75; }
+
+/* controls */
+.fw-primary,
+.fw-secondary,
+.fw-quiet,
+.fw-copy {
+  font-family: inherit; font-size: 13px; font-weight: 620; border-radius: 9px; cursor: pointer;
+  transition: opacity 120ms ease, background 120ms ease;
+}
+.fw-primary {
+  padding: 9px 16px; border: 1px solid var(--fw-ink); background: var(--fw-ink); color: var(--fw-panel);
+}
+.fw-primary:hover:not(:disabled) { opacity: 0.86; }
+.fw-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+.fw-secondary {
+  padding: 7px 13px; border: 1px solid var(--fw-line-2); background: var(--fw-panel-2); color: var(--fw-ink);
+}
+.fw-secondary:hover:not(:disabled) { border-color: var(--fw-ink); }
+.fw-secondary:disabled { opacity: 0.45; cursor: not-allowed; }
+.fw-quiet {
+  padding: 0; border: 0; background: none; color: var(--fw-muted); font-weight: 500; text-decoration: underline;
+}
+.fw-quiet:hover { color: var(--fw-ink); }
+.fw-copy {
+  padding: 2px 7px; border: 1px solid var(--fw-line); background: var(--fw-panel-2); color: var(--fw-ink);
+  font-size: 11.5px; font-weight: 500; display: inline-flex; gap: 6px; align-items: center; text-align: left;
+}
+.fw-copy-state { color: var(--fw-ok); font-size: 10.5px; min-width: 0; }
+:where(.fw-primary, .fw-secondary, .fw-quiet, .fw-copy, .fw-input, .fw-link):focus-visible {
+  outline: 2px solid var(--fw-ink); outline-offset: 2px;
+}
+
+/* create + controller screens */
+.fw-screen { max-width: 760px; }
+.fw-screen h1 { font-size: 21px; font-weight: 660; letter-spacing: -0.02em; margin: 0 0 4px; color: var(--fw-ink); }
+.fw-lede { color: var(--fw-muted); font-size: 13.5px; line-height: 1.6; margin: 0 0 18px; max-width: 640px; }
+
+.fw-form { display: flex; flex-direction: column; gap: 6px; margin: 16px 0 10px; }
+.fw-form-tight { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.fw-inline { display: flex; gap: 8px; align-items: stretch; }
+.fw-inline .fw-input { flex: 1 1 auto; }
+.fw-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--fw-muted); font-weight: 620; margin-top: 8px; }
+.fw-input {
+  width: 100%; font: inherit; font-size: 13.5px; padding: 9px 11px; border-radius: 9px;
+  border: 1px solid var(--fw-line-2); background: var(--fw-panel-2); color: var(--fw-ink);
+}
+.fw-input::placeholder { color: var(--fw-muted); opacity: 0.85; }
+.fw-readonly {
+  font-size: 12.5px; padding: 9px 11px; border-radius: 9px; border: 1px dashed var(--fw-line-2);
+  color: var(--fw-muted); background: var(--fw-panel-2); overflow-wrap: anywhere;
+}
+.fw-hint { font-size: 11.5px; line-height: 1.55; color: var(--fw-muted); margin: 2px 0 0; max-width: 640px; }
+.fw-note { font-size: 11.5px; line-height: 1.55; color: var(--fw-muted); margin: 6px 0 0; }
+
+.fw-callout {
+  border: 1px solid var(--fw-line-2); background: var(--fw-panel-2); color: var(--fw-ink);
+  border-radius: 9px; padding: 11px 13px; font-size: 12.5px; line-height: 1.6; margin: 12px 0;
+}
+.fw-callout.bad { border-color: var(--fw-bad); }
+.fw-error { color: var(--fw-bad); font-size: 12px; line-height: 1.55; margin: 6px 0 0; }
+
+.fw-card {
+  background: var(--fw-panel); border: 1px solid var(--fw-line); border-radius: 12px; padding: 17px 18px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+}
+.fw-card-title {
+  font-size: 11px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--fw-muted);
+  font-weight: 620; margin: 0 0 13px;
+}
+.fw-skeleton { color: var(--fw-muted); font-size: 13px; }
+.fw-sub { font-size: 13.5px; font-weight: 650; margin: 0 0 4px; color: var(--fw-ink); }
+.fw-divider { height: 1px; background: var(--fw-line); margin: 15px 0 13px; }
+
+.fw-field { display: flex; justify-content: space-between; gap: 14px; align-items: baseline; padding: 5px 0; }
+.fw-field-k { color: var(--fw-muted); font-size: 12.5px; }
+.fw-field-v { font-size: 12.5px; text-align: right; overflow-wrap: anywhere; }
+
+.fw-lookup { border-top: 1px solid var(--fw-line); margin-top: 12px; padding-top: 10px; }
+
+.fw-result {
+  border: 1px solid var(--fw-line-2); border-radius: 11px; padding: 14px 16px; margin-top: 16px;
+  background: var(--fw-panel);
+}
+.fw-result-head { font-size: 13.5px; font-weight: 650; color: var(--fw-ink); display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.fw-tick { color: var(--fw-ok); font-weight: 700; }
+.fw-kv { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 6px 14px; margin: 0; font-size: 12.5px; }
+.fw-kv dt { color: var(--fw-muted); }
+.fw-kv dd { margin: 0; color: var(--fw-ink); overflow-wrap: anywhere; }
+
+.fw-txlist { list-style: none; padding: 0; margin: 12px 0 0; display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--fw-muted); }
+.fw-txlist li { display: flex; justify-content: space-between; gap: 12px; }
+
+@media (max-width: 640px) {
+  .fw-kv { grid-template-columns: 1fr; gap: 2px; }
+  .fw-kv dd { margin-bottom: 6px; }
+}

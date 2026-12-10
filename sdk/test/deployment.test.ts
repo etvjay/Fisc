@@ -26,10 +26,16 @@ describe('the live v4 deployment file', () => {
     assert.equal(deployment.network, file['network']);
     assert.equal(deployment.asset.symbol, 'tUSD8');
     assert.equal(deployment.asset.decimals, 6);
-    assert.deepEqual(
-      deployment.companies.map((c) => c.companyId),
-      [1n, 2n],
-    );
+    // The list is asserted against the record instead of frozen. Companies 1 and 2 were created by
+    // the deployment script; 3–5 were created later through the console's onboarding form
+    // (`web/wallet`) on 2026-12-10, with their create transactions in the file. The count is a fact
+    // about chain activity, not about this package, so freezing it here would only make the record
+    // and the test disagree.
+    const recorded = Object.keys(file['companies'] as Record<string, unknown>)
+      .map((id) => BigInt(id))
+      .sort((a, b) => (a < b ? -1 : 1));
+    assert.deepEqual(deployment.companies.map((c) => c.companyId), recorded);
+    assert.deepEqual(recorded.slice(0, 2), [1n, 2n]);
   });
 
   test('every contract address is the file’s address, checksummed', () => {
