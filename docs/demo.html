@@ -112,7 +112,7 @@
   <span class="meta">Aevum testnet · 44005 · tUSD8</span>
   <span class="spacer"></span>
   <span class="chip"><span class="dot ok"></span>contracts 89 tests</span>
-  <span class="chip"><span class="dot ok"></span>runtime 136 tests</span>
+  <span class="chip"><span class="dot ok"></span>runtime 139 tests</span>
   <span class="chip"><span class="dot ok"></span>live · 2 status-0 refusals onchain</span>
 </div></div>
 
@@ -124,7 +124,7 @@
   hallucinating, the worst outcome is a denied intent with a readable reason — not a payment.</p>
   <div class="statusline">
     <span class="chip"><span class="dot ok"></span>89 contract tests · 5 invariants</span>
-    <span class="chip"><span class="dot ok"></span>136 runtime tests</span>
+    <span class="chip"><span class="dot ok"></span>139 runtime tests</span>
     <span class="chip"><span class="dot ok"></span>9 contracts deployed + verified</span>
     <span class="chip"><span class="dot ok"></span>scenario ran onchain</span>
   </div>
@@ -244,7 +244,7 @@ treasury <span class="k-amt">60 → 48</span></pre>
     <tr><td>Scenario on a Shanghai chain</td><td><code>anvil --hardfork shanghai</code> + Northstar script</td>
         <td class="num">100 → 85 / 15</td></tr>
     <tr><td>Runtime suite</td><td><code>node --experimental-strip-types --test test/*.test.ts</code></td>
-        <td class="num">136 passed</td></tr>
+        <td class="num">139 passed</td></tr>
     <tr><td>Evidence log integrity</td><td><code>... src/cli.ts verify</code></td>
         <td class="num">hash chain valid</td></tr>
   </table>
@@ -282,14 +282,16 @@ treasury <span class="k-amt">60 → 48</span></pre>
   <table>
     <tr><th>Step</th><th>Transaction</th><th>Status</th><th>Result</th></tr>
     <tr><td>Settle 1.0 tUSD8</td><td class="num"><a href="https://explorer-test.qday.info/tx/0xabdb48d28dfc81e0e112778157f6de5a2ac7aecb736c31902f871c5c8bfb3eda">0xabdb48d2…</a></td><td class="num" style="color:var(--allow)">ok</td><td>treasury 5.0 → 4.0, contractor +1.0</td></tr>
-    <tr><td>Refuse 2.0 on the per-tx cap</td><td class="num"><a href="https://explorer-test.qday.info/tx/0x3b0f27588e26c3f7aaf8fe935020e27284162c4410b1241c261623d24736cea4">0x3b0f2758…</a></td><td class="num" style="color:var(--deny)">0 (failed)</td><td>cap is 1.0</td></tr>
+    <tr><td>Refuse 2.0 on the per-tx cap</td><td class="num"><a href="https://explorer-test.qday.info/tx/0x9da172d63128b3f3f8587b09b3f57e5b927c3ed93a1dbe87175a228d61f9d1d1">0x9da172d6…</a></td><td class="num" style="color:var(--deny)">0 (failed)</td><td><code>PerTxCapExceeded(2000000, 1000000)</code></td></tr>
     <tr><td>Revoke the mandate</td><td class="num"><a href="https://explorer-test.qday.info/tx/0x0cff62f2c32ad9f72c4bdd7e71f7803f0faf71793ae8e3dc1674f221cb55b5b5">0x0cff62f2…</a></td><td class="num" style="color:var(--allow)">ok</td><td>status Revoked, epoch → 4</td></tr>
-    <tr><td>Refuse after revocation</td><td class="num"><a href="https://explorer-test.qday.info/tx/0x7d101805402746163a006ff1e556b0a452408f5146972cc0efb91f1120b926e8">0x7d101805…</a></td><td class="num" style="color:var(--deny)">0 (failed)</td><td>money stayed put</td></tr>
+    <tr><td>Refuse after revocation</td><td class="num"><a href="https://explorer-test.qday.info/tx/0x6299348e5dc86079a76b31bfcb8a029c2a7682103712623746d510ed8b4b78e3">0x6299348e…</a></td><td class="num" style="color:var(--deny)">0 (failed)</td><td><code>MandateRevoked(1)</code> · money stayed put</td></tr>
   </table>
-  <p class="note">The mandate was issued at control epoch 3 and the revoke moved the company to epoch
-  4, so every approval signed before the revoke is dead on arrival — which is why revocation stops
-  work already in the agent's hand, not just new work. The daily cap was never exercised in this run;
-  only the per-transaction cap fired, and the tests cover the daily path.</p>
+  <p class="note">Both refusals were sent by the <b>appointed execution key</b> with a valid controller
+  signature, so they pass the caller, deadline, epoch and signature checks and die on the mandate
+  itself. Replay each against the block before it and it reverts with the reason shown. The daily cap
+  was never exercised in this run; only the per-transaction cap fired, and the tests cover the daily
+  path. Two earlier hashes (<code>0x3b0f2758…</code>, <code>0x7d101805…</code>) were withdrawn: they
+  were sent by the controller and reverted at the caller check, not at the cap.</p>
 </div></section>
 
 <section><div class="wrap">

@@ -46,18 +46,104 @@
     "appointAgent": "0x64c05af80642e3c4d4d46f838759a625d14b97b91d4d120a2cfbad99fc2dae3a",
     "issueMandate": "0x13abfbc2e92365e3767e3a8eddd96543c9d86e26419b0d7f0714d3a5d7b1dc95",
     "settlement": "0xabdb48d28dfc81e0e112778157f6de5a2ac7aecb736c31902f871c5c8bfb3eda",
-    "refusalPerTxCap": "0x3b0f27588e26c3f7aaf8fe935020e27284162c4410b1241c261623d24736cea4",
     "revoke": "0x0cff62f2c32ad9f72c4bdd7e71f7803f0faf71793ae8e3dc1674f221cb55b5b5",
-    "refusalAfterRevoke": "0x7d101805402746163a006ff1e556b0a452408f5146972cc0efb91f1120b926e8"
+    "refusalMandateRevoked": "0x6299348e5dc86079a76b31bfcb8a029c2a7682103712623746d510ed8b4b78e3",
+    "refusalPerTxCap": "0x9da172d63128b3f3f8587b09b3f57e5b927c3ed93a1dbe87175a228d61f9d1d1"
   },
   "receiptStatus": {
-    "settlement": "ok",
-    "refusalPerTxCap": "0x0",
-    "refusalAfterRevoke": "0x0"
+    "deploy": "1",
+    "createCompany": "1",
+    "treasuryFunding": "1",
+    "registerAgent": "1",
+    "appointAgent": "1",
+    "issueMandate": "1",
+    "settlement": "1",
+    "revoke": "1",
+    "refusalMandateRevoked": "0x0",
+    "refusalPerTxCap": "0x0"
   },
   "obligations": {
-    "1": { "amount": "1000000", "status": "settled" },
-    "2": { "amount": "2000000", "status": "approved", "settled": false }
+    "1": {
+      "company": 1,
+      "amount": "1000000",
+      "status": "settled",
+      "settledAt": 1796917789
+    },
+    "2": {
+      "company": 1,
+      "amount": "2000000",
+      "status": "approved",
+      "settled": false
+    },
+    "3": {
+      "company": 2,
+      "amount": "1000000",
+      "status": "approved",
+      "settled": false
+    },
+    "4": {
+      "company": 2,
+      "amount": "2000000",
+      "status": "approved",
+      "settled": false,
+      "note": "exists only so the over-cap refusal had something real to refuse; must not be settled"
+    }
   },
-  "finalBalances": { "treasury": "4000000", "contractor": "1000000" }
+  "finalBalances": {
+    "treasury1": "4000000",
+    "treasury2": "4000000",
+    "contractor": "1000000"
+  },
+  "verifiedAll": true,
+  "companies": {
+    "1": {
+      "name": "Northstar Labs",
+      "controller": "0x001c53d03b30014d40bEB873E391307993c16BEd",
+      "treasury": "0x830efE27a5ebF614de6E189e448cF60712A955EE",
+      "executionModule": "0xBe87768E818EF642A615150FD2f5D6F64b2a3f2e",
+      "mandateId": "1",
+      "mandateStatus": "revoked",
+      "controlVersion": 4,
+      "isHalted": true,
+      "treasuryBalance": "4000000",
+      "note": "permanently halted; funds immovable by design"
+    },
+    "2": {
+      "name": "Northstar Ops",
+      "controller": "0x001c53d03b30014d40bEB873E391307993c16BEd",
+      "treasury": "0x08EFc6E91FB293E557FF8D244e3b07AF0fA91c3F",
+      "executionModule": "0x43ccC57768f3427c158595c34b974F8778E625b4",
+      "mandateId": "2",
+      "mandateStatus": "active",
+      "controlVersion": 3,
+      "isHalted": false,
+      "treasuryBalance": "4000000",
+      "note": "live demo; obligation 3 approved and deliberately unpaid"
+    }
+  },
+  "revertReasons": {
+    "refusalMandateRevoked": "MandateRevoked(1)",
+    "refusalPerTxCap": "PerTxCapExceeded(2000000, 1000000)"
+  },
+  "blocks": {
+    "deploy": 5354230,
+    "createCompany": 5354230,
+    "treasuryFunding": 5354308,
+    "registerAgent": 5354311,
+    "appointAgent": 5354315,
+    "issueMandate": 5354317,
+    "settlement": 5354328,
+    "revoke": 5354349,
+    "refusalMandateRevoked": 5354939,
+    "refusalPerTxCap": 5354952
+  },
+  "withdrawnAsCapEvidence": {
+    "0x3b0f27588e26c3f7aaf8fe935020e27284162c4410b1241c261623d24736cea4": "status 0, but reverted NotAppointedExecutionKey(1,0x001c53\u2026) \u2014 sent by the controller, stopped at the caller check",
+    "0x7d101805402746163a006ff1e556b0a452408f5146972cc0efb91f1120b926e8": "status 0, same cause \u2014 not cap or revocation evidence"
+  },
+  "gas": {
+    "total": "10013860",
+    "price": "1000000000",
+    "totalTQDAY": "0.01001386"
+  }
 }

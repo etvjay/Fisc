@@ -278,9 +278,9 @@ function render() {
 
   const ev = [
     { step:'settle 1.0 tUSD8', hash:'0xabdb48d28dfc81e0e112778157f6de5a2ac7aecb736c31902f871c5c8bfb3eda', status:1 },
-    { step:'refuse — controller is not the execution key', hash:'0x3b0f27588e26c3f7aaf8fe935020e27284162c4410b1241c261623d24736cea4', status:0 },
     { step:'revoke mandate', hash:'0x0cff62f2c32ad9f72c4bdd7e71f7803f0faf71793ae8e3dc1674f221cb55b5b5', status:1 },
-    { step:'refuse — same cause, after revoke', hash:'0x7d101805402746163a006ff1e556b0a452408f5146972cc0efb91f1120b926e8', status:0 },
+    { step:'refuse — MandateRevoked(1)', hash:'0x6299348e5dc86079a76b31bfcb8a029c2a7682103712623746d510ed8b4b78e3', status:0 },
+    { step:'refuse — PerTxCapExceeded(2.0, 1.0)', hash:'0x9da172d63128b3f3f8587b09b3f57e5b927c3ed93a1dbe87175a228d61f9d1d1', status:0 },
   ];
   document.getElementById('evidence').innerHTML = ev.map(e =>
     '<tr><td>' + e.step + '</td>' +

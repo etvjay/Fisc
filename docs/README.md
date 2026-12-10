@@ -30,23 +30,22 @@ intending it.
 |---|---|---|
 | Contracts (`contracts/src/`, `contracts/test/`, `contracts/script/`) | **Working and tested.** 89 tests across 8 suites, plus 5 invariants over a stateful fuzz campaign. | `forge test` output in [Testing](#testing) |
 | Northstar scenario, local chain | **Runs end to end.** Treasury 100 → settles 15 → 85, refuses 30 on the per-tx cap, refuses again after revocation. | [Reproduce](#reproduce) |
-| Live Aevum deployment | **Deployed, verified, and exercised.** Nine contracts on Aevum testnet 44005, every one `is_verified: true` with `solc 0.8.24`. A real 1.0 tUSD8 settlement and a real revocation are onchain. Two further transactions reverted onchain (`status: 0`) at the **caller** check, not at the cap — see [the precise reading](#the-refusals-are-real-but-they-are-not-cap-evidence). The cap and revocation refusals are covered by tests, not yet by live transactions. | [Deployed addresses](#deployed-addresses) |
-| AI CFO runtime (LLM → policy engine → executor) | **Built and tested in its own package** (139 tests). It is in `cfo-runtime/` in this repo. | Component status below |
-| Web interface | **In progress** in its own package. | Component status below |
+| Live Aevum deployment | **Deployed, verified, and exercised.** Nine contracts on Aevum testnet 44005, every one `is_verified: true` with `solc 0.8.24`. A real 1.0 tUSD8 settlement, a real revocation, and **two real refusals** are onchain: `MandateRevoked(1)` and `PerTxCapExceeded(2000000, 1000000)`, both sent by the appointed execution key with a valid controller signature — see [the precise reading](#read-the-refusals-precisely). Two earlier hashes are withdrawn as cap evidence because they reverted at the caller check; that is explained in the same section and must not be confused with the live refusals. | [Deployed addresses](#deployed-addresses) |
+| AI CFO runtime (LLM → policy engine → executor) | **Built and tested** (139 tests, 35 suites). In `cfo-runtime/`. | Component status below |
+| Web console | **Built.** One self-contained page (`web/index.html`) that reads the live chain over JSON-RPC in the browser and runs the policy check client-side. No key, no build. | Component status below |
 
 Anything in this README that is not yet real is marked **TODO** with what will fill it. No address,
 transaction hash or screenshot in this document is invented.
 
 ### Component status
 
-The submission is three packages. This repository contains the first; the other two are separate
-trees being merged into the final submission repo.
+The submission is three packages, all in this repository.
 
-| Package | Contains | In this tree? |
+| Package | Contains | State |
 |---|---|---|
-| `contracts` (this repo) | Identity, treasury, appointment, mandate, obligation, settlement | Yes |
-| `cfo-runtime/` | Context builder → LLM intent → **deterministic policy engine** → executor, plus a local HTTP server | **Runs standalone.** Verified from a fresh clone on 2026-12-10: `pnpm verify` → **139 tests, 139 pass, 0 fail**; `pnpm demo` reproduces the transcript quoted below with no network, no model key and no chain access. |
-| `web` | Single-screen operator console: treasury, mandate, run CFO, evidence | **TODO** — not in this tree or on the handoff drive. |
+| `contracts/` | Identity, treasury, appointment, mandate, obligation, settlement | **Tested and deployed.** 89 Forge tests, 8 suites, 5 invariants; nine verified contracts on Aevum testnet 44005. |
+| `cfo-runtime/` | Context builder → LLM intent → **deterministic policy engine** → executor, plus a local HTTP server | **Runs standalone.** Verified on 2026-12-10: `pnpm verify` → **139 tests, 139 pass, 0 fail**, 35 suites; `pnpm demo` reproduces the transcript quoted below with no network, no model key and no chain access. |
+| `web/` | Single self-contained console: treasury, mandate, agent authority, obligations, run CFO, evidence | **Built and committed.** Reads the live chain over JSON-RPC in the browser; `?company=1` shows the revoked exhibit, the default shows company 2. It never holds a key and never signs. |
 
 ---
 
@@ -411,33 +410,38 @@ Every hash below was read back from the chain with `eth_getTransactionReceipt`, 
 | Appoint execution key | [`0x64c05af80642e3c4d4d46f838759a625d14b97b91d4d120a2cfbad99fc2dae3a`](https://explorer-test.qday.info/tx/0x64c05af80642e3c4d4d46f838759a625d14b97b91d4d120a2cfbad99fc2dae3a) | ok | company-scoped key |
 | Issue mandate (cap 1.0) | [`0x13abfbc2e92365e3767e3a8eddd96543c9d86e26419b0d7f0714d3a5d7b1dc95`](https://explorer-test.qday.info/tx/0x13abfbc2e92365e3767e3a8eddd96543c9d86e26419b0d7f0714d3a5d7b1dc95) | ok | issued at control epoch 3 |
 | **Settle 1.0 tUSD8** | [`0xabdb48d28dfc81e0e112778157f6de5a2ac7aecb736c31902f871c5c8bfb3eda`](https://explorer-test.qday.info/tx/0xabdb48d28dfc81e0e112778157f6de5a2ac7aecb736c31902f871c5c8bfb3eda) | **ok** | treasury 5.0 → 4.0, contractor +1.0 |
-| **Refused: caller is not the execution key** | [`0x3b0f27588e26c3f7aaf8fe935020e27284162c4410b1241c261623d24736cea4`](https://explorer-test.qday.info/tx/0x3b0f27588e26c3f7aaf8fe935020e27284162c4410b1241c261623d24736cea4) | **0 (failed)** | reverts `NotAppointedExecutionKey(1, 0x001c53…6BEd)` — sent by the controller, stopped at the caller check |
 | Revoke the mandate | [`0x0cff62f2c32ad9f72c4bdd7e71f7803f0faf71793ae8e3dc1674f221cb55b5b5`](https://explorer-test.qday.info/tx/0x0cff62f2c32ad9f72c4bdd7e71f7803f0faf71793ae8e3dc1674f221cb55b5b5) | ok | status → Revoked, epoch → 4 |
-| **Refused: same cause, after revoke** | [`0x7d101805402746163a006ff1e556b0a452408f5146972cc0efb91f1120b926e8`](https://explorer-test.qday.info/tx/0x7d101805402746163a006ff1e556b0a452408f5146972cc0efb91f1120b926e8) | **0 (failed)** | same revert, same cause — the revocation was not what stopped it |
+| **Refused: mandate revoked** | [`0x6299348e5dc86079a76b31bfcb8a029c2a7682103712623746d510ed8b4b78e3`](https://explorer-test.qday.info/tx/0x6299348e5dc86079a76b31bfcb8a029c2a7682103712623746d510ed8b4b78e3) | **0 (failed)** | `MandateRevoked(1)` — sent by the appointed key with a valid controller signature |
+| **Refused: over the per-tx cap** | [`0x9da172d63128b3f3f8587b09b3f57e5b927c3ed93a1dbe87175a228d61f9d1d1`](https://explorer-test.qday.info/tx/0x9da172d63128b3f3f8587b09b3f57e5b927c3ed93a1dbe87175a228d61f9d1d1) | **0 (failed)** | `PerTxCapExceeded(2000000, 1000000)` — a 2.0 obligation against a 1.0 cap |
 
-**Read the refusals precisely — they are real, but they are not cap evidence.**
+### Read the refusals precisely
 
-Both mined transactions have `status: 0` and both resolve on the explorer. But replaying each at
-`block − 1` returns the same revert:
+Rows 9 and 10 are the cap and the revocation firing, onchain, for real. Both were sent by the
+**appointed execution key** `0x24eEAf41…6199` with a **valid controller signature** at the current
+control epoch, so they pass checks 1–6 and die on check 7, the mandate. Each reproduces by replaying its
+own calldata from that sender against the block before it:
 
 ```
-NotAppointedExecutionKey(1, 0x001c53d03b30014d40bEB873E391307993c16BEd)
+$ cast call 0xBe87768E…3f2e --data <row 9> --from 0x24eEAf41… --block 5354938
+Error: execution reverted: MandateRevoked(1)
+
+$ cast call 0x43ccC577…25b4 --data <row 10> --from 0x24eEAf41… --block 5354951
+Error: execution reverted: PerTxCapExceeded(2000000 [2e6], 1000000 [1e6])
 ```
 
-They were submitted by the **controller**, and the controller is not the appointed execution key, so
-`executePayment` rejected them at the caller check — the *first* authorisation gate — before it ever
-reached the per-transaction cap or the mandate's revoked state. Writing them up as "denied on the cap"
-and "denied after revocation" would have been false, and a judge who followed the explorer link would
-have caught it.
+Neither moved a token: both treasuries still read `4000000`, the contractor still reads `1000000`, and
+`spendOf(2)` still shows zero spent — a refusal charges no cap headroom and settles no obligation.
+Obligation 3 stays `Approved` with `settledAt = 0`, so the live demo is intact. Obligation 4 (2.0,
+`Approved`, unpaid) exists only so row 10 had something real to refuse; it must not be settled.
 
-What they genuinely demonstrate is the authorisation boundary: an unappointed caller cannot move company
-funds, and the contract fails closed. What they do **not** demonstrate is the cap or the revocation
-firing onchain.
-
-**Those two properties are proven by the test suite, not by these hashes.** `AcceptanceTest` covers the
-per-transaction cap refusal and the post-revocation refusal, `CapFuzz` covers cap-bypass by splitting,
-and the offline `pnpm demo` prints both denial reasons. That is a weaker form of evidence than a live
-transaction, and this document says so instead of borrowing credibility the hashes do not carry.
+**Two earlier hashes are withdrawn and must not be read as cap or revocation evidence.**
+`0x3b0f2758…` and `0x7d101805…` are both `status: 0`, but they were sent by the **controller**, which is
+not the appointed execution key, so they reverted at the caller check with
+`NotAppointedExecutionKey(1, 0x001c53…6BEd)` — before the cap and before the halt were consulted. They
+prove the caller boundary and nothing else. The build script probed the refusal with the agent's address
+and then broadcast with the controller's key; that mismatch is what manufactured the original false
+claim. `live-northstar.sh` now derives the agent key and submits with it, with the sender commented as
+load-bearing, so a rerun cannot reproduce the mistake.
 
 **The chain is currently in the revoked state, and that is the demo.** Store state read after the
 run:

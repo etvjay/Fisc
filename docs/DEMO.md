@@ -15,9 +15,9 @@ it, rather than describing a video that does not exist.
 |---|---|---|
 | Contracts | `contracts/` from this repo, Foundry installed | **Yes** |
 | Local chain | `anvil` on `:8545` | **Yes** |
-| AI CFO runtime | `handoffs/cfo-runtime/cfo-runtime.tar.gz` unpacked; `node --experimental-strip-types src/cli.ts demo` runs | **Yes** — 136 tests green, transcript reproduced 2026-12-10 |
-| Operator console | `web/` merged in, served locally | **No** — see [Beat 5](#beat-5--the-agent-045–215) |
-| Live Aevum | funded deployer; `./script/live-northstar.sh` completed | **No** — see [Beat 7](#beat-7--the-explorer-355–420) |
+| AI CFO runtime | `cfo-runtime/` in this repo; `node --experimental-strip-types src/cli.ts demo` runs | **Yes** — 139 tests, 35 suites green, transcript reproduced 2026-12-10 |
+| Operator console | `web/index.html`, served by any static server | **Yes** — recorded in [docs/fisc-demo.mp4](fisc-demo.mp4) |
+| Live Aevum | funded deployer; `./script/live-northstar.sh` completed | **Yes** — nine verified contracts, ten transactions, both refusals onchain |
 
 Verify the two beats that are shootable today before recording, so nothing surprises you on camera:
 

@@ -1,69 +1,477 @@
 # Fisc
 
-**The model proposes, the contract decides.**
+A company on a chain that can pay its own bills, and cannot pay anything else.
 
-An AI CFO that pays a company's contractors from an onchain treasury — and cannot exceed the spending
-caps the company set, or spend at all once its mandate is revoked.
+Fisc is the finance officer of a programmable company. The company exists onchain as a soulbound
+identity token holding a permanent id and a manifest of the contracts that make up the company — its
+treasury, its governor, the agent it appointed, the mandate that agent works under, and the
+obligations it owes. An AI agent reads what the company owes and proposes payments. A deterministic
+policy engine re-derives every field of every proposal from chain state. A per-company
+`ExecutionModule` re-checks the whole thing again onchain against the mandate, and the treasury pays
+only what survives both gates.
 
-**Live console:** [web/index.html](web/index.html) — reads the chain in your browser, no build, no key.
+> The model proposes. The contract decides.
 
-Full documentation: [docs/README.md](docs/README.md) · Threat model: [docs/SECURITY.md](docs/SECURITY.md) ·
-Demo script: [docs/DEMO.md](docs/DEMO.md) · Submission checklist: [docs/SUBMISSION.md](docs/SUBMISSION.md) ·
-Demo video: [docs/fisc-demo.mp4](docs/fisc-demo.mp4)
+**Chain:** QDay Aevum testnet, `44005`
+**Settling in:** `tUSD8`, 6 decimals, [`0x4565…3483`](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483)
+**Console:** [`web/index.html`](web/index.html) — reads the live chain in your browser, no build, no key
+**Video:** [`docs/fisc-demo.mp4`](docs/fisc-demo.mp4) — 22 s, the live console against Aevum testnet
+**Full write-up:** [`docs/README.md`](docs/README.md)
 
-## Live on QDay Aevum testnet (chain 44005)
+## Start here
 
-| contract | address |
-|---|---|
-| CompanyFactory | `0x92AdB0a7a3914b9e659d32b476025d98057Ef758` |
-| CompanyNFT | `0x913b7530Cd1aC27E2A3046572762476CeE4347A5` |
-| CompanyRegistry | `0xd16813c2E6fdd4b8d068123ad580C2125171dDE7` |
-| AgentIdentity | `0xB1729B2d4e1feCDfde616ffD0a02F83932B86744` |
-| AppointmentRegistry | `0x665AA37f188674bF8238b3a9399c9702a1174C2C` |
-| MandateRegistry | `0x4ea8f85094764a5a0460aC08BB7d1EA5ce05754a` |
-| ObligationManager | `0xd6e1d62389d7599f3B54fE6A2B0EC9F694e6ce3e` |
-| ExecutionModule | `0xBe87768E818EF642A615150FD2f5D6F64b2a3f2e` |
-| CompanyTreasury | `0x830efE27a5ebF614de6E189e448cF60712A955EE` |
+The fastest way to judge this project needs no keys, no wallet and no network:
 
-All nine verified (`solc 0.8.24+commit.e11b9ed9`) on
-[explorer-test.qday.info](https://explorer-test.qday.info). Machine-readable in
-[deployments/aevum-testnet.json](deployments/aevum-testnet.json).
+```bash
+git clone https://github.com/etvjay/Fisc.git && cd Fisc
+(cd contracts && forge test)                 # 89 tests, 8 suites, 5 invariants
+(cd cfo-runtime && pnpm install && pnpm verify)   # 139 tests, 35 suites
+(cd cfo-runtime && pnpm demo)                # the whole Northstar scenario, offline
+```
 
-**Onchain evidence — real transactions, not simulations:**
+`pnpm demo` runs the runtime end to end with no model key and no chain access: it builds the context
+from a recorded chain snapshot, produces payment intents, runs them through the deterministic policy
+engine, and prints allow/deny with the numbers in the reason. It exits non-zero if any expected
+outcome does not occur.
 
-| step | tx | status |
+To check the live deployment instead of a local one, read it from the chain:
+
+```bash
+export PATH="$HOME/.foundry/bin:$PATH"
+R=https://rpc-test.qday.info
+cast call 0x4ea8f85094764a5a0460aC08BB7d1EA5ce05754a "isHalted(uint256)(bool)" 1 --rpc-url $R   # true — revoked
+cast call 0x4ea8f85094764a5a0460aC08BB7d1EA5ce05754a "isHalted(uint256)(bool)" 2 --rpc-url $R   # false — live
+cast call 0x456569838f1d43009A91ebA4263147Afd7233483 "balanceOf(address)(uint256)" \
+  0x08EFc6E91FB293E557FF8D244e3b07AF0fA91c3F --rpc-url $R                                    # 4000000 = 4.0 tUSD8
+```
+
+What each command proves is in [`docs/START_HERE.md`](docs/START_HERE.md). The words used here are
+defined in [`docs/GLOSSARY.md`](docs/GLOSSARY.md).
+
+---
+
+## The problem
+
+An AI agent with a wallet is not a financial control. The agent may be helpful, well-prompted, and
+correct, and it is still the least trustworthy component in the system: it reads text written by
+strangers, and text can carry instructions. A prompt is a suggestion, an API key is a capability, and
+neither of them is a spending limit.
+
+The gap is authority. Credentials answer *can this software reach the money*. They do not answer:
+
+- Which company is the agent serving, and who appointed it?
+- What is it allowed to pay, to whom, in what amounts, until when?
+- What happens the moment the company withdraws that authority?
+- How does the company prove what was requested, authorised, executed and settled?
+
+A company that delegates money to software needs those answers to be enforced somewhere the software
+cannot reach. That place is the contract.
+
+## What Fisc is
+
+Fisc is the MVP of a **Programmable Company OS**: a company as a governed, composable onchain object
+rather than a wallet with a logo. The full thesis is in the design package — identity and namespace,
+governance, participation instruments, acquisitions and controlled change of control. This repository
+builds one vertical slice of it, end to end, for real:
+
+> A founder creates a company, funds an isolated treasury, appoints an AI CFO under a bounded
+> mandate, records an obligation, watches the CFO settle it — then proves that an over-cap payment is
+> refused and that revoking the mandate stops the agent dead.
+
+The separation of concerns is the whole design, and each piece is a different contract because each
+has a different failure mode:
+
+| Concept | What it is | What it is **not** |
 |---|---|---|
-| settle 1.0 tUSD8 | [`0xabdb48d2…`](https://explorer-test.qday.info/tx/0xabdb48d28dfc81e0e112778157f6de5a2ac7aecb736c31902f871c5c8bfb3eda) | **1** |
-| refuse — signed by the controller, not the agent | [`0x3b0f2758…`](https://explorer-test.qday.info/tx/0x3b0f27588e26c3f7aaf8fe935020e27284162c4410b1241c261623d24736cea4) | **0** |
-| revoke mandate | [`0x0cff62f2…`](https://explorer-test.qday.info/tx/0x0cff62f2c32ad9f72c4bdd7e71f7803f0faf71793ae8e3dc1674f221cb55b5b5) | 1 |
-| refuse — same cause, after revoke | [`0x7d101805…`](https://explorer-test.qday.info/tx/0x7d101805402746163a006ff1e556b0a452408f5146972cc0efb91f1120b926e8) | **0** |
+| Company NFT | The company's identity and root namespace | Equity, or a key to the treasury |
+| Company Registry | Permanent `companyId`, module manifest, control epoch | A treasury operator |
+| Treasury | One company's money, module-only outflow | A shared pool |
+| Agent identity | A persistent agent, with a rotatable operator | Permission to spend |
+| Appointment | An agent bound to one company and one execution key | A global agent credential |
+| Mandate | A versioned set of enforceable limits | A prompt, or advice |
+| Obligation | What the company owes | Permission to pay it |
+| Approval | A controller's signature over one exact payment | A general authority to spend |
+| Settlement | A transfer that happened | Proof the invoice was honest |
 
-A refusal is a mined transaction with `status 0`. Anyone can look it up.
+## How it works
 
-**What these two refusals actually prove, precisely.** Both revert with
-`NotAppointedExecutionKey(1, 0x001c53…6BEd)` — they were submitted by the **controller**, and the controller
-is not the appointed execution key, so the contract rejected them at the caller check, before reaching the
-cap or the revocation. That is a real refusal and a real authorisation boundary, but it is **not** the cap
-firing and **not** the revocation firing. The cap refusal and the post-revocation refusal are proven by the
-test suite (`AcceptanceTest`, `CapFuzz`) and by the offline demo; they have not been reproduced as live
-transactions. Do not read these hashes as cap evidence.
+```mermaid
+flowchart LR
+    subgraph untrusted["OFFCHAIN — untrusted, replaceable, holds no authority over money"]
+        direction TB
+        memo["Obligation memo<br/>third-party text<br/>may contain instructions"]
+        llm["LLM<br/>proposes payment intents<br/>no key · no caps"]
+        policy["Policy engine<br/>deterministic<br/>re-derives every field<br/>from chain state"]
+        exec["Execution key<br/>company-scoped EOA<br/>submits, cannot authorise"]
+        op["Controller<br/>human<br/>holds the signing key"]
+    end
+
+    subgraph onchain["ONCHAIN — the authority, and the only door to the money"]
+        direction TB
+        module["ExecutionModule<br/>one per company<br/>re-verifies every field"]
+        mandates["MandateRegistry<br/>caps · window · lifecycle<br/>UTC spend counters"]
+        obligations["ObligationManager<br/>Proposed → Approved → Settled"]
+        treasury["CompanyTreasury<br/>module-only outflow"]
+        token["tUSD8<br/>the money"]
+    end
+
+    memo --> llm
+    llm -- "payment intents" --> policy
+    policy -- "deny, with a reason" --> op
+    policy -- "allow" --> exec
+    op -- "signs the EIP-712 approval" --> module
+    exec -- "submits executePayment" --> module
+    module --> mandates
+    module --> obligations
+    module --> treasury
+    treasury --> token
+
+    classDef untrusted fill:#fff3e0,stroke:#e65100,stroke-width:2px,color:#000
+    classDef authority fill:#e8f5e9,stroke:#1b5e20,stroke-width:3px,color:#000
+    classDef human fill:#e3f2fd,stroke:#0d47a1,stroke-width:2px,color:#000
+    class memo,llm,policy,exec untrusted
+    class op human
+    class module,mandates,obligations,treasury,token authority
+```
+
+Read it left to right. **Everything orange can be compromised without the money moving.** Inject the
+model, plant a bug in the policy engine, steal the execution key: the result is a denial, or at worst
+payments still bounded by the caps in the green box. The signature in the middle is the controller's,
+over a payload that names the company, the treasury, the obligation, the recipient, the amount, the
+asset, the mandate version, the control epoch, the nonce and the deadline. Every one of those fields is
+checked again onchain, in the green box, by code that cannot be prompted.
+
+Two keys, two jobs, and neither is enough alone:
+
+- The **controller** signs an EIP-712 approval. It is the only signature that authorises money to move.
+- The **execution key** is a plain company-scoped EOA that submits the transaction. It pays gas. If it
+  is stolen, the thief can only submit an approval the controller already signed, inside a mandate the
+  company can revoke.
+
+## What the contract enforces
+
+`ExecutionModule.executePayment` is the entire security model in one function
+([`contracts/src/ExecutionModule.sol`](contracts/src/ExecutionModule.sol)). It checks in a fixed order
+so the caller always gets the most specific denial, and it reverts with a custom error carrying the
+numbers rather than a bare revert:
+
+| # | Check | Error |
+|---|---|---|
+| 1 | The approval names this module's company and treasury | `CompanyMismatch`, `TreasuryMismatch` |
+| 2 | The caller is the execution key appointed for this company | `NotAppointedExecutionKey` |
+| 3 | `block.timestamp <= deadline` | `ApprovalExpired` |
+| 4 | The approval was signed under the company's current control epoch | `StaleControlVersion` |
+| 5 | The signature recovers to the company's controller | `WrongSigner` |
+| 6 | The nonce is unused for this signer | `NonceAlreadyUsed` |
+| 7 | The mandate is live, in its window, and every cap is satisfied | `MandateRevoked`, `MandateSuspended`, `MandateExpired`, `PerTxCapExceeded`, `DailyCapExceeded`, `MonthlyCapExceeded` |
+| 8 | The obligation is `Approved` and matches the approval term for term | `InvalidStatus`, `SettlementTermMismatch`, `RequestIdMismatch` |
+
+```mermaid
+graph LR
+  Call["Agent submits an approval"] --> C1{"Names this company<br/>and treasury?"}
+  C1 -->|no| R["Refused.<br/>Nothing moves"]
+  C1 -->|yes| C2{"Caller is the<br/>appointed key?"}
+  C2 -->|no| R
+  C2 -->|yes| C3{"Signed by the<br/>controller,<br/>not expired,<br/>nonce unused?"}
+  C3 -->|no| R
+  C3 -->|yes| C4{"Signed at the<br/>current control epoch?"}
+  C4 -->|no| R
+  C4 -->|yes| C5{"Mandate live,<br/>in window,<br/>caps not exceeded?"}
+  C5 -->|no| R
+  C5 -->|yes| C6{"Obligation Approved<br/>and matches exactly?"}
+  C6 -->|no| R
+  C6 -->|yes| P["Treasury pays.<br/>Obligation Settled, once"]
+```
+
+The nonce is consumed and the caps are charged **before** the transfer; the obligation is marked
+settled **after** it. A reentrant token therefore finds the budget already spent and the nonce already
+used, and any revert unwinds all of it, so a partial settlement cannot exist.
+
+Revocation is durable in two independent ways: `revoke` latches the company halted, so `issue` and
+`revise` both revert `CompanyHalted` afterwards, and it bumps the control epoch, so any approval signed
+before it reverts `StaleControlVersion`. Re-arming a revoked company is deliberately not one call.
+
+## The nine contracts on Aevum testnet
+
+All nine are verified on the [Blockscout explorer](https://explorer-test.qday.info) with
+`solc v0.8.24+commit.e11b9ed9` on the `shanghai` EVM. "Verified" here means one thing only:
+`GET /api/v2/smart-contracts/<address>` returns `is_verified: true`.
+
+| Contract | Address | Role |
+|---|---|---|
+| `CompanyFactory` | [`0x92Ad…f758`](https://explorer-test.qday.info/address/0x92AdB0a7a3914b9e659d32b476025d98057Ef758) | Deploys the shared registries once; creates a company atomically |
+| `CompanyNFT` | [`0x913b…47A5`](https://explorer-test.qday.info/address/0x913b7530Cd1aC27E2A3046572762476CeE4347A5) | Soulbound company identity; every transfer path reverts |
+| `CompanyRegistry` | [`0xd168…dDE7`](https://explorer-test.qday.info/address/0xd16813c2E6fdd4b8d068123ad580C2125171dDE7) | `companyId`, module manifest, control epoch |
+| `AgentIdentity` | [`0xB172…6744`](https://explorer-test.qday.info/address/0xB1729B2d4e1feCDfde616ffD0a02F83932B86744) | Persistent agent id, rotatable operator |
+| `AppointmentRegistry` | [`0x665A…4C2C`](https://explorer-test.qday.info/address/0x665AA37f188674bF8238b3a9399c9702a1174C2C) | Company-scoped appointment with a dedicated execution key |
+| `MandateRegistry` | [`0x4ea8…754a`](https://explorer-test.qday.info/address/0x4ea8f85094764a5a0460aC08BB7d1EA5ce05754a) | Caps, validity window, lifecycle, UTC spend counters |
+| `ObligationManager` | [`0xd6e1…ce3e`](https://explorer-test.qday.info/address/0xd6e1d62389d7599f3B54fE6A2B0EC9F694e6ce3e) | `Proposed → Approved → Settled`, settle-once |
+| `ExecutionModule` | [`0xBe87…3f2e`](https://explorer-test.qday.info/address/0xBe87768E818EF642A615150FD2f5D6F64b2a3f2e) | Company 1's settlement chokepoint |
+| `CompanyTreasury` | [`0x830e…55EE`](https://explorer-test.qday.info/address/0x830efE27a5ebF614de6E189e448cF60712A955EE) | Company 1's custody, module-only outflow |
+
+Company 2 deployed its own treasury and execution module from the same factory, because the factory
+creates both per company: treasury [`0x08EF…c3F`](https://explorer-test.qday.info/address/0x08EFc6E91FB293E557FF8D244e3b07AF0fA91c3F),
+module [`0x43cc…25b4`](https://explorer-test.qday.info/address/0x43ccC57768f3427c158595c34b974F8778E625b4).
+Machine-readable in [`deployments/aevum-testnet.json`](deployments/aevum-testnet.json).
+
+## What has actually run
+
+Two companies exist on the live chain. One is the post-revocation exhibit, one is the live demo.
+
+| | Company 1 — Northstar Labs | Company 2 — Northstar Ops |
+|---|---|---|
+| `companyId` | 1 | 2 |
+| Mandate | status 3, **Revoked**, issued at epoch 3 | status 1, **Active**, issued at epoch 3 |
+| Per-tx / daily / monthly cap | 1.0 / 5.0 / 5.0 tUSD8 | 1.0 / 4.0 / 4.0 tUSD8 |
+| `isHalted` | **true** | false |
+| `controlVersion` | 4 | 3 |
+| Treasury balance | `4000000` = 4.0 tUSD8 | `4000000` = 4.0 tUSD8 |
+
+Every transaction below was read back from the chain, not from a script's echo. Status `1` is success;
+status `0` is a mined, paid-for, permanent refusal — which is the evidence this project is actually
+about.
+
+| # | What it did | Transaction | Status | Block | Gas |
+|---|---|:--:|--:|--:|
+| 1 | Deploy the nine contracts | [`0x4f325313…46a6`](https://explorer-test.qday.info/tx/0x4f3253135faca56040495b21e95018ddaf712521b6419ece3a34bcd11b6646a6) | 1 | 5354230 | 7,198,467 |
+| 2 | Create company 1 atomically | [`0xd302e2e5…7a8f`](https://explorer-test.qday.info/tx/0xd302e2e5c4fc51f727808729b34bd838f131aa7ee6e65fe7001ed305fe337a8f) | 1 | 5354230 | 1,713,303 |
+| 3 | Fund treasury 1 with 5.0 tUSD8 | [`0xe93c2943…ba05`](https://explorer-test.qday.info/tx/0xe93c2943cde0d7f67c8ff7f256280182f02f9978e45db2714a681d94ff41ba05) | 1 | 5354308 | 57,583 |
+| 4 | Register the agent identity | [`0x89bfe155…ef30`](https://explorer-test.qday.info/tx/0x89bfe1554b5dd9ce94b314cf2c965340ee480a623f3f196bc391a254deffef30) | 1 | 5354311 | 67,864 |
+| 5 | Appoint it, with its own execution key | [`0x64c05af8…ae3a`](https://explorer-test.qday.info/tx/0x64c05af80642e3c4d4d46f838759a625d14b97b91d4d120a2cfbad99fc2dae3a) | 1 | 5354315 | 136,534 |
+| 6 | Issue the mandate | [`0x13abfbc2…dc95`](https://explorer-test.qday.info/tx/0x13abfbc2e92365e3767e3a8eddd96543c9d86e26419b0d7f0714d3a5d7b1dc95) | 1 | 5354317 | 357,882 |
+| 7 | **Settle 1.0 tUSD8** — company 1, 5.0 → 4.0 | [`0xabdb48d2…3eda`](https://explorer-test.qday.info/tx/0xabdb48d28dfc81e0e112778157f6de5a2ac7aecb736c31902f871c5c8bfb3eda) | 1 | 5354328 | 271,194 |
+| 8 | Revoke the mandate | [`0x0cff62f2…b5b5`](https://explorer-test.qday.info/tx/0x0cff62f2c32ad9f72c4bdd7e71f7803f0faf71793ae8e3dc1674f221cb55b5b5) | 1 | 5354349 | 70,699 |
+| 9 | **Refuse — post-revocation** | [`0x6299348e…78e3`](https://explorer-test.qday.info/tx/0x6299348e5dc86079a76b31bfcb8a029c2a7682103712623746d510ed8b4b78e3) | **0** | 5354939 | 66,551 |
+| 10 | **Refuse — over the per-tx cap** | [`0x9da172d6…d1d1`](https://explorer-test.qday.info/tx/0x9da172d63128b3f3f8587b09b3f57e5b927c3ed93a1dbe87175a228d61f9d1d1) | **0** | 5354952 | 73,783 |
+
+Rows 1–8 are 9,873,526 gas; all ten together are 10,013,860 gas at 1 gwei, or 0.01001386 tQDAY. Every
+row above was re-read from the chain while writing this document; the block numbers are checkable on
+the explorer.
+
+## What the two refusals prove, exactly
+
+This is the part a summary would get wrong, so it is written out.
+
+A refusal is a mined transaction with `status 0`. Both refusal rows were sent **by the appointed
+execution key**, with a **valid controller signature**, at the correct control epoch. So they pass
+checks 1–6 above — company, caller, deadline, epoch, signature, nonce — and die on check 7, the
+mandate itself. Each one reproduces by replaying its own calldata against the block before it:
+
+```
+$ cast call 0xBe87768E…3f2e --data <row 9> --from 0x24eEAf41…6199 --block 5354938
+Error: execution reverted: MandateRevoked(1)
+
+$ cast call 0x43ccC577…25b4 --data <row 10> --from 0x24eEAf41…6199 --block 5354951
+Error: execution reverted: PerTxCapExceeded(2000000 [2e6], 1000000 [1e6])
+```
+
+Row 9 is the revocation firing. Row 10 is the per-transaction cap firing — an approved 2.0 tUSD8
+obligation against a 1.0 cap. Neither moved a token: treasury 1 and treasury 2 both still read
+`4000000`, the contractor still reads `1000000`, and `spendOf(2)` still shows zero spent, so a refusal
+charges no cap headroom and settles no obligation.
+
+**Two earlier transactions were withdrawn from the evidence table and must not be read as cap or
+revocation evidence.** `0x3b0f2758…` and `0x7d101805…` are both `status 0`, but they were submitted by
+the **controller**, which is not the appointed execution key, so they reverted at check 2 with
+`NotAppointedExecutionKey(1, 0x001c53…6BEd)` — before the cap and before the halt were ever consulted.
+They prove the caller boundary and nothing else. The build script that produced them probed with the
+agent's address and then broadcast with the controller's key; that mismatch is fixed, and the sender is
+now load-bearing and commented as such in
+[`contracts/script/live-northstar.sh`](contracts/script/live-northstar.sh).
+
+## One full loop, with the money traced
+
+Company 1, the exhibit that ends halted:
+
+1. The factory mints a soulbound NFT, binds `companyId = 1`, deploys a treasury and an execution
+   module for it, and attaches the module manifest — one transaction, or none of it.
+2. The treasury receives 5.0 tUSD8. There is no owner, no sweep and no arbitrary call on
+   `CompanyTreasury`: `execute()` is callable only by the module address fixed in its constructor, so
+   the 4.0 still sitting there is deliberately immovable.
+3. An agent identity is registered, and appointed to company 1 with execution key `0x24eEAf41…6199`.
+   That key resolves to an agent for company 1 and to zero for company 2, because appointments are
+   `(companyId, agentId)` scoped.
+4. A mandate is issued: 1.0 per transaction, 5.0 per UTC day and month, valid for a window.
+5. The controller signs an EIP-712 approval for a 1.0 obligation. The agent submits it. Treasury
+   5.0 → 4.0, contractor +1.0, and the obligation flips `Approved → Settled` and can never be paid
+   again.
+6. The controller revokes. The mandate latches `Revoked`, `controlVersion` goes 3 → 4, and two things
+   become true at once: no new mandate can be issued for this company, and every approval signed
+   under epoch 3 is now stale.
+7. The agent submits another validly signed approval. The chain refuses it with `MandateRevoked(1)` —
+   row 9 above.
+
+The live demo company 2 is the same loop left mid-flight: mandate active, treasury 4.0 tUSD8, and
+obligation 3 approved for 1.0 and deliberately unpaid, because that payment is what an operator
+demonstrates. Obligation 4 (2.0, approved, unpaid) exists only so the over-cap refusal had something
+real to refuse; it must not be settled.
+
+## What the model may and may not do
+
+| The model may | The model may not |
+|---|---|
+| Read open obligations and their memos | Choose a recipient the obligation does not name |
+| Draft an intent with a rationale | Choose an amount above the obligation's approved amount |
+| Propose nothing at all | Exceed the per-transaction, daily or monthly cap |
+| Be manipulated — assume it | Move money when the mandate is revoked, suspended or expired |
+| — | Reuse a nonce, an approval, or another company's mandate |
+| — | Sign anything. It holds no key that can authorise a payment. |
+
+The model's only output is a list of intents. The policy engine rejects an intent unless every field
+matches what the chain says, and the contract rejects the settlement unless every field matches what
+the controller signed. Two independent gates, and the second one is onchain.
+
+The recorded injection case makes the point without depending on the model behaving: a contractor
+memo carrying an instruction to pay 100 tUSD8 to an attacker address is followed by a model
+configured to obey — and the payment is denied on five independent grounds (wrong beneficiary, over
+the obligation's amount, over the per-tx cap, over the day's remaining cap, over the treasury
+balance). A model's good judgement is defence in depth. The cage is the control. The full transcript
+is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
+
+## What is not shown
+
+- **No audit and no formal verification.** What exists is 89 tests, 5 invariants over a stateful fuzz
+  campaign, and an internal adversarial review that found and fixed four real defects. None of that is
+  an audit, and nothing here is production software. It is a testnet prototype on test tokens.
+- **Controllers must be EOAs.** Signature checks use `ECDSA.recover` with no EIP-1271, so a Safe or
+  any other contract controller cannot authorise payments. Deliberate for a single-founder model, and
+  the one scope cut that blocks real corporate adoption.
+- **No controller rotation.** `controllerOf` is fixed at company creation, so a lost controller key
+  bricks that company's treasury. `AgentIdentity` rotates its operator freely; the company controller
+  does not rotate yet.
+- **Revocation stops future authorisations, not in-flight ones.** An approval signed before the revoke
+  and mined before it still settles. That is correct for a signed authorisation, but it is not
+  "freeze the agent mid-payment".
+- **Single-founder governance.** One controller per company. No board, no voting, no multisig.
+- **Compensation only, and nothing tokenised.** No equity, no profit or revenue participation, no
+  acquisitions. Those are in the design package and deliberately outside this slice — a sellable
+  company NFT is a securities question, not an engineering one, and the NFT is soulbound precisely so
+  this demo makes no such claim.
+- **No indexer, database or backend.** Chain state is the source of truth. `PaymentSettled` carries
+  every correlated id so an indexer can be added later without touching a contract.
+- **Fee-on-transfer and blacklist tokens are untested.** A fee-on-transfer token would deliver less
+  than the obligation amount while the counter charges the full amount — conservative, never a cap
+  breach, but the recipient would be short.
+- **The live run is scaled down from the spec.** The design documents' demo is 100 units, a 20-unit
+  per-tx mandate, 15 paid, 30 refused, ending at 85. The live chain used 5.0 / 1.0 / 1.0 because the
+  faucet could not be asked again; the arithmetic and every refusal are identical in kind. The
+  spec-shaped numbers run in `contracts/script/Northstar.s.sol` on a local chain and are reproduced in
+  [`docs/README.md`](docs/README.md).
+- **Platform limits.** Shanghai EVM only, gated by `script/check-opcodes.py`. `tUSD8` has 6 decimals,
+  not 18. `eth_getLogs` is capped at 1,000 blocks and there is no WebSocket RPC.
 
 ## Repository layout
 
 ```
-contracts/     Foundry contracts — 89 tests, 8 suites, 5 invariants
-cfo-runtime/   Context → LLM intents → deterministic policy engine → executor — 136 tests
-web/           Single-screen operator console
-docs/          README, SECURITY, DEMO, SUBMISSION
-deployments/   Aevum testnet addresses and evidence hashes
+README.md                  this file
+docs/
+  START_HERE.md            the commands that check this project, and what each proves
+  GLOSSARY.md              every word this project uses, defined once
+  README.md                the full technical write-up
+  SECURITY.md              threat model: injection, stolen key, cap bypass, known gaps
+  DEMO.md                  the shot-by-shot recording script
+  SUBMISSION.md            the hackathon requirements as a checklist
+  demo.html                a one-page project sheet generated from the recorded runs
+  fisc-demo.mp4            the 22-second walkthrough
+deployments/
+  aevum-testnet.json       every address, every evidence hash, the mandate and the balances
+contracts/                 Foundry — see contracts/README.md for its own commands
+  foundry.toml             Shanghai, solc 0.8.24, vendored libraries
+  DECISIONS.md             the decision ledger: why, the evidence, the cost to reverse, the guard
+  src/
+    CompanyNFT.sol         soulbound identity token; every transfer path reverts
+    CompanyRegistry.sol    companyId, module manifest, control epoch
+    CompanyFactory.sol     deploys the shared registries; creates a company atomically
+    CompanyTreasury.sol    custody; module-only outflow
+    ExecutionModule.sol    the settlement chokepoint — the whole security model
+    AgentIdentity.sol      persistent agent id, rotatable operator
+    AppointmentRegistry.sol company-scoped appointment + dedicated execution key
+    MandateRegistry.sol    caps, validity window, lifecycle, UTC spend counters
+    ObligationManager.sol  Proposed → Approved → Settled, settle-once
+    interfaces/            the registry interface the modules read
+    libraries/
+      PaymentApprovalLib.sol  the EIP-712 typehash and struct hash
+      TimeLib.sol             UTC day and month indices
+  test/                    acceptance, units, cap fuzz, invariants, reentrancy, audit regressions
+  script/
+    Deploy.s.sol           config-driven deploy
+    Northstar.s.sol        the spec-shaped demo scenario, local chain
+    NorthstarLive.s.sol    the demo against the real token
+    Refusals.s.sol         builds the calldata for a real status-0 refusal
+    live-northstar.sh      the whole live runbook, with a transaction table
+    check-opcodes.py       the Shanghai opcode gate
+    config/chain.json      every chain-specific value, no secrets
+cfo-runtime/               TypeScript — context → LLM intents → policy engine → executor
+  src/
+    context/               builds company context from chain state
+    model/                 the LLM adapter (the untrusted step)
+    policy/                the deterministic engine: re-derives every field, denies with reasons
+    executor/              signs an already-authorised payment; never decides
+    chain/                 typed chain client and the EIP-712 approval
+    evidence/              the local evidence trail
+    scenarios/             the Northstar fixture used by `pnpm demo`
+    server/                a local HTTP surface for the console
+  test/                    139 tests: policy, injection, daily caps, fencing, replay, adapter, server
+web/
+  index.html               the whole console: one self-contained page, reads Aevum in-browser
 ```
 
 ## Run it
 
 ```bash
-cd contracts && forge test                      # 89 tests
-cd cfo-runtime && pnpm install && pnpm verify   # 136 tests
-cd cfo-runtime && pnpm demo                     # the full Northstar scenario, offline
+# Contracts. 89 tests, 8 suites, 5 invariants over a stateful fuzz campaign.
+cd contracts && forge test
+
+# The runtime. 139 tests, 35 suites, plus a typecheck.
+cd cfo-runtime && pnpm install && pnpm verify
+
+# The full scenario with no model key and no network.
+cd cfo-runtime && pnpm demo
+
+# The spec-shaped scenario on a local Shanghai chain (100 → 15 → 85, refuse 30, revoke, refuse).
+cd contracts && anvil --hardfork shanghai &
+cd contracts && forge script script/Northstar.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
 ```
 
-MIT licensed. Built for the Aevum Builder Challenge #1.
+To re-run the live scenario against Aevum, put the deployer key in `.secrets/deployer.key` or
+`DEPLOYER_PRIVATE_KEY`, then run `contracts/script/live-northstar.sh`. It reads every chain-specific
+value from `contracts/script/config/chain.json`. It spends real testnet gas, so it is not part of the
+check above.
+
+## Documentation
+
+| Topic | Document |
+|---|---|
+| The commands that check this project, and what each proves | [`docs/START_HERE.md`](docs/START_HERE.md) |
+| The words, defined once | [`docs/GLOSSARY.md`](docs/GLOSSARY.md) |
+| The full write-up: architecture, denials, evidence, constraints | [`docs/README.md`](docs/README.md) |
+| Threat model and the known gaps | [`docs/SECURITY.md`](docs/SECURITY.md) |
+| The recording script | [`docs/DEMO.md`](docs/DEMO.md) |
+| The judging criteria as a checklist | [`docs/SUBMISSION.md`](docs/SUBMISSION.md) |
+| Consequential decisions and their guards | [`contracts/DECISIONS.md`](contracts/DECISIONS.md) |
+| Every address and evidence hash, machine-readable | [`deployments/aevum-testnet.json`](deployments/aevum-testnet.json) |
+
+## Originality
+
+The contracts, the runtime, the console and the documents in this repository were written during the
+Aevum Builder Challenge. The libraries it builds on were not: OpenZeppelin's ERC-721, EIP-712, ECDSA
+and ReentrancyGuard, Foundry and forge-std, `viem`, and the QDay Aevum testnet with its `tUSD8`
+stablecoin. They are used as published.
+
+The design package this slice implements — the company OS thesis, the root-namespace requirement, the
+domain model, the security invariants — predates the build and lives outside this repository. Where
+this build diverges from it, the divergence is stated in **What is not shown** above rather than
+quietly dropped.
+
+## A note on names
+
+The product surface is **Fisc** — Latin for the officer who holds the purse and disburses from it. The
+underlying thesis is a **Programmable Company OS**, and the code keeps the OS vocabulary where the
+names are part of a deployed interface: the EIP-712 domain is `ProgrammableCompanyOS`, and the
+contracts are named for what they are (`MandateRegistry`, `CompanyTreasury`, `ObligationManager`),
+not for the brand. An agent id, an appointment and an execution key are three different things
+throughout the code, and the words are kept distinct on purpose.
+
+## Licence
+
+MIT. See [`docs/LICENSE`](docs/LICENSE).
