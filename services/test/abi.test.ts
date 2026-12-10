@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { toEventSelector } from 'viem';
-import { V1_EVENT_DEFINITIONS, V2_EVENT_DEFINITIONS } from '../src/abi/events.ts';
+import { PUBLISHED_V2_TOPICS, V1_EVENT_DEFINITIONS, V2_EVENT_DEFINITIONS } from '../src/abi/events.ts';
 import { loadFixture, V1_DEPLOY_BLOCK } from '../src/chain/fixture.ts';
 
 /**
@@ -44,10 +44,42 @@ test('the fixture reaches the v1 deploy block and carries the settlement', () =>
   );
 });
 
-test('v2 definitions are present and hash to distinct selectors', () => {
-  const v1Selectors = new Set(V1_EVENT_DEFINITIONS.map((d) => toEventSelector(d.abi).toLowerCase()));
-  for (const definition of V2_EVENT_DEFINITIONS) {
+test('every published v2 topic0 is exactly what this ABI table computes', () => {
+  // These four are the contract between threads. A mismatch means this file is wrong.
+  for (const published of PUBLISHED_V2_TOPICS) {
+    const definition = V2_EVENT_DEFINITIONS.find((d) => d.name === published.name);
+    assert.ok(definition, `${published.name} is not registered in the v2 table`);
+    assert.equal(
+      toEventSelector(definition.abi).toLowerCase(),
+      published.topic0,
+      `${published.name} topic0 disagrees with the published value`,
+    );
+  }
+});
+
+test('v2 events that changed signature do not collide with their v1 namesakes', () => {
+  // PaymentSettled, MandateIssued, SpendConsumed and ManifestAttached all gain arguments in
+  // v2. If a selector collided, the wrong decoder would run against the wrong layout.
+  const changed = ['PaymentSettled', 'MandateIssued', 'SpendConsumed', 'ManifestAttached'];
+  for (const name of changed) {
+    const v1 = V1_EVENT_DEFINITIONS.find((d) => d.name === name);
+    const v2 = V2_EVENT_DEFINITIONS.find((d) => d.name === name);
+    assert.ok(v1 && v2, `${name} must exist in both tables`);
+    assert.notEqual(
+      toEventSelector(v1.abi),
+      toEventSelector(v2.abi),
+      `${name} has the same selector in v1 and v2 — the signature did not actually change`,
+    );
+  }
+});
+
+test('no two registered signatures share a topic0', () => {
+  const all = [...V1_EVENT_DEFINITIONS, ...V2_EVENT_DEFINITIONS];
+  const seen = new Map<string, string>();
+  for (const definition of all) {
     const selector = toEventSelector(definition.abi).toLowerCase();
-    assert.ok(!v1Selectors.has(selector), `v2 event ${definition.name} collides with a v1 signature`);
+    const previous = seen.get(selector);
+    assert.equal(previous, undefined, `${definition.name} collides with ${previous}`);
+    seen.set(selector, definition.name);
   }
 });

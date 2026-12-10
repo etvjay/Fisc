@@ -383,9 +383,44 @@ The response is the runtime's, unmodified: intents with rationale, the policy ve
 reason, and the transaction hash for anything that settled. The policy decision is authoritative for
 *proposing*; the contract's re-check is authoritative for *paying*.
 
-The API supplies the company's identity (`companyId`, `tokenId`, `treasury`, `executionModule`) and
-**checks the echo**. A runtime that does not recognise the company answers for its own fixture
-instead; passing that through would attribute another company's run to this one, so it is refused:
+**The API owns the identity translation.** A numeric `companyId` is resolved from indexed state into
+the address-keyed identity the runtime expects — controller, treasury, execution module, the active
+appointment's execution key, the current mandate, and the open obligations it should consider:
+
+```json
+{
+  "companyId": "0x08EFc6E91FB293E557FF8D244e3b07AF0fA91c3F",
+  "mandateId": "2",
+  "company": {
+    "companyId": "2",
+    "company": "0x08EFc6E91FB293E557FF8D244e3b07AF0fA91c3F",
+    "tokenId": "2",
+    "controller": "0x001c53d03b30014d40bEB873E391307993c16BEd",
+    "governance": null,
+    "treasury": "0x08EFc6E91FB293E557FF8D244e3b07AF0fA91c3F",
+    "executionModule": "0x43ccC57768f3427c158595c34b974F8778E625b4",
+    "controlVersion": "3",
+    "agent": { "agentId": "1", "executionKey": "0x24eEAf419f14Ec8EBb30C9e7110111D862246199" },
+    "mandate": {
+      "mandateId": "2", "version": "1",
+      "asset": "0x456569838f1d43009A91ebA4263147Afd7233483",
+      "perTxCap": "1000000", "dailyCap": "4000000", "monthlyCap": "4000000",
+      "status": "active"
+    },
+    "openObligations": [
+      { "obligationId": "3", "beneficiary": "0x825B1cb…", "amount": "1000000", "status": "approved" }
+    ]
+  }
+}
+```
+
+The mapping lives here, not in the runtime, because the API is the only layer holding both the chain's
+numeric id and the runtime's address-keyed model. The runtime stays address-keyed and gains no second
+identity source to keep in sync.
+
+The API then **checks the echo**. A runtime that does not recognise the company answers for its own
+fixture instead; passing that through would attribute another company's run to this one, so it is
+refused:
 
 ```json
 {
@@ -427,6 +462,12 @@ An unknown path returns `404` with the endpoint list in `paths`.
   anything else needs auth and company-scoped authorisation first; `00-CURRENT-BASELINE` invariant 15
   is about the indexer, and invariant 16 (no private data in public metadata) is not addressed by
   this service at all.
-- **No v2 settlement decoding yet.** `docs/INTERFACES.md` changes the `PaymentSettled` argument list
-  but does not publish the new signature. Those logs would be stored raw and counted in
-  `unrecognizedEvents` rather than decoded against a guessed layout. See the completion report.
+- **No denial or instrument endpoints yet.** v2's `PaymentDenied` and the participation instrument
+  events are indexed into `denials` and `instruments`, but `docs/INTERFACES.md` section 8 asks for
+  eight endpoints and none of them is a denial list. Adding routes without an agreed shape would put
+  a fourth surface in front of three other threads, so the tables are populated and unexposed.
+- **`evidenceRecord` appears only on a v2 deployment.** When `EvidenceRegistry` is in the deployment
+  manifest, the endpoint reads `evidenceOf(digest)` and returns the contract's own record as
+  `evidenceRecord`, then requires the offchain context to reproduce its `contextHash` — a mismatch is
+  a `409`. On v1 there is no registry, so the field is absent and `verified` rests on the stored
+  digest alone. The response never claims a chain check it did not perform.

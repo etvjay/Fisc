@@ -24,18 +24,22 @@ export interface FakeBlock {
 export interface FakeChainOptions {
   readonly chainId?: number;
   readonly maxLogRange?: number;
+  /** What `eth_call` returns. Used to stand in for `evidenceOf`, `balanceOf`, and friends. */
+  readonly callResult?: string;
 }
 
 export class FakeChain implements ChainRpc {
   private blocks: FakeBlock[];
   private readonly chainIdValue: number;
   private readonly maxLogRange: number;
+  private readonly callResult: string;
   public calls: { method: string; from?: number; to?: number }[] = [];
 
   constructor(blocks: readonly FakeBlock[], options: FakeChainOptions = {}) {
     this.blocks = [...blocks].sort((a, b) => a.number - b.number);
     this.chainIdValue = options.chainId ?? 44005;
     this.maxLogRange = options.maxLogRange ?? 1000;
+    this.callResult = options.callResult ?? '0x';
   }
 
   get head(): number {
@@ -78,7 +82,7 @@ export class FakeChain implements ChainRpc {
   }
 
   async call(_to: Address, _data: Hex, _blockNumber: number): Promise<Hex> {
-    return '0x';
+    return this.callResult as Hex;
   }
 
   /**

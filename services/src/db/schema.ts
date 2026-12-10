@@ -15,7 +15,7 @@
  * exactly the rows it invalidated and no others.
  */
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const DDL = `
 PRAGMA journal_mode = WAL;
@@ -58,6 +58,7 @@ CREATE INDEX IF NOT EXISTS chain_events_company ON chain_events(company_id, bloc
 
 CREATE TABLE IF NOT EXISTS companies (
   company_id       TEXT PRIMARY KEY,
+  paused           INTEGER NOT NULL DEFAULT 0,
   token_id         TEXT,
   name             TEXT,
   controller       TEXT NOT NULL,
@@ -185,6 +186,54 @@ CREATE TABLE IF NOT EXISTS spend_counters (
   block_hash   TEXT NOT NULL,
   PRIMARY KEY (company_id, asset, block_number, tx_hash)
 );
+
+-- A refusal the module recorded with a reason. Distinct from a status-0 transaction:
+-- v1's refusals reverted inside the module and left no log, which is why they had to be
+-- reconstructed from receipts. v2 emits this event, so a denial is a first-class record.
+CREATE TABLE IF NOT EXISTS denials (
+  company_id      TEXT NOT NULL,
+  obligation_id   TEXT NOT NULL,
+  request_id      TEXT NOT NULL,
+  authority_class TEXT NOT NULL,
+  reason          TEXT NOT NULL,
+  approval_digest TEXT NOT NULL,
+  block_number    INTEGER NOT NULL,
+  tx_hash         TEXT NOT NULL,
+  block_hash      TEXT NOT NULL,
+  log_index       INTEGER NOT NULL,
+  timestamp       INTEGER NOT NULL,
+  PRIMARY KEY (tx_hash, log_index)
+);
+
+-- The onchain Evidence record's ids and outcome. contextHash, policyVersion and
+-- recordedAt are NOT in the event; they are read with evidenceOf(digest) on demand.
+CREATE TABLE IF NOT EXISTS evidence_records (
+  settlement_digest TEXT PRIMARY KEY,
+  company_id        TEXT NOT NULL,
+  obligation_id     TEXT NOT NULL,
+  decision          TEXT NOT NULL,
+  authority_class   TEXT NOT NULL,
+  block_number      INTEGER NOT NULL,
+  tx_hash           TEXT NOT NULL,
+  block_hash        TEXT NOT NULL,
+  log_index         INTEGER NOT NULL
+);
+
+-- v2 participation instruments. accrued_amount is preserved on termination: the brief
+-- says terminating an instrument must not delete accrued entitlements.
+CREATE TABLE IF NOT EXISTS instruments (
+  instrument_id   TEXT PRIMARY KEY,
+  company_id      TEXT NOT NULL,
+  participant     TEXT NOT NULL,
+  kind            TEXT NOT NULL,
+  terms_hash      TEXT NOT NULL,
+  status          TEXT NOT NULL,
+  accrued_amount  TEXT NOT NULL DEFAULT '0',
+  block_number    INTEGER NOT NULL,
+  tx_hash         TEXT NOT NULL,
+  block_hash      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS instruments_company ON instruments(company_id);
 
 -- Offchain evidence context, stored by the evidence service and keyed by settlement digest.
 -- The onchain Evidence record is the authority for the commitment; this is the document
