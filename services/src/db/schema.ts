@@ -15,7 +15,7 @@
  * exactly the rows it invalidated and no others.
  */
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 4;
 
 export const DDL = `
 PRAGMA journal_mode = WAL;
@@ -123,6 +123,9 @@ CREATE TABLE IF NOT EXISTS mandates (
   conditional_limit TEXT,
   issued_control_version TEXT,
   superseded_by    TEXT,
+  revoked_block    INTEGER,
+  suspended_block  INTEGER,
+  issued_block     INTEGER NOT NULL,
   block_number     INTEGER NOT NULL,
   tx_hash          TEXT NOT NULL,
   block_hash       TEXT NOT NULL

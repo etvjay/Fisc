@@ -126,15 +126,25 @@ export function encodePreviewConsume(spend: SpendInput): Hex {
   return `${PREVIEW_CONSUME_SELECTOR}${body.slice(2)}` as Hex;
 }
 
+/**
+ * Call `previewConsume`.
+ *
+ * `atBlock` matters: a replay against the head describes the mandate as it is *now*, which
+ * after a revocation is a different rule that never refused anything. Passing the denial's own
+ * block asks the question that was actually asked at the time. It also means `spend.timestamp`
+ * should be that block's timestamp, so the validity window and the spend windows are the ones
+ * in force then.
+ */
 export async function previewConsume(
   rpc: ChainRpc,
   mandateRegistry: Address,
   spend: SpendInput,
+  atBlock?: number,
 ): Promise<PreviewResult | null> {
   let raw: Hex;
   try {
-    const head = await rpc.blockNumber();
-    raw = await rpc.call(mandateRegistry, encodePreviewConsume(spend), head);
+    const block = atBlock ?? (await rpc.blockNumber());
+    raw = await rpc.call(mandateRegistry, encodePreviewConsume(spend), block);
   } catch {
     return null;
   }

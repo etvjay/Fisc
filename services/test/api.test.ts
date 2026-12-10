@@ -441,7 +441,7 @@ test('a denial shows the inner gate, and names the wrapper as a wrapper', async 
     '1',
     wrapper,
     `0x${'cd'.repeat(32)}`,
-    5356360,
+    5354686,
     `0x${'ef'.repeat(32)}`,
     `0x${'12'.repeat(32)}`,
     0,
@@ -470,7 +470,7 @@ test('a denial shows the inner gate, and names the wrapper as a wrapper', async 
       assert.equal(denial.recordedReason, wrapper);
       assert.equal(denial.recordedReasonName, 'mandate-refused', 'the wrapper is named as a wrapper');
       assert.equal(denial.innerReason.gate, 'per-tx-cap-exceeded', 'the inner gate must be resolved');
-      assert.match(denial.innerReasonNote, /previewConsume/);
+      assert.match(denial.innerReasonNote, /replayed with previewConsume at block 5354686/);
     },
     { chain: new FakeChain(fixture.forDenials, { callResult: refusal }), deployment: deploymentWithMandate },
   );
@@ -490,7 +490,7 @@ test('a denial whose recorded reason is the gate itself needs no replay', async 
     '1',
     gate,
     `0x${'dc'.repeat(32)}`,
-    5356361,
+    5354686,
     `0x${'fe'.repeat(32)}`,
     `0x${'21'.repeat(32)}`,
     0,

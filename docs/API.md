@@ -340,9 +340,13 @@ A recorded denial, with an inner gate resolved:
   "blockNumber": 5356360,
   "at": "2026-12-10T16:01:49Z",
   "innerReason": { "gate": "per-tx-cap-exceeded", "selector": "0xc154b3a8" },
-  "innerReasonNote": "resolved by previewConsume against current chain state, not the state at the time of the denial"
+  "innerReasonNote": "replayed with previewConsume at block 5356446, the mandate state that refused it"
 }
 ```
+
+That example is a real denial on the live v2 chain: obligation 4 for 300000 against mandate 1's
+250000 per-tx cap. The recorded reason is the `MandateRefused` wrapper; the inner gate is
+`per-tx-cap-exceeded`, recovered by replaying the mandate check **at the denial's own block**.
 
 **Why there are two reasons.** `recordDenial` stores the *outermost* selector from the reverted
 check. When the mandate is what refused, that is the `MandateRefused(bytes4)` wrapper — the real code
@@ -352,16 +356,23 @@ is its argument and it is not in the event. So:
 |---|---|
 | `recordedReason` | The selector exactly as `PaymentDenied` emitted it. May be the wrapper. |
 | `recordedReasonName` | Its name. `mandate-refused` means **the envelope, not the letter**. |
-| `innerReason` | The gate `previewConsume` returns now: `per-tx-cap-exceeded`, `daily-cap-exceeded`, `recipient-cap-exceeded`, `mandate-expired`, … |
-| `innerReasonNote` | Says whether a replay happened and that it answers for **current** state. |
+| `innerReason` | The gate `previewConsume` returns: `per-tx-cap-exceeded`, `daily-cap-exceeded`, `recipient-cap-exceeded`, `mandate-expired`, … |
+| `innerReasonNote` | Names the block the replay was made at, or says why there was none. |
 
-`innerReason` is `null` in two cases, both stated in the note: the recorded reason already names the
-gate (nothing to replay), or the obligation or an active mandate is not indexed. A selector outside the
-known table is reported as `gate: "unknown-gate"` with the raw selector — it is never rounded to a
-nearest match.
+The replay is made **at the denial's own block**, with that block's timestamp, because a replay against
+the head describes the mandate as it is now. The live case makes the difference concrete: replayed at
+the head, this denial reads `mandate-revoked` (mandate 1 was revoked 25 blocks later); replayed at
+5356446 it reads `per-tx-cap-exceeded`, which is what actually refused the payment.
 
-A replay answers for **now**, so a gate can differ from the one that fired. The note says so on every
-response; do not present `innerReason` as history.
+`innerReason` is `null` in three cases, each stated in the note: the recorded reason already names the
+gate (nothing to replay); no mandate covered the company at that block; or the obligation or block
+header is not indexed. A selector outside the known table is reported as `gate: "unknown-gate"` with
+the raw selector — never rounded to a nearest match.
+
+One limit, stated rather than hidden: the mandate's *caps* are taken from the projection's current row
+for that mandate, not a reconstruction of its values at that block, so a mandate revised between the
+denial and now could replay against newer caps. The mandate lifecycle (revocation, suspension, issue) is
+honoured per block; cap revisions are not.
 
 ### The payee-history rule, stated as it is
 

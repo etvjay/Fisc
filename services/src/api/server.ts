@@ -226,7 +226,6 @@ async function resolveDenials(
   }
 
   const obligations = await model.obligations(companyId);
-  const mandate = model.activeMandate(companyId);
 
   return Promise.all(
     denials.map(async (denial) => {
@@ -239,11 +238,24 @@ async function resolveDenials(
         return { ...base, innerReason: null, innerReasonNote: 'the recorded reason is the gate itself' };
       }
       const obligation = obligations.find((o) => o.obligationId === denial.obligationId);
+      // The mandate that covered this company at the denial's block — not whichever mandate is
+      // active now, which after a revocation is a different rule that never refused anything.
+      const mandate = model.mandateAt(companyId, denial.blockNumber);
       if (!obligation || !mandate) {
         return {
           ...base,
           innerReason: null,
-          innerReasonNote: 'the obligation or mandate needed to replay the mandate check is not indexed',
+          innerReasonNote: obligation
+            ? 'no mandate covered this company at the denial block, so the mandate check cannot be replayed'
+            : 'the obligation is not indexed, so the mandate check cannot be replayed',
+        };
+      }
+      const blockTime = model.blockTimestamp(denial.blockNumber);
+      if (blockTime === null) {
+        return {
+          ...base,
+          innerReason: null,
+          innerReasonNote: 'the denial block header is not indexed, so the mandate check cannot be replayed at that height',
         };
       }
       const spend: SpendInput = {
@@ -254,15 +266,17 @@ async function resolveDenials(
         amount: obligation.amount,
         recipient: obligation.beneficiary as `0x${string}`,
         category: (obligation.category ?? `0x${'00'.repeat(32)}`) as `0x${string}`,
-        timestamp: Math.floor(Date.now() / 1000),
+        timestamp: blockTime,
       };
-      const preview = await previewConsume(options.rpc!, registry, spend);
+      // Replay at the denial's own block, with that block's timestamp, so the answer describes
+      // the mandate that refused it rather than whichever mandate is live now.
+      const preview = await previewConsume(options.rpc!, registry, spend, denial.blockNumber);
       return {
         ...base,
         innerReason: preview ? { gate: preview.gate, selector: preview.code } : null,
         innerReasonNote: preview
-          ? 'resolved by previewConsume against current chain state, not the state at the time of the denial'
-          : 'previewConsume returned nothing for this obligation',
+          ? `replayed with previewConsume at block ${denial.blockNumber}, the mandate state that refused it`
+          : 'previewConsume returned nothing for this obligation at the denial block',
       };
     }),
   );
