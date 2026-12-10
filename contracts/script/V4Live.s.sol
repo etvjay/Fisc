@@ -797,13 +797,13 @@ contract V4Live is Script {
         string memory d = vm.readFile(file);
         console2.log("deployment     ", file);
 
-        registry = CompanyRegistry(vm.envOr("V4_REGISTRY", vm.parseJsonAddress(d, ".registry")));
-        governance = FounderGovernance(vm.envOr("V4_GOVERNANCE", vm.parseJsonAddress(d, ".governance")));
-        acquisition = AcquisitionManager(vm.envOr("V4_ACQUISITION", vm.parseJsonAddress(d, ".acquisition")));
-        agents = AgentIdentity(vm.parseJsonAddress(d, ".agents"));
-        appointments = AppointmentRegistry(vm.parseJsonAddress(d, ".appointments"));
-        mandates = MandateRegistry(vm.parseJsonAddress(d, ".mandates"));
-        obligations = ObligationManager(vm.parseJsonAddress(d, ".obligations"));
+        registry = CompanyRegistry(vm.envOr("V4_REGISTRY", vm.parseJsonAddress(d, ".contracts.CompanyRegistry")));
+        governance = FounderGovernance(vm.envOr("V4_GOVERNANCE", vm.parseJsonAddress(d, ".contracts.FounderGovernance")));
+        acquisition = AcquisitionManager(vm.envOr("V4_ACQUISITION", vm.parseJsonAddress(d, ".contracts.AcquisitionManager")));
+        agents = AgentIdentity(vm.parseJsonAddress(d, ".contracts.AgentIdentity"));
+        appointments = AppointmentRegistry(vm.parseJsonAddress(d, ".contracts.AppointmentRegistry"));
+        mandates = MandateRegistry(vm.parseJsonAddress(d, ".contracts.MandateRegistry"));
+        obligations = ObligationManager(vm.parseJsonAddress(d, ".contracts.ObligationManager"));
         usd = IERC20(vm.envOr("V4_TUSD8", vm.parseJsonAddress(d, ".tusd8")));
 
         companyId = vm.envOr("V4_COMPANY_ID", uint256(1));
@@ -814,7 +814,7 @@ contract V4Live is Script {
 
         if (dryRun) {
             // A read-only pass over the live deployment: no key is needed and none is read.
-            controller = vm.parseJsonAddress(d, ".controller");
+            controller = vm.parseJsonAddress(d, string.concat(".companies.", vm.toString(companyId), ".controller"));
         } else {
             controllerKey = vm.envUint(vm.parseJsonString(chainJson, string.concat(base, "deployerKeyEnv")));
             controller = vm.addr(controllerKey);
@@ -852,7 +852,20 @@ contract V4Live is Script {
         _num("companyCount", registry.companyCount());
         require(address(governance.acquisition()) == address(acquisition), "governance is not bound to this acquisition module");
         require(registry.executionModuleOf(companyId) == address(module), "module does not match the registry");
-        require(registry.controllerOf(company2) == controller, "company 2 is not controlled by the key we hold");
+        // A completed run hands company 2 to the rotation key, so this is the one place the script
+        // refuses to run twice: the state it asserts is the state before the scenario, not after it.
+        if (registry.controllerOf(company2) != controller) {
+            revert(
+                string.concat(
+                    "company 2 is controlled by ",
+                    vm.toString(registry.controllerOf(company2)),
+                    ", not the key we hold (",
+                    vm.toString(controller),
+                    "). The scenario has already run against this deployment: its rotation moved both",
+                    " companies' control, and the acquirer and rotation keys are the ones that hold them now."
+                )
+            );
+        }
         _say("governance.acquisition() matches the deployment file");
 
         uint256 owed = obligations.obligationIdOfRequest(companyId, REQUEST) == 0

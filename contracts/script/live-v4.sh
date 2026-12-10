@@ -104,11 +104,11 @@ if [ "$PROFILE" = "v4-anvil" ] || [ -n "${V4_ANVIL_DEPLOYMENT:-}" ]; then
   DEPLOY_FILE="../deployments/v4-$(cast chain-id --rpc-url "$RPC").json"
 fi
 read_json() { python3 -c "import json;d=json.load(open('$DEPLOY_FILE'));print(d$1)"; }
-REGISTRY=$(read_json "['registry']"); OBLIGATIONS=$(read_json "['obligations']")
-MANDATES=$(read_json "['mandates']"); ACQUISITION=$(read_json "['acquisition']")
-GOVERNANCE=$(read_json "['governance']"); TOKEN=$(read_json "['tusd8']")
-TREASURY=$(python3 -c "import json;d=json.load(open('$DEPLOY_FILE'));print(d['companies'][0]['treasury'])")
-TREASURY2=$(python3 -c "import json;d=json.load(open('$DEPLOY_FILE'));print(d['companies'][1]['treasury'])")
+REGISTRY=$(read_json "['contracts']['CompanyRegistry']"); OBLIGATIONS=$(read_json "['contracts']['ObligationManager']")
+MANDATES=$(read_json "['contracts']['MandateRegistry']"); ACQUISITION=$(read_json "['contracts']['AcquisitionManager']")
+GOVERNANCE=$(read_json "['contracts']['FounderGovernance']"); TOKEN=$(read_json "['tusd8']")
+TREASURY=$(python3 -c "import json;d=json.load(open('$DEPLOY_FILE'));print(d['companies']['1']['treasury'])")
+TREASURY2=$(python3 -c "import json;d=json.load(open('$DEPLOY_FILE'));print(d['companies']['2']['treasury'])")
 
 echo "  company 1 controller         $(cast call "$REGISTRY" 'controllerOf(uint256)(address)' 1 --rpc-url "$RPC")"
 echo "  company 1 controlVersion     $(cast call "$REGISTRY" 'controlVersion(uint256)(uint256)' 1 --rpc-url "$RPC")"

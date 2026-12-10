@@ -110,40 +110,52 @@ contract V4Provision is Script {
         address module2;
     }
 
+    /// @dev Emits the SAME shape as `deployments/aevum-testnet-v4.json`: module addresses under
+    ///      `contracts`, keyed by contract name, and companies keyed by id. One reader, one shape — a
+    ///      local rehearsal must not need a different parser than the live record.
     function _deploymentJson(Set memory set) private view returns (string memory out) {
         out = "{\n";
         out = string.concat(out, '  "chainId": ', vm.toString(block.chainid), ",\n");
-        out = string.concat(out, '  "source": "script/V4Provision.s.sol on a throwaway anvil, not a live deployment",\n');
-        out = _kv(out, "controller", vm.toString(set.controller));
-        out = _kv(out, "factory", vm.toString(set.factory));
-        out = _kv(out, "registry", vm.toString(set.registry));
-        out = _kv(out, "governance", vm.toString(set.governance));
-        out = _kv(out, "acquisition", vm.toString(set.acquisition));
-        out = _kv(out, "mandates", vm.toString(set.mandates));
-        out = _kv(out, "obligations", vm.toString(set.obligations));
-        out = _kv(out, "appointments", vm.toString(set.appointments));
-        out = _kv(out, "agents", vm.toString(set.agents));
-        out = _kv(out, "evidence", vm.toString(set.evidence));
+        out = string.concat(out, '  "network": "local anvil",\n');
+        out = string.concat(out, '  "note": "a throwaway v4 set from script/V4Provision.s.sol, not a live deployment",\n');
+        out = _kv(out, "deployer", vm.toString(set.controller));
         out = _kv(out, "tusd8", vm.toString(set.usd));
-        out = string.concat(out, '  "companies": [\n', _companyJson(1, "Northstar Labs", set.treasury1, set.module1));
-        out = string.concat(out, ",\n", _companyJson(2, "Orbit Metals", set.treasury2, set.module2));
-        out = string.concat(out, "\n  ]\n}\n");
+        out = string.concat(out, '  "tusd8Decimals": 6,\n');
+        out = string.concat(out, '  "contracts": {\n');
+        out = _kvModule(out, "CompanyRegistry", set.registry);
+        out = _kvModule(out, "FounderGovernance", set.governance);
+        out = _kvModule(out, "AgentIdentity", set.agents);
+        out = _kvModule(out, "AppointmentRegistry", set.appointments);
+        out = _kvModule(out, "MandateRegistry", set.mandates);
+        out = _kvModule(out, "ObligationManager", set.obligations);
+        out = _kvModule(out, "EvidenceRegistry", set.evidence);
+        out = _kvModule(out, "CompanyFactory", set.factory);
+        out = string.concat(out, '    "AcquisitionManager": "', vm.toString(set.acquisition), '"\n  },\n');
+        out = string.concat(out, '  "companies": {\n');
+        out = string.concat(out, _companyJson(1, "Northstar Labs", set.controller, set.treasury1, set.module1), ",\n");
+        out = string.concat(out, _companyJson(2, "Orbit Metals", set.controller, set.treasury2, set.module2), "\n  }\n}\n");
     }
 
     function _kv(string memory out, string memory key, string memory value) private pure returns (string memory) {
         return string.concat(out, '  "', key, '": "', value, '",\n');
     }
 
-    function _companyJson(uint256 id, string memory name, address treasury, address module)
+    function _kvModule(string memory out, string memory key, address value) private pure returns (string memory) {
+        return string.concat(out, '    "', key, '": "', vm.toString(value), '",\n');
+    }
+
+    function _companyJson(uint256 id, string memory name, address controller, address treasury, address module)
         private
         pure
         returns (string memory)
     {
         return string.concat(
-            '    { "id": ',
+            '    "',
             vm.toString(id),
-            ', "name": "',
+            '": { "name": "',
             name,
+            '", "controller": "',
+            vm.toString(controller),
             '", "treasury": "',
             vm.toString(treasury),
             '", "executionModule": "',
