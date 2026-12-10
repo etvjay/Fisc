@@ -213,8 +213,8 @@ event EvidenceRecorded(
 
 event FounderTransferProposed(uint256 indexed companyId, address indexed from, address indexed to);
 // topic0 0x2aa542cdf6882d89c2baf89ddd871e5ee77b30d4684d255eabc391e970510dba
-event FounderTransferAccepted(uint256 indexed companyId, address indexed from, address indexed to, uint256 controlVersion);
-// topic0 0x2e90e8cc6d8826b6e3ba3ae9916dbd6e274a97e52477a12514136fbe7bc99653
+event FounderTransferred(uint256 indexed companyId, address indexed from, address indexed to);
+// topic0 0x164bdebad3f8239f2092a69f6b39fd3bc59b24a3ad7b94534fab4f421efe1456
 event FounderTransferCancelled(uint256 indexed companyId, address indexed from, address indexed to);
 // topic0 0xc6b8d08affe3c409463c674c2f857f793efacf7fad700272968a962d38916303
 ```
