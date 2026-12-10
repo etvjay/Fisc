@@ -58,12 +58,20 @@ In the order the design brief puts them. Each line names why it is not here.
 | **Fee-on-transfer and blacklist safe accounting** | Correct settlement against tokens that move less than asked | Untested. A fee-on-transfer token would deliver less than the obligation while the counter charges the full amount. |
 | **An independent audit** | Before anyone points this at money that matters | Not done. Tests and an internal review are not an audit. |
 
-## The v3 pass did not ship
+## v3 shipped
 
-A v3 build closing the SPEC domain-model gaps is on `main` and green at 160 tests, but it is not
-deployed: the set costs more gas than this project can obtain on this chain. The eight clauses it would
-have closed remain open, listed in [`V3-ATTEMPT.md`](V3-ATTEMPT.md). The modules described below as built
-and tested are v2's, which is what runs.
+The v3 build that closes the SPEC domain-model gaps is deployed on Aevum and has run its scenario
+onchain. Fifteen contracts, five evidence records, two settlements and three refusals. Addresses and
+steps in [`deployments/aevum-testnet-v3.json`](../deployments/aevum-testnet-v3.json).
+
+The eight clauses it closed: 4.4 participants, 4.9 `dueDate`/`termsHash`/`settledAmount`, 4.7 appointment
+id/expiry/mandate link/status, 5.1 company lifecycle enum, 5.6 `Funded`, 4.8 allowed-recipient rules,
+4.12 evidence actor/retention. 4.1 (`bytes32` id) stays a documented deviation.
+
+The deployment history is in [`V3-ATTEMPT.md`](V3-ATTEMPT.md). It is worth keeping because the four
+tooling defects it records are properties of this chain, not of that attempt: the deploy script had no
+budget check, underfunded transactions wedged a nonce, the RPC times out on reads and writes, and a
+broadcast log can report a failure for a transaction that mines minutes later.
 
 ## Known defects, found by testing rather than by users
 

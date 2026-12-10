@@ -4,8 +4,9 @@ Six brief documents, every normative statement checked against the code in this 
 states are distinguished throughout:
 
 - **Deployed** — implemented and running on Aevum testnet as v2.
-- **Code, undeployed** — implemented and tested on `main`, in the v3 set that could not be deployed
-  for want of gas. See [`V3-ATTEMPT.md`](V3-ATTEMPT.md).
+- **Deployed (v3)** — implemented in the v3 set, which is live on Aevum and has run its scenario:
+  fifteen contracts, five evidence records, two settlements, three refusals. Addresses and steps in
+  [`deployments/aevum-testnet-v3.json`](../deployments/aevum-testnet-v3.json).
 - **Absent** — not implemented anywhere.
 
 Where two brief documents disagree with each other, both are quoted, because a build cannot conform to
@@ -17,7 +18,7 @@ a contradiction.
 |---|---|
 | `WHITEPAPER.md` | Its ten-step MVP protocol is deployed and exercised. Its threat-model controls: 9 of 11 deployed, 1 code-only, 1 absent. |
 | `ARCHITECTURE.md` | 12 of 13 modules deployed, the thirteenth (acquisitions) is the brief's own P2. 10 of 12 required protections deployed. All nine §12 acceptance criteria hold. |
-| `SPEC.md` | Requirements FR-01 to FR-11 deployed. Eight domain-model clauses open, all of them closed in undeployed v3 code. Section 8's seventeen acceptance tests exist and pass. |
+| `SPEC.md` | Requirements FR-01 to FR-11 deployed. Seven of the eight domain-model gaps are closed in deployed v3; `bytes32` ids remain a documented deviation. Section 8's seventeen acceptance tests exist and pass. |
 | `SYSTEM_DESIGN.md` | Explicitly illustrative ("sketches clarify boundaries only"), so exact struct fidelity is not required. All 20 payment-algorithm steps and all 14 approval fields are enforced. Two gaps: no payment-request entity, no reconciliation outcome in evidence. |
 | `PRODUCT.md` | All thirteen MVP capabilities, all seven success criteria and all five MVP screens deployed. |
 | `00-CURRENT-BASELINE.md` | Module map 9/9 P0 and 2/2 P1. Security invariants 15 of 16. MVP scope met; the demo's 100-unit figures are met only on a local chain, not live. |
@@ -33,8 +34,7 @@ revocation followed by a refusal. The last step is a live status-0 transaction o
 **Section 12, threat-model controls.** Nine deployed — least-privilege execution keys, onchain limits,
 typed approvals, revocation and pause, control-version invalidation, treasury isolation, replay and
 duplicate-settlement protection, independent settlement verification, private-data minimisation.
-One code-only: **recovery procedures** — two-step controller rotation exists in undeployed v3
-`FounderGovernance`. One absent: **module upgrade governance** in the sense of a governed vote; the
+One deployed in v3: **recovery procedures** — two-step controller rotation in `FounderGovernance`. One absent: **module upgrade governance** in the sense of a governed vote; the
 manifest can be replaced by the factory and versions bump, but there is no governance process around it.
 
 ## ARCHITECTURE.md
@@ -75,7 +75,7 @@ failing, obligations settling once, and events reconstructing the chain.
 **FR-01 to FR-11** are deployed. **FR-12** (participation instruments) is deployed for typed instruments
 and lifecycle, with no profit or revenue calculation, which the clause marks as complete-product work.
 
-**Section 4, domain entities.** Eight clauses open, each closed in undeployed v3 code:
+**Section 4, domain entities.** Eight clauses were open on v2; seven are closed by the deployed v3 set, and the eighth is a stated deviation:
 
 | Clause | Gap in the deployed system |
 |---|---|
@@ -84,6 +84,11 @@ and lifecycle, with no profit or revenue calculation, which the clause marks as 
 | 4.7 | Appointment lacks `appointmentId`, `expiresAt`, the mandate link and a status enum |
 | 4.9 | Obligation lacks `dueDate`, `termsHash`, `settledAmount`; uses `amount`/`recipient` |
 | 4.12 | Evidence lacks `actor` and a retention reference |
+
+All but 4.1 are now deployed: v3 added `ParticipantRegistry`, the obligation `dueDate`/`termsHash`/
+`settledAmount`, the appointment id/expiry/mandate link/status, the company lifecycle enum, `Funded` as
+an attestation, the allowed-recipient list, and evidence `actor`/`storageRef`. The `uint256` id remains
+the one deliberate departure.
 
 **Section 5, state machines.** 5.1 (company lifecycle) is code-only. 5.3 and 5.4 are partially
 deployed: an agent identity has Registered and operator rotation but not Suspended or Retired, and an
@@ -150,8 +155,8 @@ execution, no shared treasury pool.
 **Section 14, security invariants.** 15 of 16 deployed. The exception is "a control change requires the
 company's approved transition path", which needs the acquisition workflow the brief rates P2.
 
-**Section 15.2, MVP scope.** Every line met except participants-as-a-registry, which is SPEC 4.4 and is
-undeployed code.
+**Section 15.2, MVP scope.** Every line met, including participants-as-a-registry, which v3 added and
+deployed.
 
 **Section 15.3, exclusions.** Respected.
 
@@ -169,4 +174,4 @@ Aevum, and it is a funding limit rather than a design choice.
 The brief's architecture, authority model, invariants, flows, services and screens are implemented. The
 residual gaps are one family — domain-model fields and entities (SPEC 4.1, 4.4, 4.7, 4.9, 4.12) — plus
 three structural items: acquisition, a payment-request entity, and governance/agent versioning. All of
-the first family is written and tested but undeployed; none of it is invented here as complete.
+the first family is built, deployed and exercised; none of it is claimed beyond what the chain shows.

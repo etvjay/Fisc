@@ -297,17 +297,26 @@ payee rule says established-payee-only, so neither key succeeds. The demo theref
 150,000 payment above the band. The fix is recorded in [`docs/ROADMAP.md`](docs/ROADMAP.md) with the
 test that pins the defect.
 
-## The v3 attempt, and why v2 is what ships
+## v3 is deployed
 
-A v3 pass was commissioned to close the domain-model gaps against the brief — participants, the
-required obligation and appointment fields, lifecycle enums, allowed-recipient rules. The contracts for
-all of it are on `main` and green at 164 tests, but **v3 is not deployed**: its set costs 0.0257 tQDAY,
-the wallet held 0.0131, and tQDAY is not mintable here and the faucet is exhausted. What is on chain is
-an incoherent partial set that must not be read as a deployment.
+The v3 pass closed the domain-model gaps against the brief — a Participant entity, the required
+obligation and appointment fields, the company lifecycle enum, allowed-recipient rules, evidence actor
+and retention. Its original deploy ran out of gas at 0.0131 tQDAY against a 0.0257 requirement; once the
+wallet was funded it was deployed and exercised. Fifteen contracts are live on Aevum, verified by chain
+reads rather than by the broadcast log.
 
-The full account — the nine addresses that do have code, the two modules that do not, the nonce wedge,
-the RPC timeouts, and the eight SPEC clauses that therefore remain open — is in
-[`docs/V3-ATTEMPT.md`](docs/V3-ATTEMPT.md). **v2 is the shipped deployment; v1 is the earlier exhibit.**
+The v3 authority model has now run end to end on chain. Company 1 settled a 100,000 payment on the
+controller's signature and a 50,000 payment on the agent's alone, then refused a 300,000 payment for
+exceeding the per-transaction cap, revoked its mandate, and refused again. Company 2 refused an
+over-cap payment and recorded the refusal as evidence. Five evidence records exist,
+`EvidenceRegistry.recordCount()` = 5.
+
+The addresses and every step are in
+[`deployments/aevum-testnet-v3.json`](deployments/aevum-testnet-v3.json); the script that produces them
+is [`contracts/script/V3Live.s.sol`](contracts/script/V3Live.s.sol). The earlier failed attempt is kept
+in [`docs/V3-ATTEMPT.md`](docs/V3-ATTEMPT.md) because the four defects it found in the deploy tooling —
+no budget check, nonce wedging, RPC timeouts, and a broadcast log that lies — are still true of this
+chain and cost several hours to rediscover.
 
 ## What has actually run
 

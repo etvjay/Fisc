@@ -1,12 +1,18 @@
-# The v3 attempt, and why v2 is what ships
+# The v3 attempt: what failed, and what was learned
 
-v2 is the shipped deployment. A v3 pass was commissioned to close the domain-model gaps against SPEC —
-participants, required obligation and appointment fields, lifecycle enums, an allowed-recipient list —
-and it did not complete. This page records what was built, what is on chain, and exactly where it
-stopped, so nobody mistakes the remnants for a working system.
+**Superseded as history, not as status.** The attempt described here failed on 2026-12-10 at 17:35 for
+want of gas. It was retried the same evening once the wallet was funded, and **v3 is now deployed and
+exercised** — see [`deployments/aevum-testnet-v3.json`](../deployments/aevum-testnet-v3.json) and
+[`contracts/script/V3Live.s.sol`](../contracts/script/V3Live.s.sol). The addresses below are the failed
+attempt's remnants and are **not** the live set; do not read them as a deployment.
 
-**Do not read the addresses below as a deployment.** There is no v3 company. Nothing on v3 has been
-exercised.
+This page is kept because the four defects it found are properties of the deploy tooling and this
+chain, and a reader about to retry a deploy will hit every one of them.
+
+The first attempt ran out of gas. A v3 pass was commissioned to close the domain-model gaps against
+SPEC — participants, required obligation and appointment fields, lifecycle enums, an
+allowed-recipient list. The contracts were written and green, but the set cost 0.0257 tQDAY against a
+0.0131 balance.
 
 ## What was built and is on main
 
