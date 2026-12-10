@@ -10,7 +10,7 @@ import { FinancialIndexer } from '../src/indexer/indexer.ts';
 import { createApiServer } from '../src/api/server.ts';
 import { createServer as createHttpServer } from 'node:http';
 import { EvidenceStore, hashContext } from '../src/evidence/service.ts';
-import { encodeAbiParameters } from 'viem';
+import { encodeAbiParameters, toFunctionSelector } from 'viem';
 import { FakeChain } from '../src/chain/fake.ts';
 import {
   contractIndex,
@@ -32,6 +32,8 @@ const recorded = loadFixture({
   blocks: new URL('../fixtures/v1-blocks.json', import.meta.url).pathname,
 });
 const chain = new FakeChain(contiguousChain(recorded.blocks, V1_DEPLOY_BLOCK));
+const fixtureBlocks = contiguousChain(recorded.blocks, V1_DEPLOY_BLOCK);
+const fixture = { forDenials: fixtureBlocks };
 
 const deployment = parseDeployment({
   chainId: 44005,
@@ -370,7 +372,7 @@ test('with an EvidenceRegistry configured, the onchain commitment gates what is 
   // property that makes the evidence service worth having.
   const committedHash = hashContext({ obligationId: '1', decision: 'allow' });
   const makeChain = (contextHash: string) =>
-    new FakeChain(contiguousChain(recorded.blocks, V1_DEPLOY_BLOCK), {
+    new FakeChain(fixtureBlocks, {
       callResult: encodeEvidence(contextHash),
     });
 
@@ -420,5 +422,89 @@ test('with an EvidenceRegistry configured, the onchain commitment gates what is 
       assert.match(body.reason, /does not match the onchain commitment/);
     },
     { chain: makeChain(wrongCommitment), deployment: deploymentWithRegistry },
+  );
+});
+
+test('a denial shows the inner gate, and names the wrapper as a wrapper', async () => {
+  // Seed a denial whose recorded reason is the MandateRefused wrapper, as recordDenial emits
+  // when the mandate gate is what failed, then let the API resolve the inner gate.
+  const wrapper = toFunctionSelector('error MandateRefused(bytes4)');
+  db.prepare(
+    `INSERT INTO denials(company_id, obligation_id, request_id, authority_class, reason,
+                         approval_digest, block_number, tx_hash, block_hash, log_index, timestamp)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?)
+     ON CONFLICT(tx_hash, log_index) DO NOTHING`,
+  ).run(
+    '2',
+    '3',
+    `0x${'ab'.repeat(32)}`,
+    '1',
+    wrapper,
+    `0x${'cd'.repeat(32)}`,
+    5356360,
+    `0x${'ef'.repeat(32)}`,
+    `0x${'12'.repeat(32)}`,
+    0,
+    1_796_913_600,
+  );
+
+  const refusal = encodeAbiParameters(
+    [{ type: 'bool' }, { type: 'bytes4' }],
+    [false, toFunctionSelector('error PerTxCapExceeded(uint256,uint256)')],
+  );
+  const deploymentWithMandate = parseDeployment({
+    chainId: 44005,
+    network: 'QDay Aevum Testnet',
+    rpc: 'https://rpc-test.qday.info',
+    deployBlock: V1_DEPLOY_BLOCK,
+    tusd8: V1_FIXTURE_CONTRACTS.CompanyTreasury,
+    tusd8Decimals: 6,
+    contracts: { ...V1_FIXTURE_CONTRACTS, MandateRegistry: V1_FIXTURE_CONTRACTS.MandateRegistry },
+  });
+
+  await withServerFor(
+    async (base) => {
+      const body = (await (await fetch(`${base}/companies/2/denials`)).json()) as any;
+      const denial = body.denials.find((d: any) => d.approvalDigest === `0x${'cd'.repeat(32)}`);
+      assert.ok(denial, 'the denial must be listed');
+      assert.equal(denial.recordedReason, wrapper);
+      assert.equal(denial.recordedReasonName, 'mandate-refused', 'the wrapper is named as a wrapper');
+      assert.equal(denial.innerReason.gate, 'per-tx-cap-exceeded', 'the inner gate must be resolved');
+      assert.match(denial.innerReasonNote, /previewConsume/);
+    },
+    { chain: new FakeChain(fixture.forDenials, { callResult: refusal }), deployment: deploymentWithMandate },
+  );
+});
+
+test('a denial whose recorded reason is the gate itself needs no replay', async () => {
+  const gate = toFunctionSelector('error RecipientNotEstablished(address)');
+  db.prepare(
+    `INSERT INTO denials(company_id, obligation_id, request_id, authority_class, reason,
+                         approval_digest, block_number, tx_hash, block_hash, log_index, timestamp)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?)
+     ON CONFLICT(tx_hash, log_index) DO NOTHING`,
+  ).run(
+    '2',
+    '3',
+    `0x${'ba'.repeat(32)}`,
+    '1',
+    gate,
+    `0x${'dc'.repeat(32)}`,
+    5356361,
+    `0x${'fe'.repeat(32)}`,
+    `0x${'21'.repeat(32)}`,
+    0,
+    1_796_913_601,
+  );
+
+  await withServerFor(
+    async (base) => {
+      const body = (await (await fetch(`${base}/companies/2/denials`)).json()) as any;
+      const denial = body.denials.find((d: any) => d.approvalDigest === `0x${'dc'.repeat(32)}`);
+      assert.equal(denial.recordedReasonName, 'recipient-not-established');
+      assert.equal(denial.innerReason, null, 'no replay is needed when the event names the gate');
+      assert.match(denial.innerReasonNote, /is the gate itself/);
+    },
+    { chain: new FakeChain(fixture.forDenials), deployment },
   );
 });

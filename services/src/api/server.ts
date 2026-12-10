@@ -4,9 +4,15 @@ import type { Db } from '../db/database.ts';
 import { all, one } from '../db/database.ts';
 import type { DeploymentConfig } from '../config.ts';
 import type { ChainRpc } from '../chain/rpc.ts';
-import { ReadModel, rfc3339 } from './readmodel.ts';
+import { ReadModel, authorityClassName, rfc3339 } from './readmodel.ts';
 import { EvidenceStore } from '../evidence/service.ts';
 import { readEvidence } from '../chain/evidence-reader.ts';
+import {
+  MANDATE_REFUSED_SELECTOR,
+  gateName,
+  previewConsume,
+  type SpendInput,
+} from '../chain/mandate-preview.ts';
 
 /**
  * The Company API: eight endpoints plus `/health`, per `docs/INTERFACES.md` section 8.
@@ -38,6 +44,7 @@ export const ENDPOINTS = [
   'GET /companies/:id/obligations',
   'GET /companies/:id/approvals',
   'GET /companies/:id/activity',
+  'GET /companies/:id/denials',
   'GET /settlements/:digest/evidence',
   'POST /companies/:id/run',
 ] as const;
@@ -106,6 +113,16 @@ export function createApiServer(options: ApiOptions): Server {
           case 'approvals': {
             if (!(await model.company(companyId))) return notFound(res, `company ${companyId}`);
             writeJson(res, 200, { companyId, approvals: await model.approvals(companyId), provenance: await model.provenance() });
+            return;
+          }
+          case 'denials': {
+            const company = await model.company(companyId);
+            if (!company) return notFound(res, `company ${companyId}`);
+            writeJson(res, 200, {
+              companyId,
+              denials: await resolveDenials(options, model, companyId),
+              provenance: await model.provenance(),
+            });
             return;
           }
           case 'activity': {
@@ -182,6 +199,73 @@ async function health(options: ApiOptions, startedAt: number): Promise<Record<st
     },
     runtime: options.runtimeUrl ? { configured: true } : { configured: false },
   };
+}
+
+/**
+ * A denial's recorded reason is often the `MandateRefused` wrapper. This resolves the inner gate
+ * with `previewConsume` and says plainly which of the two the caller is reading.
+ *
+ * `previewConsume` answers for the state *now*, so a gate can differ from the one that fired at
+ * the time. The response therefore carries both: `recordedReason` from the event, and
+ * `innerReason` with `resolvedAt: "current-state-preview"` so nobody reads a replay as history.
+ */
+async function resolveDenials(
+  options: ApiOptions,
+  model: ReadModel,
+  companyId: string,
+): Promise<unknown[]> {
+  const denials = model.denials(companyId);
+  const registry = options.deployment.contracts.MandateRegistry;
+  if (!options.rpc || !registry) {
+    return denials.map((denial) => ({
+      ...denial,
+      recordedReasonName: gateName(denial.recordedReason),
+      innerReason: null,
+      innerReasonNote: 'no chain connection, so the inner gate was not resolved',
+    }));
+  }
+
+  const obligations = await model.obligations(companyId);
+  const mandate = model.activeMandate(companyId);
+
+  return Promise.all(
+    denials.map(async (denial) => {
+      const base = {
+        ...denial,
+        recordedReasonName: gateName(denial.recordedReason),
+      };
+      // A reason that is not the wrapper already names the gate that fired.
+      if (denial.recordedReason.toLowerCase() !== MANDATE_REFUSED_SELECTOR.toLowerCase()) {
+        return { ...base, innerReason: null, innerReasonNote: 'the recorded reason is the gate itself' };
+      }
+      const obligation = obligations.find((o) => o.obligationId === denial.obligationId);
+      if (!obligation || !mandate) {
+        return {
+          ...base,
+          innerReason: null,
+          innerReasonNote: 'the obligation or mandate needed to replay the mandate check is not indexed',
+        };
+      }
+      const spend: SpendInput = {
+        companyId,
+        mandateId: String(mandate.mandateId),
+        expectedVersion: String(mandate.version),
+        asset: obligation.asset as `0x${string}`,
+        amount: obligation.amount,
+        recipient: obligation.beneficiary as `0x${string}`,
+        category: (obligation.category ?? `0x${'00'.repeat(32)}`) as `0x${string}`,
+        timestamp: Math.floor(Date.now() / 1000),
+      };
+      const preview = await previewConsume(options.rpc!, registry, spend);
+      return {
+        ...base,
+        innerReason: preview ? { gate: preview.gate, selector: preview.code } : null,
+        innerReasonNote: preview
+          ? 'resolved by previewConsume against current chain state, not the state at the time of the denial'
+          : 'previewConsume returned nothing for this obligation',
+      };
+    }),
+  );
 }
 
 async function handleEvidence(

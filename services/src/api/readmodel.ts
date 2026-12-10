@@ -323,7 +323,7 @@ export class ReadModel {
           nonce: row.nonce,
           category: row.category,
         },
-        authorityClass: row.authority_class,
+        authorityClass: authorityClassName(row.authority_class),
         state: 'settled' as const,
         settledAt: rfc3339(row.timestamp),
         transactionHash: row.tx_hash,
@@ -350,15 +350,52 @@ export class ReadModel {
     );
     return rows
       .filter((row) => row.event_name !== null)
-      .map((row) => ({
-        blockNumber: row.block_number,
-        logIndex: row.log_index,
-        transactionHash: row.tx_hash,
-        event: row.event_name!,
-        contract: row.contract,
-        at: this.clock.at(row.block_number),
-        args: row.args ? (JSON.parse(row.args) as Record<string, unknown>) : null,
-      }));
+      .map((row) => {
+        const args = row.args ? (JSON.parse(row.args) as Record<string, unknown>) : null;
+        // The class travels as a uint8 in the payload. Activity is read by people, so the word
+        // is added beside the raw value rather than replacing it.
+        if (args && 'authorityClass' in args) {
+          args['authorityClassLabel'] = authorityClassName(args['authorityClass'] as string);
+        }
+        if (args && 'decision' in args) {
+          args['decisionLabel'] = Number(args['decision']) === 1 ? 'allowed' : 'denied';
+        }
+        return {
+          blockNumber: row.block_number,
+          logIndex: row.log_index,
+          transactionHash: row.tx_hash,
+          event: row.event_name!,
+          contract: row.contract,
+          at: this.clock.at(row.block_number),
+          args,
+        };
+      });
+  }
+
+  /**
+   * Recorded denials, with the reason as the chain recorded it.
+   *
+   * `recordedReason` is what `PaymentDenied` carried — often the `MandateRefused` wrapper. The
+   * inner gate is filled in by the server via `previewConsume`, never guessed here; this method
+   * reports only what is projected.
+   */
+  denials(companyId: string): DenialView[] {
+    const rows = all<DenialRow>(
+      this.db,
+      'SELECT * FROM denials WHERE company_id = ? ORDER BY block_number DESC, log_index DESC',
+      companyId,
+    );
+    return rows.map((row) => ({
+      companyId: row.company_id,
+      obligationId: row.obligation_id,
+      requestId: row.request_id,
+      authorityClass: row.authority_class,
+      recordedReason: row.reason,
+      approvalDigest: row.approval_digest,
+      transactionHash: row.tx_hash,
+      blockNumber: row.block_number,
+      at: this.clock.at(row.block_number),
+    }));
   }
 
   settlement(digest: string): SettlementView | null {
@@ -381,6 +418,29 @@ export class ReadModel {
       blockNumber: row.block_number,
       blockHash: row.block_hash,
       settledAt: rfc3339(row.timestamp),
+    };
+  }
+
+  /** The company's active mandate, or null. Used to replay a mandate check for a denial. */
+  activeMandate(companyId: string): {
+    readonly mandateId: string;
+    readonly version: string;
+    readonly asset: string;
+    readonly perTxCap: string;
+    readonly dailyCap: string;
+    readonly monthlyCap: string;
+    readonly status: string;
+  } | null {
+    const row = this.mandateRows(companyId).find((m) => m.status === 'active');
+    if (!row) return null;
+    return {
+      mandateId: row.mandate_id,
+      version: row.version,
+      asset: row.asset,
+      perTxCap: row.per_tx_cap,
+      dailyCap: row.daily_cap,
+      monthlyCap: row.monthly_cap,
+      status: row.status,
     };
   }
 
@@ -533,6 +593,19 @@ export interface ActivityView {
   readonly args: Record<string, unknown> | null;
 }
 
+export interface DenialView {
+  readonly companyId: string;
+  readonly obligationId: string;
+  readonly requestId: string;
+  readonly authorityClass: string;
+  /** The selector exactly as `PaymentDenied` emitted it; may be the `MandateRefused` wrapper. */
+  readonly recordedReason: string;
+  readonly approvalDigest: string;
+  readonly transactionHash: string;
+  readonly blockNumber: number;
+  readonly at: string;
+}
+
 export interface SettlementView {
   readonly settlementDigest: string;
   readonly companyId: string;
@@ -602,6 +675,18 @@ interface ObligationRow {
   readonly settled_tx: string | null;
 }
 
+interface DenialRow {
+  readonly company_id: string;
+  readonly obligation_id: string;
+  readonly request_id: string;
+  readonly authority_class: string;
+  readonly reason: string;
+  readonly approval_digest: string;
+  readonly tx_hash: string;
+  readonly block_number: number;
+  readonly log_index: number;
+}
+
 interface SettlementRow {
   readonly settlement_digest: string;
   readonly company_id: string;
@@ -650,6 +735,15 @@ export class BlockClock {
     const row = one<{ timestamp: number }>(this.db, 'SELECT timestamp FROM indexed_blocks WHERE number = ?', blockNumber);
     return row?.timestamp ?? null;
   }
+}
+
+const AUTHORITY_CLASS_NAMES = ['none', 'autonomous', 'conditional', 'human'] as const;
+
+/** `PaymentSettled` carries the class as a uint8; a person needs the word. */
+export function authorityClassName(value: string | number | null): string {
+  if (value === null) return 'unknown';
+  const index = typeof value === 'number' ? value : Number(value);
+  return AUTHORITY_CLASS_NAMES[index] ?? 'unknown';
 }
 
 export function rfc3339(seconds: number): string {
