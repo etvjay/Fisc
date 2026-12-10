@@ -303,8 +303,10 @@ those hashes into the README the same day, so the video and the repository agree
 > What this isn't. It's not audited, not formally verified, and not production-ready. It runs on a
 > testnet with test tokens.
 >
-> Authorisation is EOA-only, so a Safe can't hold the controller role yet — that's a scope cut, and
-> it's the first thing on the roadmap. There's no timelock on cap changes. One controller, no board.
+> A Safe can hold the controller role: the contract picks the verifier from the authority, so an
+> address with code is checked through EIP-1271. That path is tested against mocks, not a real Safe.
+> There's no timelock on cap changes, and the founder rotation that is timelocked moves one seat —
+> one controller, no board.
 >
 > All of it is written down in the security doc, because a threat model that only lists what you
 > handled isn't a threat model.

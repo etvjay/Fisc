@@ -439,12 +439,20 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
 - **No audit and no formal verification.** What exists is 164 contract tests, 182 runtime tests, 89 service tests, 48 SDK tests, 5 invariants over a stateful fuzz
   campaign, and an internal adversarial review that found and fixed four real defects. None of that is
   an audit, and nothing here is production software. It is a testnet prototype on test tokens.
-- **Controllers must be EOAs.** Signature checks use `ECDSA.recover` with no EIP-1271, so a Safe or
-  any other contract controller cannot authorise payments. Deliberate for a single-founder model, and
-  the one scope cut that blocks real corporate adoption.
-- **No controller rotation.** `controllerOf` is fixed at company creation, so a lost controller key
-  bricks that company's treasury. `AgentIdentity` rotates its operator freely; the company controller
-  does not rotate yet.
+- **A contract can hold the company, but the EIP-1271 path is only tested against mocks.**
+  `AuthoritySignature` chooses the verifier from the *authority*, never from the signature: an address
+  with code is asked `isValidSignature(bytes32,bytes)` and read for the `0x1626ba7e` magic value, an
+  address without code must produce a 65-byte ECDSA signature, and neither path falls back to the
+  other. So a Safe can be the controller. Twelve tests cover that in
+  `contracts/test/ContractController.t.sol` — a 65-byte blob offered to a contract authority, a wrong
+  magic value, a dirty one, a reverting authority, an address with no code. There is no real Safe
+  pointed at a deployed company yet.
+- **Rotation is a timelock, not a recovery switch.** `FounderGovernance.proposeFounder` must come from
+  the sitting founder; the proposal matures after 2 days (`DEFAULT_PROPOSE_DELAY`), the nominee must
+  `acceptFounder` within 7 days of maturity (`DEFAULT_PROPOSAL_WINDOW`), and the founder can cancel in
+  between. Acceptance bumps the control epoch, so every approval signed by the previous founder goes
+  stale. A key that is already stolen can still sign during those two days: the delay buys the real
+  founder notice, not immunity.
 - **Revocation stops future authorisations, not in-flight ones.** An approval signed before the revoke
   and mined before it still settles. That is correct for a signed authorisation, but it is not
   "freeze the agent mid-payment".

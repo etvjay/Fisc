@@ -644,32 +644,43 @@ Stated plainly, because a submission that hides these is not a submission a judg
   ERC-4337 smart accounts and session-scoped agent wallets on Aevum testnet, but the starter kit's own
   guidance is that budgets, limits, expiry and revocation belong in your own contract, and that no
   bundler or paymaster is supported for this challenge. So the mandate, the caps and the kill switch
-  live in Solidity here, and the execution key is a plain company-scoped EOA. A company that wants to
-  put its controller behind a smart account can do so later, once EIP-1271 support is added.
+  live in Solidity here, and the execution key is a plain company-scoped EOA. A company that wants its
+  controller behind a smart account can do that now: the verifier is chosen from the authority address,
+  so an address with code is checked through EIP-1271.
 - **Explorer verification works**, and needed no workaround: all nine contracts verify on the
   Blockscout v2 explorer with `solc 0.8.24`. The gate is `GET /api/v2/smart-contracts/<address>` →
   `is_verified: true`, which is the only definition of "verified" this project accepts.
 
 **Design scope**
 
-- **Controllers must be EOAs.** Signature checks use `ECDSA.recover` with no EIP-1271, so a
-  Safe or any other multisig controller cannot authorise payments. A deliberate scope decision for a
-  single-founder model, not an oversight — and the reason it is listed in the roadmap.
-- **No controller rotation.** `controllerOf` is fixed at company creation. A lost controller key
-  bricks that company's treasury with no recovery path. Acceptable for a demo; not acceptable for a
-  company.
+- **Controllers are EOAs or contracts, and the EIP-1271 path is tested only against mocks.**
+  `AuthoritySignature.isValid` reads the authority, not the signature: an address with code must answer
+  `isValidSignature(bytes32,bytes)` with the `0x1626ba7e` magic value, an address without code must have
+  produced a 65-byte ECDSA signature, and a refusal on one path is never retried on the other. A Safe is
+  therefore a valid controller. `contracts/test/ContractController.t.sol` covers it with twelve tests,
+  including a 65-byte blob offered to a contract authority and a dirty magic value — all against mock
+  contracts, because no Safe has been pointed at a deployed company.
+- **Rotation is a timelock, not a recovery switch.** `FounderGovernance.proposeFounder` must come from
+  the sitting founder; the proposal matures after `DEFAULT_PROPOSE_DELAY` (2 days) and expires seven
+  days after it matures (`DEFAULT_PROPOSAL_WINDOW`); only the nominee may `acceptFounder`, and
+  acceptance bumps the control epoch, so the previous founder's approvals go stale. The founder can
+  cancel a proposal they did not make. Each proposal snapshots the timelock it was made under, so
+  shortening the delay cannot shorten a live proposal. What the delay does not do is stop a stolen key
+  from signing inside those two days.
 - **Revocation stops future authorisations, not in-flight ones.** An approval signed before the
   revoke and mined before it still settles.
 - **Single-founder governance.** One controller per company, no board, no voting.
-- **No indexer, database or backend.** Chain state is the source of truth. The settlement event
-  carries every correlated id (`companyId`, `obligationId`, `requestId`, `mandateId`, `mandateVersion`,
-  `agentId`, `controlVersion`, `nonce`, `approvalDigest`) so an indexer can be added later without
-  changing a contract.
+- **The indexer is a projection, not the authority.** `services/` reads `PaymentSettled` into a local
+  SQLite projection and serves it behind an authenticated API, and every cached number is labelled with
+  the block it is current to; the balance is re-read from the chain. The settlement event carries every
+  correlated id (`companyId`, `obligationId`, `requestId`, `mandateId`, `mandateVersion`, `agentId`,
+  `controlVersion`, `nonce`, `approvalDigest`), so the projection can be rebuilt from logs alone and
+  chain state stays the source of truth.
 - **Fee-on-transfer and blacklist behaviour is untested.** `tUSD8` is a plain FiatToken-style token;
   a fee-on-transfer token would deliver less than the obligation amount while the counter charges the
   full amount — conservative, never a cap breach, but the recipient would be short.
-- **No independent audit, no formal verification.** What exists is 89 tests, 5 invariants over a
-  stateful fuzz campaign, and an internal adversarial review that found and fixed four real defects
+- **No independent audit, no formal verification.** What exists is the Foundry suite, 5 invariants
+  over a stateful fuzz campaign, and an internal adversarial review that found and fixed four real defects
   (including a revocation that `revise()` could undo). The details are in
   [contracts/DECISIONS.md](contracts/DECISIONS.md) and [SECURITY.md](SECURITY.md). None of that is an audit.
 
@@ -742,19 +753,17 @@ reads as proof.
 
 ### Next, in order
 
-1. **Deploy to Aevum and fill the address table** — the single highest-value remaining task.
-   Every claim above about verification and explorer evidence becomes real at that moment, and not
-   before.
-2. **Merge the agent runtime and the UI into this repo** so a stranger clones one thing and runs the
-   whole flow.
-3. **EIP-1271 controller support**, so a Safe can hold the company. This is the one scope cut that
-   blocks real corporate adoption, and it is a small change to `ExecutionModule`: recover via the
-   interface when `controller.code.length > 0`.
-4. **Controller rotation with a timelock.** A lost key should not brick a treasury.
-5. **Multi-asset mandates.** The registry is per-asset already (`spendOf(companyId, asset)`); the
-   mandate record assumes one asset per mandate.
-6. **An indexer** reading `PaymentSettled`. The event already carries everything needed.
-7. **An independent audit** before anyone points this at money that matters.
+1. **Point every surface at the v3 deployment.** The contracts, the indexer and the console all exist;
+   `web/js/config.js` still has `contracts: null` for v3, `cfo-runtime` still names v1's addresses, and
+   `services/` defaults to the v2 manifest. v3 is deployed and exercised but not what the product reads.
+2. **Multi-asset mandates.** Spend counters are keyed per `(companyId, asset)` already; the mandate
+   record holds a single `asset`, so paying in two tokens needs two mandates and two approval paths.
+3. **A governance topology that shares the seat.** `FounderGovernance` is the single-founder topology
+   behind `ICompanyGovernance`: one controller, no board, no vote, no threshold. Rotation timelocks the
+   move — 2 days to mature, 7 days to accept — but it moves the one seat rather than sharing it.
+4. **Fee-on-transfer and blacklist accounting.** A token that delivers less than the amount asked for
+   currently leaves the recipient short while the counter charges the full amount.
+5. **An independent audit** before anyone points this at money that matters.
 
 ---
 

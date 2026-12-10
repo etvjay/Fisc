@@ -33,6 +33,7 @@ Everything below the line marked **built** is design, not code, unless it is lis
 | **Onchain evidence per settlement decision**, including denials, with a forgery guard | `EvidenceRegistry`, `recordDenial` | v2, tested |
 | Recipient and category spend caps | `MandateRegistry` | v2, tested |
 | Per-company pause | `CompanyRegistry` | v2, tested |
+| **Contract controllers**: an EOA or a contract, the verifier chosen by the authority, with no fallback in either direction | `AuthoritySignature`, `ExecutionModule` | v2, tested |
 | **Financial indexer** with reorg-safe chunked reads and SQLite projections | `services/` | built, tested |
 | **Company API** and evidence service that verifies the commitment on read | `services/` | built, tested |
 
@@ -43,8 +44,7 @@ In the order the design brief puts them. Each line names why it is not here.
 | Capability | What the design says | Why it is not built |
 |---|---|---|
 | **Governance topologies** | Founder, multisig, board, role-based and threshold governance behind one replaceable interface | **Partly built.** `FounderGovernance` implements `ICompanyGovernance` and the registry resolves every controller through it, so a multisig, board or threshold topology can be substituted without a caller changing. Those topologies themselves are not written — only the founder one is. |
-| **EIP-1271 controller** | A contract (a Safe, a DAO) holds the company | `ExecutionModule` recovers signatures with `ECDSA.recover` only. A small change — recover through the interface when `controller.code.length > 0` — and the one cut that blocks real corporate adoption. |
-| **Controller rotation** | A lost governance key should not brick a treasury | **Built.** Two-step rotation: the founder proposes, the nominee accepts, and acceptance bumps `controlVersion`, so approvals signed by the old founder go stale (SPEC 8, test 16). |
+| **Controller rotation** | A lost governance key should not brick a treasury | **Built, with a timelock.** Three gates: the founder proposes, the proposal matures for `DEFAULT_PROPOSE_DELAY` (2 days), and only then may the nominee accept, before `readyAt + DEFAULT_PROPOSAL_WINDOW` — a 7-day window. Acceptance bumps `controlVersion`, so approvals signed by the old founder go stale (SPEC 8, test 16). |
 | **Participation instruments** | Typed equity references, profit participation, revenue participation, compensation, each with terms, acceptance, accrual, amendment, termination | **Built, with one deliberate limit.** `ParticipationRegistry` stores all four kinds with a full lifecycle, and termination preserves accrued entitlement. `services/src/participation/` computes each participant's entitlement for a period into a hash-verified record. Nothing is tokenised and nothing is transferred by the calculation; equity as a sellable claim stays outside this slice because that is a securities question. |
 | **Acquisitions and change of control** | Propose → due diligence → approval → consideration → obligation reconciliation → control transfer → authority rotation | `controlVersion` bumps correctly on authority change, but there is no acquisition workflow, no due-diligence permissioning, no consideration handling. |
 | **Partial settlement** | `settledAmount` between zero and total, with dispute states | `ObligationManager` is full-payment only. The field shape anticipates partial settlement; the state machine does not. |
@@ -82,17 +82,17 @@ broadcast log can report a failure for a transaction that mines minutes later.
 
 ## The next three, in order
 
-1. **EIP-1271 controller support.** The one cut that makes the design usable by a real company, and it
-   is a small, localised change to `ExecutionModule`. v2 resolves the controller through governance
-   but still recovers EOAs only.
-2. **A timelock on founder rotation.** Rotation works in two steps, but a nominee can accept at once.
-   A company that wants notice before its authority changes needs a delay, and the delay belongs in
-   the governance module, not in the caller.
-3. **Point every surface at v3.** This replaces a stale item that claimed no indexer existed: the
-   indexer does exist, reads `PaymentSettled` into a `settlements` table, and passes 127 tests with the API around it. What is
-   missing is that **no surface reads the v3 set at all** — `web/js/config.js` has `contracts: null`
-   for v3, `cfo-runtime` still names v1's addresses, and `services/` defaults to the v2 manifest. v3 is
-   deployed, exercised and invisible to the product.
+1. **Point every surface at v3.** The indexer exists, reads `PaymentSettled` into a `settlements` table
+   and passes its tests with the API around it. What is missing is that **no surface reads the v3 set at
+   all** — `web/js/config.js` has `contracts: null` for v3, `cfo-runtime` still names v1's addresses,
+   and `services/` defaults to the v2 manifest. v3 is deployed, exercised and invisible to the product.
+2. **Multi-asset mandates.** Spend counters are keyed per `(company, asset)` already, but a mandate
+   record names one `asset`, so a company paying in two tokens needs two mandates and two approval
+   paths. The mandate struct is the thing to change, not the cap accounting.
+3. **A governance topology that shares the seat.** `FounderGovernance` implements the single-founder
+   topology behind `ICompanyGovernance`: one controller, no board, no vote, no threshold. Rotation moves
+   that seat and timelocks the move (2 days to mature, then a 7-day window to accept); it does not share it. A
+   multisig or board topology is a new implementation of the interface, not a change to the caller.
 
 ## One thing that should not be built first
 

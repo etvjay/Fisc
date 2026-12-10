@@ -112,9 +112,11 @@ unexpired), twelve named cap-bypass attempts, and an explicit known-gaps table t
 four defects the internal review found and fixed. Revocation is one transaction and invalidates
 approvals already issued.
 
-**Honest weakness.** EOA-only authorisation: no EIP-1271, so a Safe cannot be the controller. No
-timelock on cap revision. No independent audit. All three are stated in the README and in the
-security doc rather than left for a judge to discover.
+**Honest weakness.** The EIP-1271 path that lets a Safe be the controller is proven against mock
+contracts, not a real Safe. No timelock on cap revision: a founder can revise a mandate and it takes
+effect at once, while founder rotation itself is timelocked (2 days to mature, 7 days to accept). No
+independent audit. All three are stated in the README and in the security doc rather than left for a
+judge to discover.
 
 ---
 
