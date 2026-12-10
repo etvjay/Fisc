@@ -1,5 +1,4 @@
-import type { Address, AuthorityClass, Hex, ModelContext, Obligation, PolicyDecision } from '../domain/types.ts';
-import type { EvidenceRecord } from '../chain/types.ts';
+import type { AuthorityClass, Hex, Obligation, PolicyDecision } from '../domain/types.ts';
 import type { EvidenceLog } from './log.ts';
 import { canonicalJson, sha256 } from '../util/hash.ts';
 
@@ -20,8 +19,6 @@ import { canonicalJson, sha256 } from '../util/hash.ts';
  * read and the ruleset that judged it) so the local trail is auditable on its
  * own, and so the runtime can check its own numbers against the contract's.
  */
-
-const DECISION = { allowed: 1, denied: 2 } as const;
 
 const CLASS_CODE: Readonly<Record<AuthorityClass, 0 | 1 | 2 | 3>> = {
   none: 0,
@@ -94,29 +91,6 @@ export function decisionDigest(input: {
   return sha256(canonicalJson(view)).replace('sha256:', '0x') as Hex;
 }
 
-export function buildEvidenceRecord(input: {
-  settlementDigest: Hex;
-  companyId: bigint;
-  obligationId: bigint;
-  requestId: Hex;
-  contextHash: Hex;
-  policyVersion: Hex;
-  decision: PolicyDecision;
-  recordedAt: number;
-}): EvidenceRecord {
-  return {
-    settlementDigest: input.settlementDigest,
-    companyId: input.companyId,
-    obligationId: input.obligationId,
-    requestId: input.requestId,
-    contextHash: input.contextHash,
-    policyVersion: input.policyVersion,
-    decision: input.decision.allowed ? DECISION.allowed : DECISION.denied,
-    authorityClass: authorityClassCode(input.decision.authorityClass),
-    recordedAt: input.recordedAt,
-  };
-}
-
 /**
  * Record a denial's outcome in the local trail. The onchain attempt itself is
  * made by the executor (it is the only component that builds and signs an
@@ -153,17 +127,4 @@ export async function noteDenialEvidence(input: {
       reason: input.outcome.reason,
     },
   );
-}
-
-/** The context hash covers the parts of the model context that decision used. */
-export function contextFingerprint(context: ModelContext, company: Address): Hex {
-  return sha256(
-    canonicalJson({
-      company,
-      asOf: context.asOf,
-      treasury: context.treasury.balance.toString(),
-      mandate: context.mandate.mandateId,
-      mandateVersion: context.mandate.mandateVersion.toString(),
-    }),
-  ).replace('sha256:', '0x') as Hex;
 }
