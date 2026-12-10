@@ -320,7 +320,12 @@ contract V4Live is Script {
     function _denyWholeObligation(uint256 obligationId) internal {
         _step("5. the whole obligation in one payment is refused by the per-tx cap");
         if (obligations.remainingOf(obligationId) < OBLIGATION_TOTAL) {
-            _say("obligation already partially settled, skipping the whole-obligation refusal");
+            // Resumed run: the refusal happened in an earlier attempt and is already on chain. The
+            // denial cannot be re-signed (the approval's deadline is baked into its digest), so it is
+            // re-read instead of re-sent — the recorded decision, actor and digest come from the
+            // registry, which is the chain's own record of it.
+            _say("obligation already partially settled: the whole-obligation refusal happened in an earlier run, re-reading it");
+            _replayRecordedDenial(obligationId);
             return;
         }
 
@@ -371,6 +376,29 @@ contract V4Live is Script {
         require(spend.daySpent == 0, "a refused payment charged the cap");
     }
 
+    /// @dev Re-reads a denial this deployment already recorded, so a resumed run still reports the
+    ///      step-5 facts instead of a hole. The digest is found by scanning the company's evidence for
+    ///      a DENIED record against this obligation; nothing here sends a transaction. The original
+    ///      transaction hash is deliberately not in the evidence struct (it cannot exist while the
+    ///      transaction runs), so the digest is what this reports — a resumed run cannot recover the
+    ///      earlier hash, and inventing one would be worse than saying so.
+    function _replayRecordedDenial(uint256 obligationId) internal {
+        EvidenceRegistry evidence = module.evidence();
+        bytes32[] memory digests = evidence.evidenceOfCompany(companyId);
+        for (uint256 i = 0; i < digests.length; ++i) {
+            EvidenceRegistry.Evidence memory e = evidence.evidenceOf(digests[i]);
+            if (e.obligationId != obligationId) continue;
+            if (e.decision != evidence.DECISION_DENIED()) continue;
+            _bytes32("denial digest recorded by the earlier run", e.settlementDigest);
+            _addr("denial actor", e.actor);
+            _num("denial controlVersion", e.controlVersion);
+            _bool("evidence.isRecorded(digest)", evidence.isRecorded(e.settlementDigest));
+            require(evidence.isRecorded(e.settlementDigest), "the replayed denial is not recorded");
+            return;
+        }
+        revert("no recorded denial for this obligation: this run cannot raise the whole-obligation refusal again");
+    }
+
     /// @dev Four settlements of exactly the per-transaction cap. Each one is a separate transaction
     ///      and the status is read from the obligation after it, not inferred.
     function _settleSlices(uint256 obligationId) internal {
@@ -404,8 +432,11 @@ contract V4Live is Script {
 
             require(o.settledAmount == i * SLICE, "settledAmount did not advance by exactly one slice");
             require(remaining == OBLIGATION_TOTAL - i * SLICE, "remainingOf did not fall by exactly one slice");
-            require(treasuryNow == startTreasury - i * SLICE, "treasury did not fall by exactly one slice");
-            require(payeeNow == startPayee + i * SLICE, "payee did not rise by exactly one slice");
+            // `i` is absolute and the baselines are the resume point, so the delta is measured from
+            // `done`: on a resumed run startTreasury is already net of the slices that landed first,
+            // and subtracting an absolute count underflows (panic 0x11) at the first slice this run sends.
+            require(treasuryNow == startTreasury - (i - done) * SLICE, "treasury did not fall by exactly one slice");
+            require(payeeNow == startPayee + (i - done) * SLICE, "payee did not rise by exactly one slice");
             if (i < SLICE_COUNT) {
                 require(o.status == ObligationManager.Status.PartiallySettled, "status is not PartiallySettled with a remainder owed");
             } else {
@@ -414,7 +445,9 @@ contract V4Live is Script {
 
             // The cap is charged per slice, not per obligation: a slice above the cap is refused even
             // though the obligation still owes more than that slice.
-            if (i == 1) {
+            // `previewConsume` is a view and checks the per-tx cap before any window, so the probe is
+            // valid whatever the remaining balance is, and it is emitted on a resumed run too.
+            if (i == done + 1) {
                 MandateRegistry.Mandate memory m = mandates.mandateOf(mandates.currentMandateId(companyId));
                 (bool ok, bytes memory ret) = _tryCall(
                     address(mandates),
@@ -437,7 +470,7 @@ contract V4Live is Script {
                 );
                 require(ok, "previewConsume failed");
                 (bool allowed, bytes4 code) = abi.decode(ret, (bool, bytes4));
-                _bytes4("previewConsume(0.06) while 0.15 is still owed", code);
+                _bytes4("previewConsume(0.06), one slice over the per-tx cap", code);
                 require(!allowed && code == MandateRegistry.PerTxCapExceeded.selector, "the cap was not applied per slice");
             }
         }
