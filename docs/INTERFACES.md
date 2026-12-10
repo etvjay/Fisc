@@ -353,3 +353,225 @@ the live chain demonstrates.
 The indexer reads events in chunks of at most 1,000 blocks (the platform's `eth_getLogs` cap), tracks
 the last processed block hash, and re-reads a window on a hash mismatch so a reorg cannot create false
 finality.
+
+---
+
+# v3 — domain-model closure against SPEC
+
+v3 exists for one reason: SPEC.md names entities and fields that v2 does not model. It is a **fresh
+deployment**, like v2 was. v1 and v2 both stay on chain untouched.
+
+Read this section before writing v3 code. It is written first and implemented second, so where the two
+disagree the implementation is the bug — and `test/InterfacesDoc.t.sol` fails the suite when a published
+topic0 disagrees with the build.
+
+## 9.0 What does not change
+
+`ExecutionModule` remains the single chokepoint and `PaymentApproval` keeps its exact v2 shape and
+typehash: SPEC 4.10 defines the payment request with `recipient` and `amount`, so the approval is not
+touched by the obligation rename. The EIP-712 domain stays `ProgrammableCompanyOS` / `1`. The treasury
+stays module-only with no rescue path. `SystemBootstrap` still deploys the set, for the same EIP-3860
+reason.
+
+## 9.1 `ParticipantRegistry` (new) — SPEC 4.4
+
+A participant is a person or entity the company has a relationship with. Private identity documents
+stay offchain; the chain holds the minimum commitment.
+
+```solidity
+enum Status { None, Proposed, Active, Suspended, Terminated }
+
+struct Participant {
+    uint256 participantId;   // monotonic, global
+    uint256 companyId;
+    address account;         // the address, or a commitment if the participant is pseudonymous
+    bytes32 role;            // bytes32 category, e.g. keccak256("contractor")
+    bytes32 consentRef;      // visibility / consent / privacy-policy reference
+    Status status;
+    uint64 createdAt;
+    uint64 terminatedAt;
+}
+
+function register(uint256 companyId, address account, bytes32 role, bytes32 consentRef)
+    external returns (uint256 participantId);           // controller only
+function setStatus(uint256 participantId, Status status) external;   // controller only
+function participantOf(uint256 participantId) external view returns (Participant memory);
+function participantsOf(uint256 companyId) external view returns (uint256[] memory);
+function activeParticipantCount(uint256 companyId) external view returns (uint256);
+```
+
+Rules:
+
+- `Terminated` is terminal. A terminated participant cannot be reactivated; register a new one.
+- Moving to `Terminated` records `terminatedAt` and never touches financial history.
+- `ParticipationRegistry` links to it: see 9.4.
+
+## 9.2 `ObligationManager` (changed) — SPEC 4.9, 5.6
+
+Field names are renamed to the clause's own vocabulary. This is a breaking change for every client
+that reads an obligation.
+
+```solidity
+struct Obligation {
+    uint256 obligationId;
+    uint256 companyId;
+    address beneficiary;     // was: recipient
+    address asset;
+    uint256 totalAmount;     // was: amount
+    uint256 settledAmount;   // new: 0 until settled, then totalAmount
+    bytes32 requestId;
+    bytes32 category;
+    bytes32 termsHash;       // new: commitment to the obligation document
+    address createdBy;
+    uint64 dueDate;          // new
+    Status status;           // see below, Funded inserted
+    uint64 createdAt;
+    uint64 settledAt;
+}
+```
+
+`Status` gains `Funded` between `Approved` and `Settled`: `None, Proposed, Approved, Funded, Settled,
+Cancelled`.
+
+**On `Funded` — the state the Captain asked me to justify rather than ship dead.** Without partial
+settlement a "funded" state that is entered and left inside one transaction is unobservable, and one
+that is merely a label would be a claim that the treasury holds the money when nothing has checked. So
+`markFunded` is an **attestation with a check**: it requires `treasury.balanceOf(asset) >= totalAmount`
+at that moment, and it does not block settlement. `Approved` and `Funded` are both settleable, because
+requiring the attestation first would break the autonomous class — the agent would have to wait for a
+human to press a button before a payment it is allowed to make alone. The state is therefore honest
+(it records that someone verified solvency at a time) and it is never a gate. `settledAmount` is set to
+`totalAmount` on settlement and retained so partial settlement can arrive without a schema change.
+
+```solidity
+function markFunded(uint256 obligationId) external;   // controller, Approved -> Funded, checks balance
+```
+
+## 9.3 `AppointmentRegistry` (changed) — SPEC 4.7
+
+```solidity
+enum Status { None, Pending, Active, Suspended, Revoked, Expired }
+
+struct Appointment {
+    uint256 appointmentId;   // monotonic
+    uint256 companyId;
+    uint256 agentId;
+    address executionKey;
+    uint256 mandateId;       // current mandate, kept current by MandateRegistry
+    uint256 mandateVersion;
+    Status status;
+    uint64 createdAt;
+    uint64 expiresAt;        // 0 = no expiry
+}
+```
+
+- `appoint(companyId, agentId, executionKey, expiresAt)` returns `appointmentId` and records the
+  company's current mandate. `MandateRegistry.issue`/`revise` update `mandateId`/`mandateVersion` on
+  every appointment of that company, so the field is always current rather than a snapshot.
+- The boolean is gone: `isAppointed(a, g)` now means `status == Active` and not expired.
+- `executionKey` is still the onchain caller. An expired or revoked appointment resolves to zero in
+  `agentOfKey`, so the ExecutionModule refuses it at the caller gate before anything else runs.
+
+## 9.4 `ParticipationRegistry` (changed) — SPEC 4.5, 5.7
+
+`propose` takes a `participantId` instead of a bare address, and `Instrument` carries it.
+
+```solidity
+function propose(uint256 companyId, uint256 participantId, InstrumentType kind, bytes32 termsHash,
+                 uint64 from, uint64 until) external returns (uint256);
+```
+
+- An unknown participant reverts `UnknownParticipant`.
+- A `Terminated` participant reverts `ParticipantTerminated`. Accrual on their instrument still stands;
+  only new instruments are refused.
+- `Instrument.participantId` is added and `Instrument.participant` (address) is kept, resolved at
+  propose time, so a client that only needs the payee address does not have to call two contracts.
+
+## 9.5 `CompanyRegistry` (changed) — SPEC 4.1, 5.1
+
+```solidity
+enum CompanyStatus { None, Created, Active, Suspended, Closed }
+```
+
+- `register` creates the company as `Created`; the first mandate issued moves it to `Active`.
+- `pause` → `Suspended`, `unpause` → `Active`. Both keep their current meaning for settlement.
+- `close(companyId)` is controller-only, from `Active` or `Suspended`, and terminal.
+- **Closing erases nothing.** Obligations, evidence records, participation instruments and control
+  history all remain readable. `Closed` blocks new payments and new obligations; it does not delete.
+- A `Closed` company refuses issuance of a mandate (`CompanyClosed`), and the ExecutionModule refuses
+  payment with `CompanyClosed` before any other gate.
+
+`CompanyStatus` is separate from `MandateRegistry.isHalted`: a revoke latches the *spending authority*,
+a close ends the *company*. A closed company that was never revoked still cannot pay.
+
+## 9.6 `MandateRegistry` (changed) — SPEC 4.8
+
+Allowed-recipient rules, alongside the caps that already exist.
+
+```solidity
+function setRecipientAllowed(uint256 mandateId, address recipient, bool allowed) external; // controller
+function isRecipientAllowed(uint256 mandateId, address recipient) external view returns (bool);
+```
+
+- If a mandate has **any** allowlisted recipient, a payment must be to one of them, or it reverts
+  `RecipientNotAllowed(recipient)`. If it has none, the caps govern exactly as they do today.
+- The allowlist is checked in `consume` and mirrored in `previewConsume`, so a denial records the right
+  gate.
+- Changing the allowlist bumps the control epoch, like every other authority change.
+
+## 9.7 `EvidenceRegistry` (changed) — SPEC 4.12
+
+```solidity
+struct Evidence {
+    bytes32 settlementDigest;
+    uint256 companyId;
+    uint256 controlVersion;   // new
+    uint256 obligationId;
+    bytes32 requestId;
+    address actor;            // new: the address that authorised (controller or execution key)
+    bytes32 contextHash;
+    bytes32 policyVersion;
+    bytes32 storageRef;       // new: location/retention reference for the offchain record
+    uint8 decision;
+    uint8 authorityClass;
+    uint64 recordedAt;
+}
+```
+
+`actor` is the recovered signer for a Conditional/Human payment and the execution key for an Autonomous
+one: whoever actually authorised, not whoever submitted.
+
+**The transaction hash cannot be in the record.** It is a function of the signed transaction, which
+does not exist while the transaction is executing. SPEC 4.12 lists it as a logical field, and it is
+satisfied by the chain itself: the `EvidenceRecorded` event is in the same transaction, so the hash is
+the log's `transactionHash`. Anything else would be a fabricated value.
+
+## 9.8 `companyId` stays `uint256` — a documented deviation from SPEC 4.1
+
+SPEC 4.1 asks for `companyId: bytes32`. I am keeping `uint256` for v3 and recording the deviation, for
+three reasons:
+
+1. **It buys nothing behavioural.** The id is opaque and permanent either way. `bytes32(uint256(id))`
+   is not a better identifier than `uint256(id)`; it is the same number with more zeros.
+2. **It is not a local change.** The id appears in every event topic, every mapping key, every test
+   fixture, all three offchain threads' code, the API path param and the indexer's schema. Changing it
+   eleven hours from a deadline would put a rename through four codebases at once for zero gain.
+3. **The reverse is cheap later.** If a bytes32 id ever becomes necessary — a content-addressed
+   company, or an id that must carry provenance — the migration is `bytes32(uint256(id))` and the
+   registry can expose both during a transition.
+
+Everything else in SPEC 4.1 is implemented: `companyTokenId`, manifest, `treasury`, `governance`,
+`executionModule`, controller, `status`, `controlVersion`, `createdAt`.
+
+## 9.9 Events published by v3
+
+Every event listed here is added to section 3a-ii with its computed topic0 when the implementation
+lands, and `test/InterfacesDoc.t.sol` enforces that the two agree. The v2 events that change shape
+(`ObligationSettled`, `EvidenceRecorded`, `Appointment*`, `MandateIssued`) get new topic0s; clients
+must re-register them rather than assume the v2 hashes.
+
+## 9.10 The v2 → v3 funding migration
+
+v2 company 1 is halted and its 150,000 tUSD8 is permanently immovable, by the same design that makes
+revocation mean something. v3 is therefore funded from v2 company 2's 400,000, settled out under its
+still-active mandate by `script/MigrateV2ToV3.s.sol`. Rehearsals use 0.4 tUSD8, not 0.6.
