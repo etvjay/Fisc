@@ -45,7 +45,7 @@ The submission is three packages, all in this repository.
 |---|---|---|
 | `contracts/` | Identity, treasury, appointment, mandate, obligation, settlement | **Tested and deployed.** 89 Forge tests, 8 suites, 5 invariants; nine verified contracts on Aevum testnet 44005. |
 | `cfo-runtime/` | Context builder → LLM intent → **deterministic policy engine** → executor, plus a local HTTP server | **Runs standalone.** Verified on 2026-12-10: `pnpm verify` → **139 tests, 139 pass, 0 fail**, 35 suites; `pnpm demo` reproduces the transcript quoted below with no network, no model key and no chain access. |
-| `web/` | Six-screen console: company overview, people and agents, treasury, obligations, approvals, activity and evidence | **Built and committed.** Reads the live chain over JSON-RPC in the browser; `?company=1` shows the revoked exhibit, the default shows company 2. It never holds a key and never signs. See `web/README.md`. |
+| `web/` | Six-screen console: company overview, people and agents, treasury, obligations, approvals, activity and evidence | **Built and committed.** Reads the live chain over JSON-RPC in the browser, on either deployment: `?deployment=v2` reads the v2 set (governance, authority classes, participation, evidence registry) and the default reads v1; `?company=1` shows the revoked exhibit on both. It never holds a key and never signs. See `web/README.md`. |
 
 ---
 
