@@ -49,8 +49,76 @@
     "deployerBalanceAfter": "1.486624647000000000"
   },
   "provisioning": {
-    "agentsAppointed": 0,
-    "mandatesIssued": 0,
-    "note": "Companies exist with their treasuries and modules wired. No agent is appointed and no mandate is issued yet, and both treasuries hold zero tUSD8: the settlement asset is exhausted and is not mintable by this project."
+    "agentsAppointed": 2,
+    "mandatesIssued": 2,
+    "note": "Company 1's mandate was issued and then revoked by the scenario, which is deliberate: it is the revocation exhibit. Company 2's mandate is Active with a 0.25 tUSD8 treasury."
+  },
+  "scenario": {
+    "ranAt": "2026-12-10T20:22:00Z",
+    "script": "contracts/script/V3Live.s.sol",
+    "company1": {
+      "steps": [
+        {
+          "step": "treasury funded",
+          "amount": 250000
+        },
+        {
+          "step": "conditional settlement",
+          "amount": 100000,
+          "signer": "controller",
+          "authorityClass": 2
+        },
+        {
+          "step": "autonomous settlement",
+          "amount": 50000,
+          "signer": "execution key only",
+          "authorityClass": 1
+        },
+        {
+          "step": "payment over per-tx cap",
+          "amount": 300000,
+          "outcome": "refused",
+          "outerReason": "0x93df0372",
+          "innerReason": "0xc154b3a8 PerTxCapExceeded"
+        },
+        {
+          "step": "mandate revoked",
+          "status": 3
+        },
+        {
+          "step": "payment after revocation",
+          "outcome": "refused",
+          "reason": "0x24d3298a MandateRevoked"
+        }
+      ],
+      "treasuryAfter": 100000,
+      "paidCount": 2,
+      "evidenceRecords": 4
+    },
+    "company2": {
+      "steps": [
+        {
+          "step": "treasury funded",
+          "amount": 250000
+        },
+        {
+          "step": "payment over per-tx cap",
+          "amount": 300000,
+          "outcome": "refused",
+          "innerReason": "0xc154b3a8 PerTxCapExceeded",
+          "evidenceRecorded": true
+        }
+      ],
+      "mandateStatus": "Active",
+      "evidenceRecords": 1
+    },
+    "totals": {
+      "evidenceRecordCount": 5,
+      "controllerTusd8": 500000,
+      "companyTreasuriesTusd8": 350000,
+      "payeeTusd8": 600000,
+      "note": "1450000 across all four addresses equals the 1.000000 the controller received plus the 450000 the payee already held from v2."
+    },
+    "knownWrapperDefect": "recordDenial stores MandateRefused(bytes4) 0x93df0372, so a reader must call previewConsume to see the inner gate. Confirmed live: the wrapper hid PerTxCapExceeded 0xc154b3a8."
   }
 }
