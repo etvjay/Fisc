@@ -31,7 +31,7 @@ intending it.
 | Contracts (`contracts/src/`, `contracts/test/`, `contracts/script/`) | **Working and tested.** 89 tests across 8 suites, plus 5 invariants over a stateful fuzz campaign. | `forge test` output in [Testing](#testing) |
 | Northstar scenario, local chain | **Runs end to end.** Treasury 100 → settles 15 → 85, refuses 30 on the per-tx cap, refuses again after revocation. | [Reproduce](#reproduce) |
 | Live Aevum deployment | **Deployed, verified, and exercised.** Nine contracts on Aevum testnet 44005, every one `is_verified: true` with `solc 0.8.24`. The Northstar scenario ran against it: 1.0 tUSD8 settled, a 2.0 payment refused, the mandate revoked, the next payment refused — the two refusals are **mined transactions with `status: 0`**. | [Deployed addresses](#deployed-addresses) |
-| AI CFO runtime (LLM → policy engine → executor) | **Built and tested in its own package** (136 tests), not part of this tree. | Component status below |
+| AI CFO runtime (LLM → policy engine → executor) | **Built and tested in its own package** (139 tests). It is in `cfo-runtime/` in this repo. | Component status below |
 | Web interface | **In progress** in its own package. | Component status below |
 
 Anything in this README that is not yet real is marked **TODO** with what will fill it. No address,
@@ -45,7 +45,7 @@ trees being merged into the final submission repo.
 | Package | Contains | In this tree? |
 |---|---|---|
 | `contracts` (this repo) | Identity, treasury, appointment, mandate, obligation, settlement | Yes |
-| `agent` | Context builder → LLM intent → **deterministic policy engine** → executor, plus a local HTTP server | **Runs standalone.** Extracted from `handoffs/cfo-runtime/cfo-runtime.tar.gz` and verified on 2026-12-10: `node --experimental-strip-types --test test/*.test.ts` → **136 tests, 136 pass, 0 fail**; `... src/cli.ts demo` reproduces the transcript quoted below. Not yet merged into this tree. |
+| `cfo-runtime/` | Context builder → LLM intent → **deterministic policy engine** → executor, plus a local HTTP server | **Runs standalone.** Verified from a fresh clone on 2026-12-10: `pnpm verify` → **139 tests, 139 pass, 0 fail**; `pnpm demo` reproduces the transcript quoted below with no network, no model key and no chain access. |
 | `web` | Single-screen operator console: treasury, mandate, run CFO, evidence | **TODO** — not in this tree or on the handoff drive. |
 
 ---
