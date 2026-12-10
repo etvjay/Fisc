@@ -166,6 +166,11 @@
 
     html += '<div id="notattempted"></div>';
 
+    // The allowlist gate exists only where the deployment models it; the list below says so only then.
+    var allowlistSupported = (state.obligations || []).some(function (o) {
+      return o.allowlist && o.allowlist !== null;
+    });
+
     html += '<div class="section-title">How this tuple is checked</div>';
     html += '<div class="card tight"><div class="check">' +
       '<div style="margin-bottom:8px"><span class="ok">1</span> &nbsp;<span class="mono">companyId</span> and ' +
@@ -177,8 +182,15 @@
       '<span class="mono">controlVersion</span> must equal the current epoch, so a signature age cannot be masked.</div>' +
       '<div style="margin-bottom:8px"><span class="ok">4</span> &nbsp;The signature must recover to the controller, and ' +
       'the <span class="mono">(signer, nonce)</span> pair must be unused.</div>' +
-      '<div><span class="ok">5</span> &nbsp;Only then are the caps consumed and the obligation matched field by ' +
-      'field — recipient, asset, amount and request id all have to agree with the obligation.</div>' +
+      (allowlistSupported
+        ? '<div style="margin-bottom:8px"><span class="ok">5</span> &nbsp;If the mandate has a recipient ' +
+          'allowlist, the payee must be on it — <span class="mono">RecipientNotAllowed</span> — before any cap ' +
+          'is read. The allowlist is mirrored in <span class="mono">previewConsume</span>, so a denial records ' +
+          'the right gate.</div>'
+        : '') +
+      '<div><span class="ok">' + (allowlistSupported ? '6' : '5') + '</span> &nbsp;Only then are the caps consumed ' +
+      'and the obligation matched field by field — recipient, asset, amount and request id all have to agree ' +
+      'with the obligation.</div>' +
       '</div></div>';
 
     return html;
@@ -191,7 +203,7 @@
       if (a.approval) tried[String(a.approval.obligationId)] = a;
     });
     var open = state.obligations.filter(function (o) {
-      return o.status === 'Approved' && !tried[String(o.id)];
+      return (o.status === 'Approved' || o.status === 'Funded') && !tried[String(o.id)];
     });
     if (!open.length) { slot.innerHTML = ''; return; }
     var co = state.company;

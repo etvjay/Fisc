@@ -11,7 +11,7 @@
 
   function outstanding(state) {
     var open = state.obligations.filter(function (o) {
-      return o.status === 'Approved' || o.status === 'Proposed';
+      return o.status === 'Approved' || o.status === 'Proposed' || o.status === 'Funded';
     });
     var total = open.reduce(function (sum, o) { return sum + o.amount; }, 0n);
     return { rows: open, total: total };
@@ -77,7 +77,7 @@
 
     html += '<div class="card"><h2>Outstanding</h2>' +
       '<div class="big">' + U.formatUnits(open.total, co.asset.decimals) + '<small>' + U.escapeHtml(co.asset.symbol) + '</small></div>' +
-      '<div class="sub">' + open.rows.length + ' obligation' + (open.rows.length === 1 ? '' : 's') + ' proposed or approved and not settled</div>' +
+      '<div class="sub">' + open.rows.length + ' obligation' + (open.rows.length === 1 ? '' : 's') + ' open and not settled</div>' +
       '<div style="margin-top:12px">' +
       U.row('Active agents', '<span class="mono">' + agents.length + '</span>') +
       U.row('Settled count', '<span class="mono">' + window.FiscChain.totalSettled(state).count + '</span>') +

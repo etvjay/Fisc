@@ -90,9 +90,11 @@
       state.participants.forEach(function (p) {
         roles.push({
           kind: 'Participant',
-          label: '#' + p.participantId + ' · ' + (p.roleText || U.shortHash(p.role)),
+          label: '#' + p.participantId + ' · ' + (p.roleText || 'role ' + U.shortHash(p.role)),
           address: p.account,
-          instrument: (p.roleText ? U.escapeHtml(p.roleText) : 'role <span class="mono">' + U.shortHash(p.role) + '</span>') +
+          instrument: (p.roleText && p.roleText.indexOf(' ') === -1 && /^[a-z]+$/.test(p.roleText)
+            ? U.escapeHtml(p.roleText) + ' · role <span class="mono">' + U.shortHash(p.role) + '</span>'
+            : 'role <span class="mono">' + U.shortHash(p.role) + '</span>') +
             ' · registered ' + U.time(p.createdAt) +
             (p.terminatedAt > 0n ? ', terminated ' + U.time(p.terminatedAt) : '') +
             (p.consentRef && p.consentRef !== '0x' + '0'.repeat(64)
