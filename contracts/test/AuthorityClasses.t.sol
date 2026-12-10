@@ -95,6 +95,43 @@ contract AuthorityClassesTest is BaseV2 {
         moduleA.executePayment(approval, controllerSig);
     }
 
+    /// @notice A consequence of the rule that is worth stating in a test rather than discovering on
+    ///         chain: a payee the company has never paid cannot be paid an amount inside the
+    ///         autonomous band at all. The class says the agent signs alone, and the payee rule says
+    ///         only an established payee may be paid that way, so neither signature works. The first
+    ///         payment to a new contractor must therefore be *above* `autonomousLimit`.
+    function test_a_new_payee_cannot_be_paid_inside_the_autonomous_band() public {
+        bytes32 requestId = _requestId("new-payee-deadlock");
+        address newPayee = makeAddr("neverPaidBefore");
+        uint256 id = _obligationWithCategory(requestId, newPayee, AUTONOMOUS_LIMIT, CATEGORY_COMP);
+
+        assertEq(uint8(_classOf(AUTONOMOUS_LIMIT)), uint8(MandateRegistry.AuthorityClass.Autonomous));
+        assertEq(moduleA.paidCount(newPayee), 0, "the payee is new");
+
+        PaymentApprovalLib.PaymentApproval memory approval =
+            _approval(id, requestId, newPayee, AUTONOMOUS_LIMIT, CATEGORY_COMP);
+
+        // Signatures are produced before the prank and the expectation, because building them is
+        // itself an external call and would consume both.
+        bytes32 digest = moduleA.approvalDigest(approval);
+        bytes memory agentSig = _sign(execKeyPk, digest);
+        bytes memory controllerSig = _sign(controllerAKey, digest);
+
+        // The agent signs alone: refused, because this payee has never been paid.
+        vm.prank(execKey);
+        vm.expectRevert(abi.encodeWithSelector(ExecutionModule.RecipientNotEstablished.selector, newPayee));
+        moduleA.executePayment(approval, agentSig);
+
+        // The controller signs: refused, because the class demands the agent's own signature.
+        vm.prank(execKey);
+        vm.expectRevert(ExecutionModule.WrongSigner.selector);
+        moduleA.executePayment(approval, controllerSig);
+
+        // Above the band it works, which is the only way to open a new payee.
+        _settleAs(controllerAKey, execKey, _requestId("new-payee-open"), newPayee, AUTONOMOUS_LIMIT + 1, CATEGORY_COMP);
+        assertEq(moduleA.paidCount(newPayee), 1, "the payee is now established");
+    }
+
     // --------------------------------------------------------------- conditional
 
     /// @notice The conditional band still needs the controller, so an agent alone cannot reach it.
