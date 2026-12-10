@@ -42,6 +42,21 @@ contract SettlementDepthHandler is Test {
     uint256 public ghostSettleAttempts;
     uint256 public ghostPartialSettlements;
 
+    // Schedule ghosts: what the handler believes it asked for, reconciled against the chain.
+    uint256[] public scheduleIds;
+    mapping(uint256 scheduleId => uint32 runs) public ghostRunsPerSchedule;
+    mapping(uint256 scheduleId => uint32 runs) public ghostRunsAfterCancel;
+    mapping(uint256 scheduleId => uint64 at) public ghostLastRunAt;
+    mapping(uint256 scheduleId => uint64 interval) public ghostInterval;
+    mapping(uint256 scheduleId => uint64 end) public ghostEnd;
+    mapping(uint256 scheduleId => uint32 maxRuns) public ghostMaxRuns;
+    mapping(uint256 scheduleId => bool) public ghostCancelled;
+    uint256 public ghostScheduleObligations;
+    /// @dev Violations observed at the moment of a call. A non-zero value is a failed invariant.
+    uint256 public ghostLateRuns;
+    uint256 public ghostCrampedRuns;
+    uint256 public ghostOverCapRuns;
+
     constructor(
         CompanyRegistry registry_,
         CompanyTreasury treasury_,
@@ -93,6 +108,54 @@ contract SettlementDepthHandler is Test {
         uint256 id = openIds[bound(index, 0, openIds.length - 1)];
         ObligationManager.Obligation memory o = obligations.obligationOf(id);
         _trySettle(id, o.requestId, bound(amount, 0, o.totalAmount + 10e6));
+    }
+
+    /// @notice Create a schedule with randomised bounds. Small bounds so the cap and the window both
+    ///         bite inside a campaign.
+    function openSchedule(bytes32 seed, uint256 amount, uint64 interval, uint64 window, uint32 maxRuns) external {
+        amount = bound(amount, 1, 5e6);
+        interval = uint64(bound(interval, 1 hours, 3 days));
+        window = uint64(bound(window, interval, 20 days));
+        maxRuns = uint32(bound(maxRuns, 1, 5));
+
+        uint64 startAt = uint64(block.timestamp);
+        vm.prank(controller);
+        uint256 id = obligations.createSchedule(
+            companyId, payee, address(usd), amount, bytes32(0), interval, startAt, startAt + window, maxRuns
+        );
+        scheduleIds.push(id);
+        ghostInterval[id] = interval;
+        ghostEnd[id] = startAt + window;
+        ghostMaxRuns[id] = maxRuns;
+        requestCursor += seed == bytes32(0) ? 0 : 1;
+    }
+
+    /// @notice Trigger the next run of a schedule, and record what the contract let through.
+    function runNow(uint256 index) external {
+        if (scheduleIds.length == 0) return;
+        uint256 id = scheduleIds[bound(index, 0, scheduleIds.length - 1)];
+        uint256 obligationsBefore = obligations.obligationCount();
+
+        try obligations.runSchedule(id) {
+            if (block.timestamp > ghostEnd[id]) ghostLateRuns++;
+            if (ghostLastRunAt[id] != 0 && block.timestamp < ghostLastRunAt[id] + ghostInterval[id]) ghostCrampedRuns++;
+            if (ghostRunsPerSchedule[id] >= ghostMaxRuns[id]) ghostOverCapRuns++;
+            if (ghostCancelled[id]) ghostRunsAfterCancel[id]++;
+
+            ghostRunsPerSchedule[id]++;
+            ghostLastRunAt[id] = uint64(block.timestamp);
+            ghostScheduleObligations += obligations.obligationCount() - obligationsBefore;
+        } catch {}
+    }
+
+    /// @notice Cancel a schedule. A run afterwards must be refused and must create nothing.
+    function cancelSchedule(uint256 index) external {
+        if (scheduleIds.length == 0) return;
+        uint256 id = scheduleIds[bound(index, 0, scheduleIds.length - 1)];
+        vm.prank(controller);
+        try obligations.cancelSchedule(id) {
+            ghostCancelled[id] = true;
+        } catch {}
     }
 
     /// @notice Move time so daily and monthly windows roll under the slices.

@@ -131,3 +131,27 @@ surface, or the mandate's internal cap storage.
 - `cancel` is now reachable from `PartiallySettled` as well as `Proposed/Approved/Funded`.
 - `requireSettleable` no longer rejects a settlement whose amount differs from the obligation total; it
   still rejects a mismatched `beneficiary`, `asset` or `requestId` with `SettlementTermMismatch`.
+
+## Additive — recurring obligations
+
+`ObligationManager` gains a schedule. Nothing existing changes shape; a client that never creates a
+schedule is unaffected.
+
+```solidity
+function createSchedule(uint256 companyId, address beneficiary, address asset, uint256 amount,
+    bytes32 category, uint64 interval, uint64 start, uint64 end, uint32 maxRuns)
+    external returns (uint256 scheduleId);      // controller only
+function runSchedule(uint256 scheduleId) external returns (uint256 obligationId); // permissionless
+function cancelSchedule(uint256 scheduleId) external;                            // controller only
+
+function scheduleOf(uint256 scheduleId) external view returns (Schedule memory);
+function runsRemaining(uint256 scheduleId) external view returns (uint32);
+function nextRunAt(uint256 scheduleId) external view returns (uint64);
+
+enum ScheduleStatus { None, Active, Cancelled, Completed }
+```
+
+A run creates an ordinary `Approved` obligation with the schedule's category and `createdBy` = the
+schedule's creator, and emits `ObligationProposed`, `ObligationApproved` and `ScheduleRan`. It does not
+pay. The indexer should treat the following `PaymentSettled` as the payment of that obligation, exactly
+as for a hand-proposed one.

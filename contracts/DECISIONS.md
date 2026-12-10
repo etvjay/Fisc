@@ -96,3 +96,36 @@ the remainder on every state the fuzzer reaches), `invariant_settlementsNeverExc
 the same per-call gate applied to a smaller amount, and the daily/monthly/recipient counters see every
 slice. The alternative — treating `approval.amount == totalAmount` as the only legal settlement — is
 what made an obligation larger than the per-tx cap unsettleable at all.
+
+## D7 — A schedule lives in `ObligationManager` and materialises obligations; it never pays
+
+**Why.** The brief's hard requirement is that a recurring payment goes through the SAME execution
+gate. The cheapest way to guarantee that is to give the schedule nothing to pay with: `runSchedule`
+writes an obligation and returns. Money moves only when someone calls `ExecutionModule.executePayment`
+for that obligation, which charges the mandate's per-tx/daily/monthly/recipient/category caps, checks
+the authority class of that amount, and consumes a nonce. A schedule held in its own contract would
+have needed either a factory/manifest change (new module per company, new wiring to keep honest) or a
+privileged path back into the module; both are more surface than this is worth.
+
+**Consequences accepted deliberately.**
+- `runSchedule` is permissionless. A run costs the caller gas and moves nothing, so the caller is not a
+  trust boundary — the same reasoning that lets anyone rotate a keeper. The controller may still cancel.
+- A run arrives `Approved` with `createdBy` = the schedule's creator. The controller authorised the
+  series when creating the schedule; recording the controller as the origin keeps the Human class's
+  "controller-originated obligation" test true when a keeper, not the controller, triggered the run.
+- A run that the mandate then refuses still counts. `runsDone` counts materialised obligations, not
+  paid ones, so a run refused by a category cap in March is still payable in April rather than being
+  silently skipped. `test_a_run_cannot_exceed_its_category_budget` pins that behaviour.
+- Run request ids are derived (`keccak256("fisc.schedule.run", scheduleId, runIndex)`). A company's own
+  controller or agent can pre-claim one and block that single run (`ScheduleRunBlocked`); the controller
+  clears it by cancelling. Accepted: the griefer is already inside the company's authority, and the
+  alternative — a mutable id — would let a run be replayed.
+
+**Evidence.** `test_run_pays_through_the_execution_gate`, `test_a_run_cannot_exceed_its_category_budget`,
+`test_the_run_cap_binds_and_completes_the_schedule`, `invariant_runsRespectTheCapAndTheWindow`,
+`invariant_cancelStopsFutureRunsAndKeepsPastOnes`, `invariant_oneObligationPerRun`.
+
+**Cost to reverse.** Local; schedules are additive state with no effect on existing obligations.
+
+**Guard.** The three invariants above fuzz cadence, window, cap and cancel against time travel; a
+second payment path would show up as `ghostScheduleObligations` diverging from the chain.
