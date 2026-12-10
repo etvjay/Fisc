@@ -367,6 +367,8 @@ export interface AssetCapsInput {
 export interface CoverAssetInput {
   readonly mandateId: bigint;
   readonly caps: AssetCapsInput;
+}
+
 // ------------------------------------------------------------------ control and acquisition
 
 /** `AcquisitionManager.Phase`, in contract order. */

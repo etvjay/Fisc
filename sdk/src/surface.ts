@@ -301,9 +301,7 @@ export const STRUCTS = {
   Spend: { fields: 'dayIndex,daySpent,monthIndex,monthSpent'.split(','), types: 'uint256,uint256,uint256,uint256'.split(',') },
   Schedule: { fields: 'scheduleId,companyId,beneficiary,asset,amount,category,interval,start,end,maxRuns,runsDone,lastRunAt,createdBy,status'.split(','), types: 'uint256,uint256,address,address,uint256,bytes32,uint64,uint64,uint64,uint32,uint32,uint64,address,uint8'.split(',') },
   AssetPolicy: { fields: 'perTxCap,dailyCap,monthlyCap,covered'.split(','), types: 'uint256,uint256,uint256,bool'.split(',') },
-=======
   Proposal: { fields: 'proposalId,companyId,proposer,acquirer,considerationAsset,considerationAmount,termsHash,proposedAt,expiresAt,phase,approvalEpoch,transferEpoch,considerationEscrowed,considerationHash,reconciliationHash,reconciledObligations,inheritedMandateId,inheritedMandateVersion,inheritedAgentCount,reconciledAt,authoritiesFrozenAt,rotationHash'.split(','), types: 'uint256,uint256,address,address,address,uint256,bytes32,uint64,uint64,uint8,uint256,uint256,bool,bytes32,bytes32,uint256,uint256,uint256,uint256,uint64,uint64,bytes32'.split(',') },
   DueDiligenceGrant: { fields: 'grantee,scope,grantedAt,expiresAt,revoked,exists'.split(','), types: 'address,bytes32,uint64,uint64,bool,bool'.split(',') },
->>>>>>> b7966c0 (feat(sdk): typed rotation and acquisition client)
   Appointment: { fields: 'appointmentId,companyId,agentId,executionKey,mandateId,mandateVersion,status,createdAt,expiresAt'.split(','), types: 'uint256,uint256,uint256,address,uint256,uint256,uint8,uint64,uint64'.split(',') },
 } as const;
