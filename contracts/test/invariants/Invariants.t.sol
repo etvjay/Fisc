@@ -62,7 +62,7 @@ contract InvariantsTest is BaseTest {
         for (uint256 id = 1; id <= count; id++) {
             ObligationView memory o = _view(id);
             assertLe(handler.ghostPaidPerObligation(id), o.amount, "paid <= approved amount");
-            if (o.status == 3) {
+            if (o.status == uint8(ObligationManager.Status.Settled)) {
                 assertEq(handler.ghostPaidPerObligation(id), o.amount, "settled obligation paid exactly once");
             }
         }
@@ -160,9 +160,9 @@ contract InvariantsTest is BaseTest {
         v = ObligationView({
             obligationId: o.obligationId,
             companyId: o.companyId,
-            recipient: o.recipient,
+            recipient: o.beneficiary,
             asset: o.asset,
-            amount: o.amount,
+            amount: o.totalAmount,
             requestId: o.requestId,
             status: uint8(o.status),
             createdAt: o.createdAt,

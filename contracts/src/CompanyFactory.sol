@@ -8,6 +8,7 @@ import {AgentIdentity} from "./AgentIdentity.sol";
 import {AppointmentRegistry} from "./AppointmentRegistry.sol";
 import {MandateRegistry} from "./MandateRegistry.sol";
 import {ObligationManager} from "./ObligationManager.sol";
+import {ParticipantRegistry} from "./ParticipantRegistry.sol";
 import {ParticipationRegistry} from "./ParticipationRegistry.sol";
 import {EvidenceRegistry} from "./EvidenceRegistry.sol";
 import {ExecutionModule} from "./ExecutionModule.sol";
@@ -19,7 +20,7 @@ import {ICompanyRegistry} from "./interfaces/ICompanyRegistry.sol";
 ///      id, registers the founder with governance, deploys the company's treasury and execution
 ///      module, and attaches the module manifest. If any step reverts, the whole creation reverts.
 ///
-///      The shared modules are passed in rather than deployed here, because deploying nine of them
+///      The shared modules are passed in rather than deployed here, because deploying ten of them
 ///      in this constructor exceeds EIP-3860's initcode limit (see `SystemBootstrap`, which is the
 ///      canonical way to deploy the set). The factory still owns company creation, and the registry
 ///      still refuses every mutation that does not come from it.
@@ -35,6 +36,7 @@ contract CompanyFactory {
         address appointments;
         address mandates;
         address obligations;
+        address participants;
         address participation;
         address evidence;
     }
@@ -46,6 +48,7 @@ contract CompanyFactory {
     AppointmentRegistry public immutable appointments;
     MandateRegistry public immutable mandates;
     ObligationManager public immutable obligations;
+    ParticipantRegistry public immutable participants;
     ParticipationRegistry public immutable participation;
     EvidenceRegistry public immutable evidence;
 
@@ -66,6 +69,7 @@ contract CompanyFactory {
         if (modules.appointments == address(0)) revert ZeroModule("appointments");
         if (modules.mandates == address(0)) revert ZeroModule("mandates");
         if (modules.obligations == address(0)) revert ZeroModule("obligations");
+        if (modules.participants == address(0)) revert ZeroModule("participants");
         if (modules.participation == address(0)) revert ZeroModule("participation");
         if (modules.evidence == address(0)) revert ZeroModule("evidence");
 
@@ -76,6 +80,7 @@ contract CompanyFactory {
         appointments = AppointmentRegistry(modules.appointments);
         mandates = MandateRegistry(modules.mandates);
         obligations = ObligationManager(modules.obligations);
+        participants = ParticipantRegistry(modules.participants);
         participation = ParticipationRegistry(modules.participation);
         evidence = EvidenceRegistry(modules.evidence);
     }
@@ -114,6 +119,7 @@ contract CompanyFactory {
             mandateRegistry: address(mandates),
             appointmentRegistry: address(appointments),
             participationRegistry: address(participation),
+            participantRegistry: address(participants),
             evidenceRegistry: address(evidence),
             manifestVersion: 0
         });

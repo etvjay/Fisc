@@ -23,6 +23,15 @@ contract CompanyRegistry is ICompanyRegistry {
     error AlreadyInitialized();
     error NotDeployer();
     error NotController(uint256 companyId);
+    error InvalidStatusTransition(uint256 companyId, CompanyStatus from, CompanyStatus to);
+
+    enum CompanyStatus {
+        None,
+        Created,
+        Active,
+        Suspended,
+        Closed
+    }
 
     address public immutable deployer;
     address public factory;
@@ -34,6 +43,7 @@ contract CompanyRegistry is ICompanyRegistry {
     mapping(uint256 companyId => address controller) private _controllerOf;
     mapping(uint256 companyId => uint256 version) private _controlVersion;
     mapping(uint256 companyId => bool paused) private _paused;
+    mapping(uint256 companyId => CompanyStatus) private _status;
     mapping(uint256 companyId => ICompanyRegistry.ModuleManifest manifest) private _manifestOf;
     mapping(address mutator => bool allowed) public isControlMutator;
 
@@ -49,6 +59,7 @@ contract CompanyRegistry is ICompanyRegistry {
     event ControlMutatorSet(address indexed mutator, bool allowed);
     event GovernanceSet(address indexed governance);
     event CompanyPauseSet(uint256 indexed companyId, bool paused, uint256 controlVersion);
+    event CompanyStatusChanged(uint256 indexed companyId, CompanyStatus status);
 
     constructor() {
         deployer = msg.sender;
@@ -93,6 +104,7 @@ contract CompanyRegistry is ICompanyRegistry {
         _tokenIdOf[companyId] = tokenId;
         _controllerOf[companyId] = controller;
         _controlVersion[companyId] = 1;
+        _status[companyId] = CompanyStatus.Created;
 
         emit CompanyRegistered(companyId, tokenId, controller, address(0), address(0));
         emit ControlVersionBumped(companyId, 1, msg.sender);
@@ -134,17 +146,65 @@ contract CompanyRegistry is ICompanyRegistry {
     ///      one reason regardless of the state of any individual mandate.
     function pause(uint256 companyId) external {
         if (msg.sender != controllerOf(companyId)) revert NotController(companyId);
+        CompanyStatus current = _status[companyId];
+        if (current == CompanyStatus.Closed) {
+            revert InvalidStatusTransition(companyId, current, CompanyStatus.Suspended);
+        }
         _paused[companyId] = true;
+        _status[companyId] = CompanyStatus.Suspended;
         uint256 controlVersion = _bump(companyId);
         emit CompanyPauseSet(companyId, true, controlVersion);
+        emit CompanyStatusChanged(companyId, CompanyStatus.Suspended);
     }
 
     /// @notice Lift a pause. Controller only.
     function unpause(uint256 companyId) external {
         if (msg.sender != controllerOf(companyId)) revert NotController(companyId);
+        CompanyStatus current = _status[companyId];
+        if (current == CompanyStatus.Closed) {
+            revert InvalidStatusTransition(companyId, current, CompanyStatus.Active);
+        }
         _paused[companyId] = false;
+        _status[companyId] = CompanyStatus.Active;
         uint256 controlVersion = _bump(companyId);
         emit CompanyPauseSet(companyId, false, controlVersion);
+        emit CompanyStatusChanged(companyId, CompanyStatus.Active);
+    }
+
+    /// @notice Close a company. Controller only, from Active or Suspended, terminal.
+    /// @dev Closing erases nothing: obligations, evidence, instruments and control history stay
+    ///      readable. It stops new payments and new obligations. A closed company cannot be reopened,
+    ///      because a company that can be reopened is not closed.
+    function close(uint256 companyId) external {
+        if (msg.sender != controllerOf(companyId)) revert NotController(companyId);
+        CompanyStatus current = _status[companyId];
+        if (current != CompanyStatus.Active && current != CompanyStatus.Suspended) {
+            revert InvalidStatusTransition(companyId, current, CompanyStatus.Closed);
+        }
+        _status[companyId] = CompanyStatus.Closed;
+        _paused[companyId] = true;
+        uint256 controlVersion = _bump(companyId);
+        emit CompanyStatusChanged(companyId, CompanyStatus.Closed);
+        emit CompanyPauseSet(companyId, true, controlVersion);
+    }
+
+    /// @notice Move a Created company to Active. Called when its first mandate is issued.
+    /// @dev Control mutators only: the mandate and appointment registries are the authorities that
+    ///      bring a company into operation.
+    function markActive(uint256 companyId) external {
+        if (!isControlMutator[msg.sender]) revert NotAuthorizedMutator();
+        if (_status[companyId] == CompanyStatus.Created) {
+            _status[companyId] = CompanyStatus.Active;
+            emit CompanyStatusChanged(companyId, CompanyStatus.Active);
+        }
+    }
+
+    function statusOf(uint256 companyId) external view returns (CompanyStatus) {
+        return _status[companyId];
+    }
+
+    function isClosed(uint256 companyId) external view returns (bool) {
+        return _status[companyId] == CompanyStatus.Closed;
     }
 
     function _bump(uint256 companyId) private returns (uint256 newVersion) {
@@ -213,6 +273,10 @@ contract CompanyRegistry is ICompanyRegistry {
 
     function participationRegistryOf(uint256 companyId) external view returns (address) {
         return _manifestOf[companyId].participationRegistry;
+    }
+
+    function participantRegistryOf(uint256 companyId) external view returns (address) {
+        return _manifestOf[companyId].participantRegistry;
     }
 
     function evidenceRegistryOf(uint256 companyId) external view returns (address) {

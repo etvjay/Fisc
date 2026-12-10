@@ -124,7 +124,7 @@ def main():
     deployable = [
         "CompanyFactory", "CompanyNFT", "CompanyRegistry", "CompanyTreasury", "ExecutionModule",
         "AgentIdentity", "AppointmentRegistry", "MandateRegistry", "ObligationManager",
-        "FounderGovernance", "ParticipationRegistry", "EvidenceRegistry",
+        "FounderGovernance", "ParticipationRegistry", "EvidenceRegistry", "ParticipantRegistry",
     ]
     total, bad = 0, []
     for artifact in sorted(out.rglob("*.json")):

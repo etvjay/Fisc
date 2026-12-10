@@ -68,6 +68,7 @@ contract ModulesTest is BaseTest {
                 mandateRegistry: attacker,
                 appointmentRegistry: attacker,
                 participationRegistry: attacker,
+                participantRegistry: attacker,
                 evidenceRegistry: attacker,
                 manifestVersion: 0
             })

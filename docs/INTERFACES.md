@@ -228,10 +228,11 @@ event EvidenceRecorded(
     bytes32 indexed settlementDigest,
     uint256 indexed companyId,
     uint256 indexed obligationId,
+    address actor,
     uint8 decision,
     uint8 authorityClass
 );
-// topic0 0x3f1e5f368a194925c97dfefa5ba21ad5e4c025c921ddb188542d41c5bb3e26ca
+// topic0 0xf962225ec88a38b826e93892dd07e3da4b369c3ec0161ba663612d0a14cdb68f
 
 event FounderTransferProposed(uint256 indexed companyId, address indexed from, address indexed to);
 // topic0 0x2aa542cdf6882d89c2baf89ddd871e5ee77b30d4684d255eabc391e970510dba
@@ -241,7 +242,8 @@ event FounderTransferCancelled(uint256 indexed companyId, address indexed from, 
 // topic0 0xc6b8d08affe3c409463c674c2f857f793efacf7fad700272968a962d38916303
 ```
 
-`EvidenceRecorded` carries only the ids, the decision and the class. The context commitment itself
+`EvidenceRecorded` carries the ids, the actor, the decision and the class (v3 added `actor`; the v2
+topic `0x3f1e5f36…` is dead and a client still listening for it will decode nothing). The context commitment itself
 (`contextHash`, `policyVersion`, `requestId`, `recordedAt`) is readable with
 `evidenceOf(settlementDigest)` and is not in the log, so an indexer that needs it must make that call
 once per settlement rather than expect it in the event.
@@ -364,6 +366,78 @@ deployment**, like v2 was. v1 and v2 both stay on chain untouched.
 Read this section before writing v3 code. It is written first and implemented second, so where the two
 disagree the implementation is the bug — and `test/InterfacesDoc.t.sol` fails the suite when a published
 topic0 disagrees with the build.
+
+### 3a-iii. v3 event signatures
+
+New, or changed shape in v3. A client that registered any of these against v2 must re-register them.
+
+```solidity
+event ObligationProposed(
+    uint256 indexed obligationId,
+    uint256 indexed companyId,
+    address indexed beneficiary,
+    address asset,
+    uint256 totalAmount,
+    bytes32 requestId
+);
+// topic0 0x7812cf24f0be14c4bc8e0414b945ed2aea5c00b0c5feac96db9230a06bf7e701
+
+event ObligationFunded(uint256 indexed obligationId, uint256 indexed companyId, uint256 available);
+// topic0 0x069aa65509c4136e6eab109308ada7a19f4c7f18db261b742500d41571e82103
+
+event ObligationSettled(
+    uint256 indexed obligationId,
+    uint256 indexed companyId,
+    bytes32 indexed requestId,
+    address beneficiary,
+    address asset,
+    uint256 totalAmount,
+    uint256 settledAmount
+);
+// topic0 0x07207958a0bb63eb27f4d077a3c7ac9baa45e210e5931cef75d25aa942067d1f
+
+event ParticipantRegistered(
+    uint256 indexed participantId,
+    uint256 indexed companyId,
+    address indexed account,
+    bytes32 role
+);
+// topic0 0x058b3152ad1b8d359d4e83136c2e0696b6f07d85a38637b2de7ead050acd2911
+
+event ParticipantStatusChanged(uint256 indexed participantId, uint256 indexed companyId, uint8 status);
+// topic0 0xa122053ab492abcd16d5614e0fdf6c56b5d32c9ff5348e76ff0ba2296974d22d
+
+event AgentAppointed(
+    uint256 indexed appointmentId,
+    uint256 indexed companyId,
+    uint256 indexed agentId,
+    address executionKey,
+    uint64 expiresAt,
+    uint256 controlVersion
+);
+// topic0 0xcd978eddd2f9d12601c8c04cc8866ee904c8ab1bbab53474291e1383a47f50bf
+
+event AppointmentRevoked(
+    uint256 indexed appointmentId,
+    uint256 indexed companyId,
+    uint256 indexed agentId,
+    uint256 controlVersion
+);
+// topic0 0x4431ff77da46905ca33e581d61fbc41ad7039675eebd524e18df2f944cc3e49f
+
+event AppointmentMandateUpdated(uint256 indexed appointmentId, uint256 indexed mandateId, uint256 mandateVersion);
+// topic0 0x2731829624dee6cfcbdae9112fca2d6afb55bec313e2396d066bee9a6da001d7
+
+event CompanyStatusChanged(uint256 indexed companyId, uint8 status);
+// topic0 0x52e678fe02dc9e7eb419188513983e4f05a4b4e48a6a43d26b35393eb1a80a1e
+
+event RecipientAllowedSet(uint256 indexed mandateId, address indexed recipient, bool allowed);
+// topic0 0xe05610ff269a83d38419f071ceff6ece813921a03938f22c4bea12ff2d848bac
+```
+
+`CompanyStatusChanged` and `ParticipantStatusChanged` carry the enum as `uint8`; the member order is
+`None, Created, Active, Suspended, Closed` and `None, Proposed, Active, Suspended, Terminated`
+respectively. Read the enum from the contract, not from memory.
 
 ## 9.0 What does not change
 

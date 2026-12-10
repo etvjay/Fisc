@@ -72,10 +72,13 @@ contract EvidenceTest is BaseV2 {
         EvidenceRegistry.Evidence memory forged = EvidenceRegistry.Evidence({
             settlementDigest: keccak256("forged"),
             companyId: companyA,
+            controlVersion: 1,
             obligationId: 1,
             requestId: bytes32(0),
+            actor: attacker,
             contextHash: bytes32(0),
             policyVersion: bytes32(0),
+            storageRef: bytes32(0),
             decision: 1,
             authorityClass: 0,
             recordedAt: 0
@@ -102,10 +105,13 @@ contract EvidenceTest is BaseV2 {
         EvidenceRegistry.Evidence memory again = EvidenceRegistry.Evidence({
             settlementDigest: digests[0],
             companyId: companyA,
+            controlVersion: 1,
             obligationId: 1,
             requestId: requestId,
+            actor: attacker,
             contextHash: bytes32(0),
             policyVersion: bytes32(0),
+            storageRef: bytes32(0),
             decision: 1,
             authorityClass: 2,
             recordedAt: 0

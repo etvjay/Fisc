@@ -6,6 +6,7 @@ import {CompanyRegistry} from "../src/CompanyRegistry.sol";
 import {MandateRegistry} from "../src/MandateRegistry.sol";
 import {ObligationManager} from "../src/ObligationManager.sol";
 import {FounderGovernance} from "../src/FounderGovernance.sol";
+import {ParticipantRegistry} from "../src/ParticipantRegistry.sol";
 import {ParticipationRegistry} from "../src/ParticipationRegistry.sol";
 import {ExecutionModule} from "../src/ExecutionModule.sol";
 import {PaymentApprovalLib} from "../src/libraries/PaymentApprovalLib.sol";
@@ -429,9 +430,16 @@ contract AcceptanceSpecTest is BaseV2 {
     ///         entitlement remains representable and payable.
     function test_AC_17_terminate_preserves_accrued_entitlement() public {
         vm.prank(controllerA);
+        uint256 participantId = participants.register(
+            companyA, contractor, keccak256("contractor"), keccak256("consent:ac17:v1")
+        );
+        vm.prank(controllerA);
+        participants.setStatus(participantId, ParticipantRegistry.Status.Active);
+
+        vm.prank(controllerA);
         uint256 instrumentId = participation.propose(
             companyA,
-            contractor,
+            participantId,
             ParticipationRegistry.InstrumentType.Compensation,
             keccak256("terms:v1"),
             uint64(block.timestamp),

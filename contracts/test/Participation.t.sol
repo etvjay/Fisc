@@ -2,18 +2,25 @@
 pragma solidity ^0.8.24;
 
 import {BaseV2} from "./base/BaseV2.sol";
+import {ParticipantRegistry} from "../src/ParticipantRegistry.sol";
 import {ParticipationRegistry} from "../src/ParticipationRegistry.sol";
 
 /// @notice Typed participation instruments and their lifecycle.
 contract ParticipationTest is BaseV2 {
     uint256 internal instrumentId;
+    uint256 internal participantId;
 
     function setUp() public override {
         super.setUp();
         vm.prank(controllerA);
+        participantId = participants.register(companyA, contractor, keccak256("contractor"), keccak256("consent:p:v1"));
+        vm.prank(controllerA);
+        participants.setStatus(participantId, ParticipantRegistry.Status.Active);
+
+        vm.prank(controllerA);
         instrumentId = participation.propose(
             companyA,
-            contractor,
+            participantId,
             ParticipationRegistry.InstrumentType.Compensation,
             keccak256("terms:v1"),
             uint64(block.timestamp),

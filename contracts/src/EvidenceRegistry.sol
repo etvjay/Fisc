@@ -21,13 +21,20 @@ contract EvidenceRegistry {
     uint8 public constant DECISION_ALLOWED = 1;
     uint8 public constant DECISION_DENIED = 2;
 
+    /// @dev SPEC 4.12. `actor` is the address that authorised — the recovered signer for a
+    ///      Conditional/Human payment, the execution key for an Autonomous one. The transaction hash
+    ///      is deliberately absent: it cannot exist while the transaction runs, and it is already the
+    ///      chain's own record of this event. `storageRef` points at the offchain retention record.
     struct Evidence {
         bytes32 settlementDigest;
         uint256 companyId;
+        uint256 controlVersion;
         uint256 obligationId;
         bytes32 requestId;
+        address actor;
         bytes32 contextHash;
         bytes32 policyVersion;
+        bytes32 storageRef;
         uint8 decision;
         uint8 authorityClass;
         uint64 recordedAt;
@@ -43,6 +50,7 @@ contract EvidenceRegistry {
         bytes32 indexed settlementDigest,
         uint256 indexed companyId,
         uint256 indexed obligationId,
+        address actor,
         uint8 decision,
         uint8 authorityClass
     );
@@ -62,10 +70,13 @@ contract EvidenceRegistry {
         _evidence[e.settlementDigest] = Evidence({
             settlementDigest: e.settlementDigest,
             companyId: e.companyId,
+            controlVersion: e.controlVersion,
             obligationId: e.obligationId,
             requestId: e.requestId,
+            actor: e.actor,
             contextHash: e.contextHash,
             policyVersion: e.policyVersion,
+            storageRef: e.storageRef,
             decision: e.decision,
             authorityClass: e.authorityClass,
             recordedAt: uint64(block.timestamp)
@@ -73,7 +84,9 @@ contract EvidenceRegistry {
         _byCompany[e.companyId].push(e.settlementDigest);
         recordCount += 1;
 
-        emit EvidenceRecorded(e.settlementDigest, e.companyId, e.obligationId, e.decision, e.authorityClass);
+        emit EvidenceRecorded(
+            e.settlementDigest, e.companyId, e.obligationId, e.actor, e.decision, e.authorityClass
+        );
     }
 
     // --------------------------------------------------------------------- views
