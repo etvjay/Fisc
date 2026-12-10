@@ -109,8 +109,9 @@
     if (extra) html += ' · ' + extra;
     if (state.api) {
       html += ' · ' + (state.api.ok
-        ? 'Company API answered and agreed with chain on controlVersion and treasury'
-        : 'no Company API: reading chain directly (' + escapeHtml(state.api.reason) + ')');
+        ? 'Company API agreed with chain on controlVersion, treasury and ' + state.api.activity.matched +
+          ' event timestamps'
+        : 'no Company API used: reading chain directly (' + escapeHtml(state.api.reason) + ')');
     }
     return '<div class="provenance">' + html + '</div>';
   }

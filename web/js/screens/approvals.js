@@ -11,7 +11,7 @@
   var U = window.FiscUI;
   var chain = window.FiscChain;
 
-  function tupleRows(a, state) {
+  function tupleRows(a, state, attempt) {
     var sym = state.company.asset.symbol;
     var rows = [
       ['recipient', U.addrLink(a.recipient) + ' <span style="color:var(--dim)">— who is paid</span>'],
@@ -21,6 +21,11 @@
       ['request id', '<span class="mono">' + a.requestId + '</span>'],
       ['mandate version', '<span class="mono">#' + a.mandateId + ' v' + a.mandateVersion + '</span>'],
       ['control version', '<span class="mono">' + a.controlVersion + '</span> <span style="color:var(--dim)">— the epoch it was signed under</span>'],
+      ['category', attempt.approval.layout === 'v2'
+        ? (a.category && a.category !== '0x' + '0'.repeat(64)
+          ? '<span class="mono">' + a.category + '</span> <span style="color:var(--dim)">— which cap bucket this draws on</span>'
+          : '<span style="color:var(--dim)">none set — the category cap does not apply</span>')
+        : '<span style="color:var(--dim)">not in this version’s tuple; categories arrive with v2</span>'],
       ['nonce', '<span class="mono">' + a.nonce + '</span> <span style="color:var(--dim)">— single use per signer</span>'],
       ['expiry', '<span class="mono">' + U.time(a.deadline) + '</span> <span style="color:var(--dim)">— unix ' + a.deadline + '</span>'],
       ['treasury', U.addrLink(a.treasury)],
@@ -37,13 +42,32 @@
         'pointed at this hash but the node has no such transaction, so nothing is claimed about it.</div>';
     }
     var settled = attempt.status === '0x1';
+    var cls = settledClass(attempt, state);
+    var classLine = cls
+      ? '<div class="check" style="margin-top:8px">Authority class recorded by the settlement: <span class="mono">' +
+        U.escapeHtml(cls) + '</span></div>'
+      : '';
     if (settled) {
       return '<div class="note ok" style="margin-top:12px;margin-bottom:0"><b>Allowed and settled</b> in block ' +
         attempt.block + ', through <span class="mono">executePayment</span>. The settlement events for this ' +
-        'transaction are on the Activity screen.</div>';
+        'transaction are on the Activity screen.' + classLine + '</div>';
     }
     var reason = attempt.reason;
     var detail;
+    if (reason && reason.name === 'MandateRefused' && reason.args && reason.args.length) {
+      // MandateRefused(bytes4) is a wrapper: it names the envelope, not the gate. Say so, and resolve
+      // the inner gate with previewConsume rather than presenting the wrapper as the reason.
+      var inner = window.FiscChain.nameOfSelector(String(reason.args[0]).slice(0, 10));
+      detail = '<b>Refused (status 0)</b> — the module reported <span class="mono">MandateRefused(' +
+        String(reason.args[0]) + ')</span>, which is the wrapper. The gate that fired is ' +
+        '<span class="mono">' + U.escapeHtml(inner.name) + '</span>' +
+        (inner.name === 'unknown' ? ' (a selector this console does not know)' : '') +
+        ', read from <span class="mono">MandateRegistry.previewConsume</span> with the same mandate, amount ' +
+        'and payee. That replay is a current read: if the mandate has since been revoked or its caps changed, ' +
+        'it reports today\'s gate rather than the one that fired when this transaction was submitted.';
+      return '<div class="note bad" style="margin-top:12px;margin-bottom:0">' + detail +
+        '<div style="margin-top:8px;color:var(--muted)">The hash is <span class="mono">' + attempt.hash + '</span>.</div></div>';
+    }
     if (!reason) {
       detail = '<b>Refused (status 0).</b> The node would not reproduce the revert on replay, so the reason is ' +
         'unverified rather than asserted.';
@@ -77,6 +101,15 @@
       'transaction executed against. The hash is <span class="mono">' + attempt.hash + '</span>.</div></div>';
   }
 
+  /* v2 records which authority class the payment fell into; v1 predates the field. */
+  function settledClass(attempt, state) {
+    var hit = (state.events || []).filter(function (e) {
+      return e.name === 'PaymentSettled' && e.tx === attempt.hash;
+    })[0];
+    if (!hit || hit.args.authorityClass === undefined || hit.args.authorityClass === null) return null;
+    return ['', 'autonomous', 'conditional', 'human'][hit.args.authorityClass] || ('class ' + hit.args.authorityClass);
+  }
+
   function attemptCard(a, state) {
     var header = a.found
       ? (a.status === '0x1'
@@ -88,7 +121,7 @@
       '<div><span style="font-weight:640">Approval to obligation #' + (a.approval ? a.approval.obligationId : '?') +
       '</span> <span style="color:var(--dim);font-size:12px">· submitted by ' + U.shortAddress(a.from) + '</span></div>' +
       '<div style="display:flex;gap:8px;align-items:center">' + header + U.txLink(a.hash) + '</div></div>' +
-      (a.approval ? tupleRows(a.approval, state) : '') +
+      (a.approval ? tupleRows(a.approval, state, a) : '') +
       outcome(a, state) +
       (a.digest ? '<div class="check" style="margin-top:10px">digest recomputed by the module: <span class="mono">' +
         a.digest + '</span></div>' : '') +
@@ -166,6 +199,66 @@
     slot.innerHTML = html + '</div>';
   }
 
+  /* A refusal that was recorded onchain is a recorded attempt too. The module stores the wrapper
+   * MandateRefused(bytes4), which names the envelope; the gate is resolved by asking the mandate
+   * directly, and the answer is labelled as a current read because the mandate may have moved since. */
+  function renderDenials(host, state, denials) {
+    if (!denials.length || !host) return;
+    var m = state.mandate;
+    var html = '<div class="section-title">Refused attempts, recorded onchain</div>';
+    denials.forEach(function (d, i) {
+      html += '<div class="card" style="margin-bottom:12px"><div style="display:flex;justify-content:space-between;' +
+        'gap:12px;flex-wrap:wrap;margin-bottom:8px"><div style="font-weight:640">Refusal for obligation #' +
+        d.args.obligationId + '</div><div>' + U.pill('refused', 'bad') + ' ' + U.txLink(d.tx) + '</div></div>' +
+        U.row('approval digest', '<span class="mono">' + d.args.approvalDigest + '</span>') +
+        U.row('reason recorded by the module', '<span class="mono">' + d.args.reason +
+          ' — ' + window.FiscChain.nameOfSelector(d.args.reason).name + '</span>') +
+        (d.evidence ? U.row('evidence record', 'decision ' + (d.evidence.decision === 1 ? 'allowed' : 'denied') +
+          ' · class ' + d.evidence.authorityClass.toLowerCase() +
+          ' · contextHash <span class="mono">' + d.evidence.contextHash + '</span>') : '') +
+        '<div id="gate-' + i + '" style="margin-top:10px;color:var(--muted)">resolving the inner gate…</div></div>';
+    });
+    var wrap = document.createElement('div');
+    wrap.innerHTML = html;
+    host.appendChild(wrap);
+
+    denials.forEach(function (d, i) {
+      var slot = wrap.querySelector('#gate-' + i);
+      var o = state.obligations.filter(function (x) { return String(x.id) === String(d.args.obligationId); })[0];
+      if (!slot) return;
+      if (!m || !o) {
+        slot.innerHTML = 'The mandate or the obligation is not readable now, so the inner gate is not claimed.';
+        return;
+      }
+      chain.previewConsume({
+        companyId: state.company.companyId,
+        mandateId: m.mandateId,
+        expectedVersion: m.version,
+        asset: o.asset,
+        amount: o.amount,
+        recipient: o.beneficiary,
+        category: o.category || '0x' + '0'.repeat(64),
+        timestamp: BigInt(Math.floor(Date.now() / 1000))
+      }).then(function (preview) {
+        if (preview.ok === null) {
+          slot.innerHTML = 'previewConsume could not be read now (<span class="mono">' +
+            U.escapeHtml(preview.unavailable || 'no answer') + '</span>), so the inner gate is not claimed.';
+          return;
+        }
+        var gate = preview.reason
+          ? '<span class="mono">' + (preview.reason.signature ? preview.reason.name : preview.reason.selector) +
+            '</span>'
+          : '<span class="mono">nothing refuses this amount now</span>';
+        slot.innerHTML = 'Inner gate, asked of <span class="mono">MandateRegistry.previewConsume</span> with the ' +
+          'same mandate, amount and payee: ' + gate + '. This is a read of the state as it is now — if the ' +
+          'mandate has been revoked or its caps revised since the refusal, it reports today\'s gate, not the ' +
+          'one that fired then.';
+      }).catch(function (e) {
+        slot.innerHTML = 'previewConsume failed: <span class="mono">' + U.escapeHtml(e.message) + '</span>';
+      });
+    });
+  }
+
   function mount(el, state) {
     var slot = el.querySelector('#attempts');
     if (!slot) return;
@@ -183,6 +276,7 @@
       }
       attempts.sort(function (a, b) { return (a.block || 0) - (b.block || 0); });
       slot.innerHTML = attempts.map(function (a) { return attemptCard(a, state); }).join('');
+      renderDenials(slot, state, (state.events || []).filter(function (e) { return e.name === 'PaymentDenied'; }));
     }).catch(function (e) {
       slot.innerHTML = '<div class="note bad">Could not read the recorded attempts: ' +
         U.escapeHtml(e.message) + '</div>';

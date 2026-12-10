@@ -17,10 +17,27 @@
       kind: 'Controller',
       label: 'Founder / governance holder',
       address: co.controller,
-      instrument: 'Signs every payment approval in v1; issues, revises and revokes the mandate',
+      instrument: state.company.manifest.governance
+        ? 'Resolved through the governance module: issues, revises and revokes the mandate, and signs every approval above the conditional limit'
+        : 'Signs every payment approval; issues, revises and revokes the mandate',
       status: { text: 'in control', kind: 'ok' },
-      read: 'CompanyRegistry.controllerOf(' + co.companyId + ')'
+      read: state.company.manifest.governance
+        ? 'FounderGovernance.controllerOf(' + co.companyId + ') via CompanyRegistry'
+        : 'CompanyRegistry.controllerOf(' + co.companyId + ')'
     });
+
+    if (state.company.manifest.governance) {
+      roles.push({
+        kind: 'Governance',
+        label: 'Governance module',
+        address: state.company.manifest.governance,
+        instrument: state.pendingFounder
+          ? 'Founder rotation pending to ' + U.shortAddress(state.pendingFounder) + '; acceptance bumps the control epoch'
+          : 'Founder governance. A two-step rotation may be proposed; nothing is pending now',
+        status: { text: state.pendingFounder ? 'rotation pending' : 'settled', kind: state.pendingFounder ? 'warn' : 'neutral' },
+        read: 'CompanyRegistry.manifestOf(' + co.companyId + ').governance'
+      });
+    }
 
     roles.push({
       kind: 'Company NFT',
@@ -40,13 +57,30 @@
         status: { text: 'operator', kind: 'neutral' },
         read: 'AgentIdentity.operatorOf(' + a.agentId + ')'
       });
+      // An agent identity exists chain-wide; an appointment binds it to one company. No appointment
+      // here means the key resolves to zero for this company, so it is not listed as a participant.
+      if (a.appointment.companyId !== 0n) {
+        roles.push({
+          kind: 'Appointment',
+          label: 'Execution key for company ' + a.appointment.companyId,
+          address: a.appointment.executionKey,
+          instrument: 'Submits settlements and pays gas; can only submit an approval the controller already signed',
+          status: a.appointment.active ? { text: 'appointed', kind: 'ok' } : { text: 'revoked', kind: 'bad' },
+          read: 'AppointmentRegistry.appointmentOf(' + a.appointment.companyId + ', ' + a.agentId + ')'
+        });
+      }
+    });
+
+    (state.instruments || []).forEach(function (i) {
       roles.push({
-        kind: 'Appointment',
-        label: 'Execution key for company ' + a.appointment.companyId,
-        address: a.appointment.executionKey,
-        instrument: 'Submits settlements and pays gas; can only submit an approval the controller already signed',
-        status: a.appointment.active ? { text: 'appointed', kind: 'ok' } : { text: 'revoked', kind: 'bad' },
-        read: 'AppointmentRegistry.appointmentOf(' + a.appointment.companyId + ', ' + a.agentId + ')'
+        kind: 'Instrument',
+        label: '#' + i.instrumentId + ' · ' + i.kind,
+        address: i.participant,
+        instrument: i.kind + ' instrument, ' + i.status.toLowerCase() + ', accrued ' +
+          U.units(i.accruedAmount) + ' ' + state.company.asset.symbol +
+          (i.status === 'Terminated' ? '. Terminated, and the accrual is preserved' : ''),
+        status: { text: i.status.toLowerCase(), kind: i.status === 'Active' ? 'ok' : 'neutral' },
+        read: 'ParticipationRegistry.instrumentOf(' + i.instrumentId + ')'
       });
     });
 
@@ -66,8 +100,9 @@
         address: addr,
         instrument: 'Compensation, recorded as ' + b.count + ' obligation' + (b.count === 1 ? '' : 's') + ' (' +
           b.ids.join(', ') + ') totalling ' + U.units(b.total) + ' ' + state.company.asset.symbol + ' — ' +
-          b.settled + ' settled. This deployment has no ParticipationRegistry, so the instrument is the ' +
-          'obligation record, not a typed instrument.',
+          b.settled + ' settled. ' + (state.company.manifest.participationRegistry
+            ? 'The typed instrument above names the same party; this row is what is owed.'
+            : 'This deployment has no ParticipationRegistry, so the instrument is the obligation record, not a typed instrument.'),
         status: { text: b.settled ? 'paid' : 'owed', kind: b.settled ? 'ok' : 'warn' },
         read: 'ObligationManager.obligationOf(' + b.ids.map(function (x) { return x.slice(1); }).join(', ') + ')'
       });
@@ -105,10 +140,12 @@
     html += '<div class="section-title">The CFO appointment</div>';
     html += '<div class="grid g2">';
     html += '<div class="card">';
-    if (!state.agents.length) {
-      html += U.empty('No agent identity exists beyond id 0, so this company has no CFO appointed.');
+    var appointed = state.agents.filter(function (a) { return a.appointment.companyId !== 0n; });
+    if (!appointed.length) {
+      html += U.empty('No agent is appointed to this company. Agent identities exist chain-wide, but ' +
+        'none is bound to company ' + state.company.companyId + ', so no key can submit a settlement for it.');
     } else {
-      state.agents.forEach(function (a) {
+      appointed.forEach(function (a) {
         html += '<div style="margin-bottom:6px">' + U.pill(a.appointment.active ? 'appointed & active' : 'not active', a.appointment.active ? 'ok' : 'bad') + '</div>';
         html += U.row('Agent identity', '<span class="mono">#' + a.agentId + '</span>');
         html += U.row('Operator', U.addrLink(a.operator));
@@ -130,6 +167,22 @@
       html += '<div style="margin-bottom:10px">' + U.pill(m.status, U.states().mandate[m.status]) + '</div>';
       html += U.row('Mandate', '<span class="mono">#' + m.mandateId + ' v' + m.version + '</span>');
       html += U.row('Per transaction', '<span class="mono">' + U.units(m.perTxCap) + ' ' + U.escapeHtml(co.asset.symbol) + '</span>');
+      if (m.autonomousLimit || m.conditionalLimit) {
+        html += U.row('Payee rule', state.company.manifest.executionModule
+          ? 'autonomous spending requires a payee this company has already paid (<span class="mono">paidCount &gt; 0</span>)'
+          : '');
+        html += U.row('Autonomous up to', '<span class="mono">' + U.units(m.autonomousLimit) + ' ' +
+          U.escapeHtml(co.asset.symbol) + '</span>' +
+          (m.autonomousLimit === 0n ? ' <span style="color:var(--dim)">— no autonomous spending</span>' : ''));
+        html += U.row('Conditional up to', '<span class="mono">' + U.units(m.conditionalLimit) + ' ' +
+          U.escapeHtml(co.asset.symbol) + '</span>');
+        html += U.row('Authority class at the cap', state.perTxClass && state.perTxClass !== 'None'
+          ? U.pill(state.perTxClass.toLowerCase(), state.perTxClass === 'Autonomous' ? 'warn' : 'info')
+          : (state.perTxClassReason
+            ? '<span class="mono" style="color:var(--bad)">' + U.escapeHtml(state.perTxClassReason.name) +
+              '(' + state.perTxClassReason.args.map(function (x) { return typeof x === 'bigint' ? x.toString() : x; }).join(', ') + ')</span>'
+            : '<span style="color:var(--muted)">not classified</span>'));
+      }
       html += U.row('Daily', '<span class="mono">' + U.units(m.dailyCap) + ' ' + U.escapeHtml(co.asset.symbol) + '</span>');
       html += U.row('Monthly', '<span class="mono">' + U.units(m.monthlyCap) + ' ' + U.escapeHtml(co.asset.symbol) + '</span>');
       html += U.row('Valid from', '<span class="mono">' + U.time(m.validFrom) + '</span>');
@@ -159,6 +212,12 @@
       'ability to spend from this company. That is the deliberate cost of a kill switch that cannot be reversed ' +
       'by whoever holds the agent’s key.</div>';
     html += '</div></div>';
+    if (state.company.manifest.governance) {
+      html += '<div class="note warn" style="margin-bottom:0"><b>Revocation on v2.</b> The company still cannot ' +
+        'be un-halted, but spending authority is no longer the same authority as governance: the founder can ' +
+        'rotate control in two steps through <span class="mono">FounderGovernance</span>, and that acceptance ' +
+        'bumps the control epoch, which invalidates every approval signed before it.</div>';
+    }
     if (co.halted) {
       html += '<div class="note bad" style="margin-bottom:0"><b>Already revoked.</b> This company was halted onchain at ' +
         'control epoch ' + co.controlVersion + '. Its mandate reads <span class="mono">' + (m ? m.status : 'none') +

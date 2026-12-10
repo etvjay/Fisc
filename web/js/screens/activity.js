@@ -28,7 +28,18 @@
     ObligationSettled: 'Obligation settled',
     ObligationCancelled: 'Obligation cancelled',
     PaymentSettled: 'Payment settled',
-    PaymentExecuted: 'Treasury paid out'
+    PaymentDenied: 'Payment denied — refused and recorded',
+    PaymentExecuted: 'Treasury paid out',
+    RecipientCapSet: 'Recipient cap set',
+    CategoryCapSet: 'Category cap set',
+    InstrumentProposed: 'Instrument proposed',
+    InstrumentAccepted: 'Instrument accepted',
+    InstrumentActivated: 'Instrument activated',
+    InstrumentSuspended: 'Instrument suspended',
+    InstrumentResumed: 'Instrument resumed',
+    InstrumentTerminated: 'Instrument terminated',
+    InstrumentAccrued: 'Instrument accrued',
+    EvidenceRecorded: 'Evidence recorded'
   };
 
   function summary(e, state) {
@@ -53,8 +64,27 @@
       case 'ObligationApproved': return '#' + a.obligationId;
       case 'ObligationSettled': return '#' + a.obligationId + ' · ' + U.units(a.amount) + ' ' + U.escapeHtml(sym);
       case 'ObligationCancelled': return '#' + a.obligationId;
-      case 'PaymentSettled': return 'obligation #' + a.obligationId + ' · ' + U.units(a.amount) + ' ' + U.escapeHtml(sym) + ' → ' + U.shortAddress(a.recipient);
+      case 'PaymentSettled': return 'obligation #' + a.obligationId + ' · ' + U.units(a.amount) + ' ' + U.escapeHtml(sym) +
+        ' → ' + U.shortAddress(a.recipient) +
+        (a.authorityClass ? ' · ' + (['', 'autonomous', 'conditional', 'human'][a.authorityClass] || 'class ' + a.authorityClass) : '');
       case 'PaymentExecuted': return U.units(a.amount) + ' ' + U.escapeHtml(sym) + ' → ' + U.shortAddress(a.recipient);
+      case 'RecipientCapSet': return 'mandate #' + a.mandateId + ' · ' + U.shortAddress(a.recipient) + ' → ' + U.units(a.cap) + ' ' + U.escapeHtml(sym);
+      case 'CategoryCapSet': return 'mandate #' + a.mandateId + ' · category ' + U.shortHash(a.category) + ' → ' + U.units(a.cap) + ' ' + U.escapeHtml(sym);
+      case 'InstrumentProposed': return '#' + a.instrumentId + ' · ' + state.instruments.length + ' instrument(s) on this company';
+      case 'InstrumentAccepted': return '#' + a.instrumentId + ' · ' + U.shortAddress(a.participant);
+      case 'InstrumentActivated': return '#' + a.instrumentId;
+      case 'InstrumentSuspended': return '#' + a.instrumentId;
+      case 'InstrumentResumed': return '#' + a.instrumentId;
+      case 'InstrumentTerminated': return '#' + a.instrumentId + ' · accrued ' + U.units(a.accruedAmount) + ' ' + U.escapeHtml(sym) + ' preserved';
+      case 'InstrumentAccrued': return '#' + a.instrumentId + ' · +' + U.units(a.amount) + ' ' + U.escapeHtml(sym) + ' · total ' + U.units(a.accruedAmount);
+      case 'EvidenceRecorded': return 'obligation #' + a.obligationId + ' · decision ' + (a.decision === 1 ? 'allowed' : 'denied') +
+        ' · ' + (a.authorityClass === 0 ? 'no class' : ['', 'autonomous', 'conditional', 'human'][a.authorityClass] || 'class ' + a.authorityClass);
+      case 'PaymentDenied': {
+        var gate = window.FiscChain.nameOfSelector(a.reason);
+        return 'obligation #' + a.obligationId + ' · refused by ' +
+          (gate.signature ? gate.name : 'selector ' + a.reason) +
+          ' <span class="mono">' + a.reason + '</span>';
+      }
       default: return '';
     }
   }
@@ -62,7 +92,7 @@
   function row(e, state) {
     var cls = e.name === 'PaymentSettled' ? 'settled' : e.name === 'MandateRevoked' ? 'refused' : '';
     return '<div class="ev">' +
-      '<div class="t">block ' + e.block + '</div>' +
+      '<div class="t" title="block ' + e.block + '">' + (e.at ? U.time(new Date(e.at).getTime() / 1000) : 'block ' + e.block) + '</div>' +
       '<div class="n ' + cls + '">' + (LABEL[e.name] || e.name) + '</div>' +
       '<div class="d">' + summary(e, state) + '</div>' +
       '<div class="right">' + U.txLink(e.tx) + '</div>' +
@@ -89,7 +119,31 @@
       '</div>' +
       '<div><h3>Context it commits to — the debt and the request</h3>' +
       contextRows(a, state) +
-      '</div></div></div>';
+      '</div></div>' +
+      evidenceRecord(settlement, state) +
+      '</div>';
+  }
+
+  /* The separate EvidenceRegistry record, when the deployment has one. v1 has not, and says so
+   * instead of drawing an empty box. */
+  function evidenceRecord(settlement, state) {
+    var registry = state.company.manifest.evidenceRegistry;
+    if (!registry) {
+      return '<div class="note" style="margin:12px 0 0">This deployment has no EvidenceRegistry: the ' +
+        'settlement event above is the onchain record, and its digest is the commitment. A v2 deployment ' +
+        'adds the registry, which is the second column when present.</div>';
+    }
+    var ev = settlement.evidence;
+    if (!ev) {
+      return '<div class="note warn" style="margin:12px 0 0">The indexer found a settlement but ' +
+        'EvidenceRegistry.evidenceOf(' + U.shortHash(settlement.args.approvalDigest) + ') returned no record. ' +
+        'That is a real gap: the settlement exists and its evidence commitment does not.</div>';
+    }
+    return '<div class="note ok" style="margin:12px 0 0"><b>Evidence record ' +
+      U.shortHash(registry) + '</b> · decision ' + (ev.decision === 1 ? 'allowed' : 'denied') +
+      ' · authority class ' + (ev.authorityClass || 'none') + ' · recorded ' + U.time(ev.recordedAt) +
+      '<div class="mono" style="margin-top:6px;color:var(--muted)">contextHash ' + ev.contextHash +
+      '<br>policyVersion ' + ev.policyVersion + '</div></div>';
   }
 
   function contextRows(a, state) {
@@ -149,6 +203,7 @@
     }
     html += '</div></div>';
 
+    var denials = events.filter(function (e) { return e.name === 'PaymentDenied'; });
     html += '<div class="section-title">Evidence — each settlement beside the context it commits to</div>';
     if (!settlements.length) {
       html += '<div class="card">' + U.empty('This company has no settlement, so there is no settlement evidence to ' +
@@ -157,15 +212,38 @@
       settlements.forEach(function (s) { html += evidenceCard(s, state); });
     }
 
+    if (denials.length) {
+      html += '<div class="section-title">Denial records</div>';
+      denials.forEach(function (d) {
+        var ev = d.evidence;
+        var gate = window.FiscChain.nameOfSelector(d.args.reason);
+        html += '<div class="card" style="margin-bottom:12px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px">' +
+          '<div style="font-weight:640">Refusal recorded for obligation #' + d.args.obligationId + '</div>' +
+          '<div>' + U.pill('denied', 'bad') + ' ' + U.txLink(d.tx) + '</div></div>' +
+          U.row('digest', '<span class="mono">' + d.args.approvalDigest + '</span>') +
+          U.row('reason the module recorded', '<span class="mono">' +
+            (gate.signature ? gate.name + ' ' + d.args.reason : d.args.reason) + '</span>') +
+          (ev ? U.row('context hash', '<span class="mono">' + ev.contextHash + '</span>') : '') +
+          (ev ? U.row('decision recorded', (ev.decision === 1 ? 'allowed' : 'denied') + ' · class ' +
+            ev.authorityClass.toLowerCase()) : '') +
+          '</div>';
+      });
+      html += '<div class="note">A denial record carries the selector the module raised, which for a refused ' +
+        'mandate is <span class="mono">MandateRefused(bytes4)</span> — the envelope, not the gate. The inner ' +
+        'selector is not in the record, so it cannot be read back from the log; the Approvals screen resolves ' +
+        'it by calling <span class="mono">MandateRegistry.previewConsume</span> with the same mandate, amount ' +
+        'and payee, and says so. Where the state has moved since the denial — a mandate revoked afterwards ' +
+        'refuses every amount — that replay reports the current gate, not the one that fired then, and the ' +
+        'screen names it as a current read rather than the historical reason.</div>';
+    }
+
     html += '<div class="note">The commitment shown is <span class="mono">PaymentSettled.approvalDigest</span>, the ' +
       'EIP-712 digest the execution module verified. The console checks the recorded obligation against the fields ' +
       'the digest covers — recipient, amount, request id — because a digest alone proves that something was signed, ' +
       'not that it was the right thing. A full re-derivation needs the signed payload, which is not in the event; the ' +
-      'Approvals screen recomputes it from calldata where the payload was recorded.' +
-      '<br><br>This chain is the recorded exhibit, and its contracts predate the <span class="mono">EvidenceRegistry</span> ' +
-      'module: there is no separate evidence record to look up here. The settlement event <i>is</i> the onchain record, ' +
-      'and the commitment it carries is the digest. A v2 deployment adds the registry so that a refusal can be ' +
-      'committed as well as a settlement.</div>';
+      'Approvals screen recomputes it from calldata where the payload was recorded. A v2 deployment adds an ' +
+      '<span class="mono">EvidenceRegistry</span> record for each settlement and each refusal, shown inside ' +
+      'each settlement above when the deployment has one.</div>';
 
     return html;
   }

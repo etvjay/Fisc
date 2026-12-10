@@ -63,6 +63,13 @@
       html += bar('Daily · ' + window_.day, state.headroom.dailyRemaining, m.dailyCap, sym, dailyPct.toFixed(2) + '% of the daily cap remains');
       html += bar('Monthly · ' + window_.month, state.headroom.monthlyRemaining, m.monthlyCap, sym, monthlyPct.toFixed(2) + '% of the monthly cap remains');
       html += '</div>';
+      if (m.autonomousLimit || m.conditionalLimit) {
+        html += '<div class="note" style="margin-bottom:0"><b>Authority classes on this mandate:</b> up to ' +
+          U.units(m.autonomousLimit) + ' ' + sym + ' the agent may sign for itself, up to ' +
+          U.units(m.conditionalLimit) + ' ' + sym + ' needs the controller, and above that a payment also needs ' +
+          'to have been proposed by the controller. The contract decides the class at settlement; the Obligations ' +
+          'screen shows the class it would assign to each open obligation right now.</div>';
+      }
       html += '<div class="note" style="margin-bottom:0">Read from <span class="mono">MandateRegistry.headroom(' +
         co.companyId + ', ' + m.mandateId + ', ' + state.chainTime + ')</span> at block ' + state.block +
         ' — the contract computed these, the page only formatted them. Counters are keyed by (company, asset, window), ' +

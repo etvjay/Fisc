@@ -56,14 +56,22 @@
 
   function loadAttempts() {
     if (attemptsPromise) return attemptsPromise;
-    attemptsPromise = Promise.all(C.candidateAttempts.map(function (h) {
+    // Two sources, both onchain. Every settlement names the transaction that carried its approval, so
+    // those are discovered rather than listed. A refusal emits nothing, so it can only be found by
+    // hash — the configured candidates are exactly those, and each is re-read before anything is said.
+    var discovered = state.events.filter(function (e) { return e.name === 'PaymentSettled'; })
+      .map(function (e) { return e.tx; });
+    var hashes = C.candidateAttempts.concat(discovered).filter(function (h, i, all) {
+      return all.indexOf(h) === i;
+    });
+    attemptsPromise = Promise.all(hashes.map(function (h) {
       return chain.readAttempt(h).catch(function () { return { hash: h, found: false }; });
     })).then(function (list) {
       return list.filter(function (a) {
         // An attempt belongs to this company when its approval names it, or when it names nothing
         // and the console cannot attribute it — in which case it is dropped rather than guessed at.
         return a.approval && String(a.approval.companyId) === String(state.company.companyId);
-      });
+      }).sort(function (a, b) { return (a.block || 0) - (b.block || 0); });
     });
     return attemptsPromise;
   }

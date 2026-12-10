@@ -18,7 +18,7 @@
   }
 
   function activeAgents(state) {
-    return state.agents.filter(function (a) { return a.appointment.active; });
+    return state.agents.filter(function (a) { return a.appointment.active && a.appointment.companyId !== 0n; });
   }
 
   function render(state, ctx) {

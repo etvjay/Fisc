@@ -30,8 +30,48 @@
       return 'refused: ' + U.units(o.amount) + ' exceeds the ' + U.units(state.headroom.dailyRemaining) +
         ' remaining today (DailyCapExceeded)';
     }
-    if (o.status === 'Approved') return 'settleable — approved, inside every cap, waiting for a signed approval';
+    if (o.status === 'Approved') {
+      if (o.preview && o.preview.ok === false && o.preview.reason) {
+        return 'refused by the contract\'s own preview: ' + gateName(o.preview.reason) +
+          ' (previewConsume on mandate ' + (m ? m.mandateId : '—') + ')';
+      }
+      if (o.authorityClass === 'Autonomous' && o.paidCount === 0n) {
+        return 'refused: the mandate says autonomous, but this company has never paid this payee ' +
+          '(RecipientNotEstablished) — the known defect in docs/ROADMAP.md';
+      }
+      return 'settleable — approved, inside every cap, waiting for a signed approval';
+    }
     return 'not approved yet — a controller must approve before any approval can be signed';
+  }
+
+  /* A selector this console cannot name is shown as the selector, never as the word "unknown". */
+  function gateName(reason) {
+    return reason.signature ? reason.name : 'refused · ' + reason.selector;
+  }
+
+  /* Three different facts, told apart rather than collapsed into a dash: the contract named a class,
+   * the contract refused to classify this amount and said why, or this deployment has no such view. */
+  function classCell(o) {
+    if (o.authorityClass && o.authorityClass !== 'None') {
+      var payee = o.paidCount === 0n
+        ? '<div style="color:var(--warn);font-size:11.5px">payee never paid by this company</div>'
+        : (o.paidCount !== null && o.paidCount !== undefined
+          ? '<div style="color:var(--dim);font-size:11.5px">paid ' + o.paidCount + '× before</div>'
+          : '');
+      var gate = o.preview && o.preview.ok === false && o.preview.reason
+        ? '<div style="color:var(--bad);font-size:11.5px" class="mono">' +
+          U.escapeHtml(gateName(o.preview.reason)) + '</div>'
+        : '';
+      return U.pill(o.authorityClass.toLowerCase(), o.authorityClass === 'Autonomous' ? 'warn' : 'info') + payee + gate;
+    }
+    if (o.authorityReason) {
+      return '<span class="mono" style="color:var(--bad);font-size:12px">refused: ' + U.escapeHtml(o.authorityReason.name) +
+        '(' + o.authorityReason.args.map(function (x) { return typeof x === 'bigint' ? x.toString() : x; }).join(', ') + ')</span>';
+    }
+    if (o.authoritySupported === false) {
+      return '<span style="color:var(--dim);font-size:12px">this deployment has no authority classes</span>';
+    }
+    return '<span style="color:var(--dim);font-size:12px">not classified</span>';
   }
 
   function render(state) {
@@ -69,7 +109,7 @@
       html += U.empty('This company has no obligations.');
     } else {
       html += '<div class="tbl-wrap"><table><thead><tr><th style="width:44px">id</th><th>beneficiary</th><th class="right">amount</th>' +
-        '<th>created</th><th>due date</th><th>approval</th><th>settlement</th><th>why not settled</th></tr></thead><tbody>';
+        '<th>created</th><th>proposed by</th><th>approval</th><th>settlement</th><th>authority class</th><th>why not settled</th></tr></thead><tbody>';
       rows.forEach(function (o) {
         var settledFx = o.settledAt > 0n
           ? '<span class="mono">' + U.time(o.settledAt) + '</span>'
@@ -82,10 +122,13 @@
           '<td class="right mono">' + U.units(o.amount) + ' ' + sym +
           '<div style="color:var(--dim);font-size:11px" class="mono">' + U.shortAddress(o.asset) + '</div></td>' +
           '<td class="mono">' + U.time(o.createdAt) + '</td>' +
-          '<td style="color:var(--dim);font-size:12px">not recorded — this deployment’s Obligation has no ' +
-          '<span class="mono">dueDate</span> field</td>' +
+          '<td>' + (o.createdBy ? U.addrLink(o.createdBy) : '<span style="color:var(--dim);font-size:12px">not recorded on this deployment</span>') +
+          (o.category && o.category !== '0x' + '0'.repeat(64)
+            ? '<div class="mono" style="color:var(--dim);font-size:11px">' + U.shortHash(o.category) + '</div>'
+            : '') + '</td>' +
           '<td>' + U.pill(o.status, U.states().obligation[o.status]) + '</td>' +
           '<td>' + settledFx + '</td>' +
+          '<td>' + classCell(o) + '</td>' +
           '<td style="color:' + (reason && reason.indexOf('refused') === 0 ? 'var(--bad)' : 'var(--muted)') +
           ';font-size:12px">' + (reason || '<span style="color:var(--ok)">settled</span>') + '</td>' +
           '</tr>';
@@ -94,7 +137,25 @@
     }
     html += '</div>';
 
-    html += '<div class="note">The "why not settled" column is derived, not quoted: it applies the same checks ' +
+    if (state.company.manifest.governance) {
+      html += '<div class="note warn"><b>The autonomous band does not mean “the agent may pay anyone”.</b> ' +
+        'A payment at or below the autonomous limit needs the agent’s own signature, but the contract also ' +
+        'requires that this company has <i>already paid that payee</i> ' +
+        '(<span class="mono">ExecutionModule.paidCount(recipient) &gt; 0</span>). A stranger has never been ' +
+        'paid, so an agent cannot autonomously pay one. The column above shows each payee’s history, and the ' +
+        'gate <span class="mono">previewConsume</span> would return.<br><br>' +
+        '<b>A known defect, not hidden here:</b> a never-paid payee cannot be paid an amount inside the ' +
+        'autonomous band <i>at all</i> — neither signature works there, because the class says Autonomous while ' +
+        'the payee rule says established-only. It is pinned by ' +
+        '<span class="mono">test_a_new_payee_cannot_be_paid_inside_the_autonomous_band</span> and listed under ' +
+        'Known defects in <span class="mono">docs/ROADMAP.md</span>. A payment above the band, in the ' +
+        'conditional range, needs only the controller and is unaffected.</div>';
+    }
+
+    html += '<div class="note">The <b>authority class</b> column is not derived here: it is ' +
+      '<span class="mono">MandateRegistry.authorityClass(mandateId, amount, now)</span> asked of the contract ' +
+      'for that obligation’s exact amount, which reverts on a dead mandate exactly as a settlement would. ' +
+      'The "why not settled" column is derived: it applies the same checks ' +
       '<span class="mono">ExecutionModule.executePayment</span> applies, in the same order, against the state read at ' +
       'block ' + state.block + '. When the chain has an actual refusal for a specific attempt, the Approvals screen ' +
       'shows the revert the contract itself produced.</div>';
