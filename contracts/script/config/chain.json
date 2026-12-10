@@ -27,6 +27,21 @@
       "legacyTransactions": true,
       "maxLogBlockRange": 100000,
       "evmVersion": "shanghai"
+    },
+    "v3-aevm": {
+      "chainId": 44005,
+      "rpcUrl": "https://rpc-test.qday.info",
+      "explorerUrl": "https://explorer-test.qday.info",
+      "nativeSymbol": "tQDAY",
+      "nativeDecimals": 18,
+      "tusd8": "0x456569838f1d43009A91ebA4263147Afd7233483",
+      "tusd8Decimals": 6,
+      "deployerKeyEnv": "DEPLOYER_PRIVATE_KEY",
+      "deployerAddress": "0xA7e2a4303BcA63eb1eD4098Ee2B1F0953b252051",
+      "legacyTransactions": true,
+      "maxLogBlockRange": 1000,
+      "evmVersion": "shanghai",
+      "_comment": "v3 deployment profile: same chain as aevm-testnet, deployed by the v3 controller because the key for the v2 deployer is not on the deploy machine for the v1 controller."
     }
   }
 }

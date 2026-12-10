@@ -297,6 +297,18 @@ payee rule says established-payee-only, so neither key succeeds. The demo theref
 150,000 payment above the band. The fix is recorded in [`docs/ROADMAP.md`](docs/ROADMAP.md) with the
 test that pins the defect.
 
+## The v3 attempt, and why v2 is what ships
+
+A v3 pass was commissioned to close the domain-model gaps against the brief — participants, the
+required obligation and appointment fields, lifecycle enums, allowed-recipient rules. The contracts for
+all of it are on `main` and green at 160 tests, but **v3 is not deployed**: its set costs 0.0257 tQDAY,
+the wallet held 0.0131, and tQDAY is not mintable here and the faucet is exhausted. What is on chain is
+an incoherent partial set that must not be read as a deployment.
+
+The full account — the nine addresses that do have code, the two modules that do not, the nonce wedge,
+the RPC timeouts, and the eight SPEC clauses that therefore remain open — is in
+[`docs/V3-ATTEMPT.md`](docs/V3-ATTEMPT.md). **v2 is the shipped deployment; v1 is the earlier exhibit.**
+
 ## What has actually run
 
 Two companies exist on the live chain. One is the post-revocation exhibit, one is the live demo.
