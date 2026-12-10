@@ -554,8 +554,11 @@ cd cfo-runtime && pnpm install && pnpm verify
 # The full scenario with no model key and no network.
 cd cfo-runtime && pnpm demo
 
-# The SDK and the MCP surface. 48 tests, no network, no key.
-cd sdk && pnpm install && pnpm verify
+# The SDK and the MCP surface. 53 tests, no network, no key. The ABI check compares the SDK's
+# ABIs against contracts/out, which `forge test` above builds; FISC_ABI_REQUIRE_BUILD=1 makes a
+# missing build a failure instead of a skip, so this block cannot pass by not having been built.
+# There is no CI on this repository: this block is the check.
+cd sdk && pnpm install && FISC_ABI_REQUIRE_BUILD=1 pnpm verify
 
 # The services: indexer, API and evidence store. 127 tests.
 cd services && pnpm install && pnpm test

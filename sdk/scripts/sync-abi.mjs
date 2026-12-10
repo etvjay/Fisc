@@ -7,7 +7,16 @@
  * silently: `--check` fails when the committed JSON no longer matches the build.
  *
  *   node scripts/sync-abi.mjs --write   regenerate
- *   node scripts/sync-abi.mjs --check   fail on drift (skips when contracts/out is absent)
+ *   node scripts/sync-abi.mjs --check   fail on drift
+ *
+ * `--check` cannot compare against a build that does not exist. With no `contracts/out` it
+ * skips, which is honest but leaves one case uncovered: contracts moved, ABIs not
+ * regenerated, and nobody ran `forge build`. Set `FISC_ABI_REQUIRE_BUILD=1` to make the
+ * absence fatal, so a tree that was supposed to have been built cannot pass the check by
+ * not having been built. The default stays permissive for a plain clone without Foundry.
+ *
+ * `--out=<dir>` points the check at a different artifact directory. Tests use it; nothing
+ * else needs to.
  */
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -15,8 +24,11 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..', '..');
-const outDir = join(root, 'contracts', 'out');
+const outFlag = process.argv.find((arg) => arg.startsWith('--out='));
+const outDir = outFlag ? outFlag.slice('--out='.length) : join(root, 'contracts', 'out');
 const abiDir = join(here, '..', 'src', 'abi');
+const REQUIRE_BUILD_VAR = 'FISC_ABI_REQUIRE_BUILD';
+const requireBuild = /^(1|true|yes)$/i.test(process.env[REQUIRE_BUILD_VAR] ?? '');
 
 /** Every contract the SDK or its MCP surface can touch. */
 export const CONTRACTS = [
@@ -42,11 +54,21 @@ if (!mode) {
 }
 
 if (!existsSync(outDir)) {
-  if (mode === 'check') {
-    console.log('abi:check skipped — contracts/out is absent (run `forge build` to check ABI drift)');
+  if (mode === 'check' && !requireBuild) {
+    console.log(
+      `abi:check skipped — ${outDir} is absent, so ABI drift was not checked. ` +
+        `Run \`forge build\` in contracts/ to check it, or set ${REQUIRE_BUILD_VAR}=1 to make this fatal.`,
+    );
     process.exit(0);
   }
-  console.error('contracts/out is absent; run `forge build` in contracts/ first');
+  if (mode === 'check') {
+    console.error(
+      `abi:check failed — ${outDir} is absent and ${REQUIRE_BUILD_VAR}=1 requires a build.\n` +
+        'Run `forge build` (or `forge test`, which builds) in contracts/, then `pnpm abi:sync` if the ABIs moved.',
+    );
+    process.exit(1);
+  }
+  console.error(`${outDir} is absent; run \`forge build\` in contracts/ first`);
   process.exit(2);
 }
 

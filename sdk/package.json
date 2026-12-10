@@ -15,8 +15,10 @@
     "test": "node --experimental-strip-types --test test/*.test.ts",
     "abi:sync": "node scripts/sync-abi.mjs --write",
     "abi:check": "node scripts/sync-abi.mjs --check",
+    "abi:check:required": "FISC_ABI_REQUIRE_BUILD=1 node scripts/sync-abi.mjs --check",
     "mcp": "node --experimental-strip-types bin/fisc-mcp.mjs",
-    "verify": "pnpm typecheck && pnpm abi:check && pnpm test"
+    "verify": "pnpm typecheck && pnpm abi:check && pnpm test",
+    "verify:required": "pnpm typecheck && pnpm abi:check:required && pnpm test"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
