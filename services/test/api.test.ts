@@ -508,3 +508,37 @@ test('a denial whose recorded reason is the gate itself needs no replay', async 
     { chain: new FakeChain(fixture.forDenials), deployment },
   );
 });
+
+test('a v2 deployment reports the allowlist as unchecked, never as allowed', async () => {
+  // A v2 MandateRegistry has no isRecipientAllowed, so the call reverts. Reporting `allowed: true`
+  // there would assert a rule nothing checked.
+  const reverting = new FakeChain(fixtureBlocks, { revertCalls: true });
+  await withServerFor(
+    async (base) => {
+      const body = (await (await fetch(`${base}/companies/1/approvals`)).json()) as any;
+      const approval = body.approvals[0];
+      assert.ok(approval, 'a settled approval must exist');
+      assert.equal(approval.allowlist.allowed, null, 'unchecked must be null, not true');
+      assert.match(approval.allowlist.reason, /not available/);
+    },
+    { chain: reverting, deployment },
+  );
+});
+
+test('the allowlist outcome is reported when the contract answers', async () => {
+  const allowed = encodeAbiParameters([{ type: 'bool' }], [true]);
+  await withServerFor(
+    async (base) => {
+      const body = (await (await fetch(`${base}/companies/1/approvals`)).json()) as any;
+      assert.equal(body.approvals[0].allowlist.allowed, true);
+      assert.equal(body.approvals[0].allowlist.reason, null);
+    },
+    { chain: new FakeChain(fixtureBlocks, { callResult: allowed }), deployment },
+  );
+});
+
+test('GET /companies/:id/participants returns the register, empty on v2', async () => {
+  const { status, body } = await get('/companies/1/participants');
+  assert.equal(status, 200);
+  assert.deepEqual(body.participants, [], 'v2 has no ParticipantRegistry, so there are none');
+});

@@ -26,6 +26,8 @@ export interface FakeChainOptions {
   readonly maxLogRange?: number;
   /** What `eth_call` returns. Used to stand in for `evidenceOf`, `balanceOf`, and friends. */
   readonly callResult?: string;
+  /** Make every `eth_call` revert, as it does for a function a deployment does not implement. */
+  readonly revertCalls?: boolean;
 }
 
 export class FakeChain implements ChainRpc {
@@ -33,6 +35,7 @@ export class FakeChain implements ChainRpc {
   private readonly chainIdValue: number;
   private readonly maxLogRange: number;
   private readonly callResult: string;
+  private readonly revertCalls: boolean;
   public calls: { method: string; from?: number; to?: number }[] = [];
 
   constructor(blocks: readonly FakeBlock[], options: FakeChainOptions = {}) {
@@ -40,6 +43,7 @@ export class FakeChain implements ChainRpc {
     this.chainIdValue = options.chainId ?? 44005;
     this.maxLogRange = options.maxLogRange ?? 1000;
     this.callResult = options.callResult ?? '0x';
+    this.revertCalls = options.revertCalls ?? false;
   }
 
   get head(): number {
@@ -82,6 +86,7 @@ export class FakeChain implements ChainRpc {
   }
 
   async call(_to: Address, _data: Hex, _blockNumber: number): Promise<Hex> {
+    if (this.revertCalls) throw new Error('execution reverted');
     return this.callResult as Hex;
   }
 

@@ -15,7 +15,7 @@
  * exactly the rows it invalidated and no others.
  */
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export const DDL = `
 PRAGMA journal_mode = WAL;
@@ -59,6 +59,7 @@ CREATE INDEX IF NOT EXISTS chain_events_company ON chain_events(company_id, bloc
 CREATE TABLE IF NOT EXISTS companies (
   company_id       TEXT PRIMARY KEY,
   paused           INTEGER NOT NULL DEFAULT 0,
+  status           TEXT,
   token_id         TEXT,
   name             TEXT,
   controller       TEXT NOT NULL,
@@ -103,6 +104,10 @@ CREATE TABLE IF NOT EXISTS appointments (
   block_hash     TEXT NOT NULL,
   revoked_block  INTEGER,
   revoked_tx     TEXT,
+  appointment_id TEXT,
+  expires_at     INTEGER,
+  mandate_id     TEXT,
+  mandate_version TEXT,
   PRIMARY KEY (company_id, agent_id)
 );
 CREATE INDEX IF NOT EXISTS appointments_key ON appointments(execution_key);
@@ -142,6 +147,10 @@ CREATE TABLE IF NOT EXISTS obligations (
   status        TEXT NOT NULL,
   created_by    TEXT,
   category      TEXT,
+  due_date      INTEGER,
+  terms_hash    TEXT,
+  total_amount  TEXT,
+  settled_amount TEXT,
   created_block INTEGER NOT NULL,
   created_tx    TEXT NOT NULL,
   block_hash    TEXT NOT NULL,
@@ -216,6 +225,9 @@ CREATE TABLE IF NOT EXISTS evidence_records (
   obligation_id     TEXT NOT NULL,
   decision          TEXT NOT NULL,
   authority_class   TEXT NOT NULL,
+  actor             TEXT,
+  storage_ref       TEXT,
+  control_version   TEXT,
   block_number      INTEGER NOT NULL,
   tx_hash           TEXT NOT NULL,
   block_hash        TEXT NOT NULL,
@@ -237,6 +249,36 @@ CREATE TABLE IF NOT EXISTS instruments (
   block_hash      TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS instruments_company ON instruments(company_id);
+
+-- v3: the company's relationship register. Private identity documents stay offchain; the chain
+-- holds the minimum commitment, and the indexer copies only what the chain holds.
+CREATE TABLE IF NOT EXISTS participants (
+  participant_id  TEXT PRIMARY KEY,
+  company_id      TEXT NOT NULL,
+  account         TEXT NOT NULL,
+  role            TEXT,
+  consent_ref     TEXT,
+  status          TEXT NOT NULL,
+  created_at      TEXT,
+  terminated_at   TEXT,
+  block_number    INTEGER NOT NULL,
+  tx_hash         TEXT NOT NULL,
+  block_hash      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS participants_company ON participants(company_id);
+
+-- v3: mandate recipient allowlists. A mandate with any row here may pay only those recipients;
+-- an empty set means the caps govern alone. Read from isRecipientAllowed where available and
+-- from the set events where the deployment publishes them.
+CREATE TABLE IF NOT EXISTS mandate_recipients (
+  mandate_id   TEXT NOT NULL,
+  recipient    TEXT NOT NULL,
+  allowed      INTEGER NOT NULL,
+  block_number INTEGER NOT NULL,
+  tx_hash      TEXT NOT NULL,
+  block_hash   TEXT NOT NULL,
+  PRIMARY KEY (mandate_id, recipient)
+);
 
 -- Offchain evidence context, stored by the evidence service and keyed by settlement digest.
 -- The onchain Evidence record is the authority for the commitment; this is the document

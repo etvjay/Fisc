@@ -165,6 +165,32 @@ export class ReadModel {
     };
   }
 
+  /**
+   * v3 participants: the people and entities the company has a relationship with.
+   *
+   * `role` and `consentRef` are bytes32 commitments, not text. They are returned as hex: decoding
+   * them to words would be a guess about what the company hashed, and the brief puts private
+   * identity offchain precisely so the chain holds only the commitment.
+   */
+  participants(companyId: string): ParticipantView[] {
+    const rows = all<ParticipantRow>(
+      this.db,
+      'SELECT * FROM participants WHERE company_id = ? ORDER BY CAST(participant_id AS INTEGER)',
+      companyId,
+    );
+    return rows.map((row) => ({
+      participantId: row.participant_id,
+      companyId: row.company_id,
+      account: row.account,
+      role: row.role,
+      consentRef: row.consent_ref,
+      status: row.status,
+      createdAt: row.created_at,
+      terminatedAt: row.terminated_at,
+      createdBlock: row.block_number,
+    }));
+  }
+
   async agents(companyId: string): Promise<AgentView[]> {
     const rows = all<AgentRow>(
       this.db,
@@ -284,6 +310,12 @@ export class ReadModel {
       status: row.status,
       createdBy: row.created_by,
       category: row.category,
+      // v3 renames: `beneficiary` and `totalAmount` are the clause's own words. `amount` stays
+      // for v2 clients and is the same number as `totalAmount` on a v3 deployment.
+      dueDate: row.due_date === null ? null : rfc3339(row.due_date),
+      termsHash: row.terms_hash,
+      totalAmount: row.total_amount ?? row.amount,
+      settledAmount: row.settled_amount,
       createdAt: this.clock.at(row.created_block),
       createdBlock: row.created_block,
       settledAt: row.settled_block === null ? null : this.clock.at(row.settled_block),
@@ -531,6 +563,18 @@ export interface CompanyView {
   readonly provenance?: Provenance;
 }
 
+export interface ParticipantView {
+  readonly participantId: string;
+  readonly companyId: string;
+  readonly account: string;
+  readonly role: string | null;
+  readonly consentRef: string | null;
+  readonly status: string;
+  readonly createdAt: string | null;
+  readonly terminatedAt: string | null;
+  readonly createdBlock: number;
+}
+
 export interface AgentView {
   readonly agentId: string;
   readonly operator: string | null;
@@ -567,6 +611,10 @@ export interface ObligationView {
   readonly status: string;
   readonly createdBy: string | null;
   readonly category: string | null;
+  readonly dueDate: string | null;
+  readonly termsHash: string | null;
+  readonly totalAmount: string;
+  readonly settledAmount: string | null;
   readonly createdAt: string;
   readonly createdBlock: number;
   readonly settledAt: string | null;
@@ -579,7 +627,7 @@ export interface ApprovalView {
   readonly companyId: string;
   readonly obligationId: string;
   readonly requestId: string;
-  readonly bound: unknown;
+  readonly bound: BoundTuple;
   readonly authorityClass: string;
   readonly state: 'settled';
   readonly settledAt: string;
@@ -597,6 +645,24 @@ export interface ActivityView {
   readonly contract: string | null;
   readonly at: string;
   readonly args: Record<string, unknown> | null;
+}
+
+/**
+ * The exact tuple an approval committed to. An approval that does not name every one of these is
+ * not verifiable after the fact, which is why they are typed rather than a bag of unknowns.
+ */
+export interface BoundTuple {
+  readonly companyId: string;
+  readonly obligationId: string;
+  readonly requestId: string;
+  readonly recipient: string;
+  readonly asset: string;
+  readonly amount: string;
+  readonly mandateId: string;
+  readonly mandateVersion: string;
+  readonly controlVersion: string;
+  readonly nonce: string;
+  readonly category: string | null;
 }
 
 export interface DenialView {
@@ -640,6 +706,18 @@ interface CompanyRow {
   readonly created_tx: string;
 }
 
+interface ParticipantRow {
+  readonly participant_id: string;
+  readonly company_id: string;
+  readonly account: string;
+  readonly role: string | null;
+  readonly consent_ref: string | null;
+  readonly status: string;
+  readonly created_at: string | null;
+  readonly terminated_at: string | null;
+  readonly block_number: number;
+}
+
 interface AgentRow {
   readonly company_id: string;
   readonly agent_id: string;
@@ -679,6 +757,10 @@ interface ObligationRow {
   readonly status: string;
   readonly created_by: string | null;
   readonly category: string | null;
+  readonly due_date: number | null;
+  readonly terms_hash: string | null;
+  readonly total_amount: string | null;
+  readonly settled_amount: string | null;
   readonly created_block: number;
   readonly settled_block: number | null;
   readonly settled_tx: string | null;

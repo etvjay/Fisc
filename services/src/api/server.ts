@@ -4,9 +4,10 @@ import type { Db } from '../db/database.ts';
 import { all, one } from '../db/database.ts';
 import type { DeploymentConfig } from '../config.ts';
 import type { ChainRpc } from '../chain/rpc.ts';
-import { ReadModel, authorityClassName, rfc3339 } from './readmodel.ts';
+import { ReadModel, authorityClassName, rfc3339, type ApprovalView } from './readmodel.ts';
 import { EvidenceStore } from '../evidence/service.ts';
 import { readEvidence } from '../chain/evidence-reader.ts';
+import { checkRecipientAllowed } from '../chain/mandate-allowlist.ts';
 import {
   MANDATE_REFUSED_SELECTOR,
   gateName,
@@ -44,6 +45,7 @@ export const ENDPOINTS = [
   'GET /companies/:id/obligations',
   'GET /companies/:id/approvals',
   'GET /companies/:id/activity',
+  'GET /companies/:id/participants',
   'GET /companies/:id/denials',
   'GET /settlements/:digest/evidence',
   'POST /companies/:id/run',
@@ -112,7 +114,21 @@ export function createApiServer(options: ApiOptions): Server {
           }
           case 'approvals': {
             if (!(await model.company(companyId))) return notFound(res, `company ${companyId}`);
-            writeJson(res, 200, { companyId, approvals: await model.approvals(companyId), provenance: await model.provenance() });
+            const approvals = await model.approvals(companyId);
+            writeJson(res, 200, {
+              companyId,
+              approvals: await withAllowlistOutcome(options, approvals),
+              provenance: await model.provenance(),
+            });
+            return;
+          }
+          case 'participants': {
+            if (!(await model.company(companyId))) return notFound(res, `company ${companyId}`);
+            writeJson(res, 200, {
+              companyId,
+              participants: model.participants(companyId),
+              provenance: await model.provenance(),
+            });
             return;
           }
           case 'denials': {
@@ -199,6 +215,38 @@ async function health(options: ApiOptions, startedAt: number): Promise<Record<st
     },
     runtime: options.runtimeUrl ? { configured: true } : { configured: false },
   };
+}
+
+/**
+ * Whether the mandate's allowlist admitted each settled payee.
+ *
+ * `null` means the question could not be put to the contract — on a v2 deployment there is no
+ * `isRecipientAllowed` — and `reason` says so. It is never defaulted to `true`: "allowed" is a
+ * claim about a rule, and a rule nothing checked has not allowed anything.
+ */
+async function withAllowlistOutcome(
+  options: ApiOptions,
+  approvals: readonly ApprovalView[],
+): Promise<unknown[]> {
+  const registry = options.deployment.contracts.MandateRegistry;
+  if (!options.rpc || !registry) {
+    return approvals.map((approval) => ({
+      ...approval,
+      allowlist: { allowed: null, reason: 'no chain connection, so the allowlist was not checked' },
+    }));
+  }
+  return Promise.all(
+    approvals.map(async (approval) => {
+      const check = await checkRecipientAllowed(
+        options.rpc!,
+        registry,
+        approval.bound.mandateId,
+        approval.bound.recipient as `0x${string}`,
+        approval.blockNumber,
+      );
+      return { ...approval, allowlist: check };
+    }),
+  );
 }
 
 /**

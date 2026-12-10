@@ -209,6 +209,10 @@ permission.** The contract re-checks the caps at settlement, and that check is t
       "status": "approved",
       "createdBy": null,
       "category": null,
+      "dueDate": null,
+      "termsHash": null,
+      "totalAmount": "1000000",
+      "settledAmount": null,
       "createdAt": "2026-12-10T14:57:38Z",
       "createdBlock": 5354681,
       "settledAt": null,
@@ -220,9 +224,17 @@ permission.** The contract re-checks the caps at settlement, and that check is t
 }
 ```
 
-`status` is one of `proposed`, `approved`, `settled`, `cancelled`. Obligation 3 is deliberately
-`approved` and unpaid on the live chain: the console's Run CFO needs work to do. `createdBy` and
-`category` are `null` on v1, which records neither; v2 adds both (`docs/INTERFACES.md` 3a).
+`status` is one of `proposed`, `approved`, `funded`, `settled`, `cancelled`. Obligation 3 is
+deliberately `approved` and unpaid on the live chain: the console's Run CFO needs work to do.
+`createdBy` and `category` are `null` on v1, which records neither; v2 adds both
+(`docs/INTERFACES.md` 3a).
+
+`dueDate`, `termsHash`, `totalAmount` and `settledAmount` are v3 fields (`docs/INTERFACES.md` 9.2) and
+are `null` on v2, which does not record them. `totalAmount` falls back to `amount` so a v2 client keeps
+working — they are the same number on a v3 deployment, where the field is renamed. `settledAmount` is
+`null` until settlement and then equals `totalAmount`; it is retained rather than cleared so partial
+settlement can arrive without a schema change. `funded` is an **attestation, not a gate**: it records
+that a controller verified the treasury held the money, and both `approved` and `funded` are settleable.
 
 ---
 
@@ -271,6 +283,18 @@ exists only offchain has no row here — this endpoint never reports a pending p
 `termsMatch` is `true` when the settled recipient and amount equal the obligation's; it is `null` when
 the obligation is not indexed.
 
+**`allowlist` is the mandate's recipient rule as the contract answered it** (`docs/INTERFACES.md` 9.6):
+
+```json
+"allowlist": { "allowed": true, "reason": null }
+```
+
+`allowed: null` means the question could not be put to the contract — a v2 deployment has no
+`isRecipientAllowed` — and `reason` says why. It is never defaulted to `true`: "allowed" is a claim
+about a rule, and a rule nothing checked has not allowed anything. Note that a **false** here is not by
+itself a refusal: if the mandate has no allowlist at all the caps govern alone, which is why the
+allowlist outcome is reported beside the bound tuple rather than as a verdict.
+
 ---
 
 ## `GET /companies/:id/activity?limit=100`
@@ -308,6 +332,36 @@ The merged event timeline, newest first. `limit` is clamped to 1–1000.
 recorded reports `"at": "block:5354349"` rather than an invented time.
 
 ---
+
+## `GET /companies/:id/participants`
+
+v3's relationship register: the people and entities the company deals with. Empty on a v2 deployment,
+which has no `ParticipantRegistry`.
+
+```json
+{
+  "companyId": "1",
+  "participants": [
+    {
+      "participantId": "1",
+      "companyId": "1",
+      "account": "0x825B1cb213D9e42710Ad56323af68284aBe6fedd",
+      "role": "0x9d8f3b0e…",
+      "consentRef": "0x0000…",
+      "status": "active",
+      "createdAt": "2026-12-10T16:04:12Z",
+      "terminatedAt": null,
+      "createdBlock": 5356340
+    }
+  ],
+  "provenance": { "source": "projection" }
+}
+```
+
+`role` and `consentRef` are `bytes32` commitments, returned as hex. They are **not** decoded to words:
+decoding would be a guess about what the company hashed, and the design keeps private identity offchain
+so the chain holds only the commitment. `status` is one of `proposed`, `active`, `suspended`,
+`terminated`; terminated is terminal, and terminating a participant never touches financial history.
 
 ## `GET /companies/:id/denials`
 

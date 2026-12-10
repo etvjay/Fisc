@@ -34,6 +34,7 @@ export interface IndexerConfig {
   readonly addresses: readonly Address[];
   readonly contractByAddress: ReadonlyMap<string, string>;
   readonly includeV2?: boolean;
+  readonly includeV3?: boolean;
   /**
    * Optional cap on how far back a reorg is detected. Unset walks back to the deploy
    * block, which is the only setting that cannot silently accept a deep reorg: a cap of N
@@ -78,6 +79,7 @@ export class FinancialIndexer {
     this.decode = createDecoder({
       contractByAddress: config.contractByAddress,
       includeV2: config.includeV2 ?? false,
+      includeV3: config.includeV3 ?? false,
     });
     this.loadTreasuryMap();
   }
