@@ -44,6 +44,7 @@ contract ExecutionModule is EIP712, ReentrancyGuard {
     error CompanyMismatch(uint256 expected, uint256 actual);
     error TreasuryMismatch(address expected, address actual);
     error CompanyPaused(uint256 companyId);
+    error CompanyClosed(uint256 companyId);
     error ApprovalExpired(uint256 deadline, uint256 nowTs);
     error ApprovalNotYetValid();
     error NonceAlreadyUsed(address signer, uint256 nonce);
@@ -297,6 +298,7 @@ contract ExecutionModule is EIP712, ReentrancyGuard {
         gate.agentId = appointments.agentOfKey(companyId, submitter);
         if (gate.agentId == 0) revert NotAppointedExecutionKey(companyId, submitter);
 
+        if (registry.isClosed(companyId)) revert CompanyClosed(companyId);
         if (registry.isPaused(companyId)) revert CompanyPaused(companyId);
         if (block.timestamp > approval.deadline) revert ApprovalExpired(approval.deadline, block.timestamp);
 

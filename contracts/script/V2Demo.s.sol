@@ -46,9 +46,18 @@ contract V2Demo is Script {
     // autonomous band is classified Autonomous, which requires an already-established payee, so a
     // small first payment to a new contractor is impossible with either signature. Proven by
     // test_a_new_payee_cannot_be_paid_inside_the_autonomous_band.
-    uint256 internal constant ESTABLISH = 150_000;
+    // v3 is funded with 0.4 tUSD8, so the three settlements are sized to spend it exactly:
+    // 120,000 to open the payee (above the 100,000 autonomous band, as the rule requires),
+    // 100,000 autonomous, 180,000 conditional. Override with env when the funding differs.
+    function _establish() internal view returns (uint256) {
+        return vm.envOr("DEMO_ESTABLISH", uint256(120_000));
+    }
+
     uint256 internal constant OBLIGATION_A = 100_000;
-    uint256 internal constant OBLIGATION_B = 200_000;
+
+    function _obligationB() internal view returns (uint256) {
+        return vm.envOr("DEMO_OBLIGATION_B", uint256(180_000));
+    }
     uint256 internal constant ACCRUAL = 50_000;
     uint256 internal constant PER_TX_ATTEMPT = 300_000;
     uint256 internal constant REVOKED_ATTEMPT = 100_000;
@@ -154,7 +163,9 @@ contract V2Demo is Script {
 
         // 1. Establishing payment. The payee is new, so this one cannot be autonomous, and it must
         //    be above autonomousLimit or the class itself would forbid it.
-        if (!_settle(c, "demo-establish", ESTABLISH, c.controllerKey, "Conditional (establishing the payee)", 1, stopAfter)) {
+        uint256 establish = _establish();
+        uint256 obligationB = _obligationB();
+        if (!_settle(c, "demo-establish", establish, c.controllerKey, "Conditional (establishing the payee)", 1, stopAfter)) {
             return;
         }
 
@@ -165,7 +176,7 @@ contract V2Demo is Script {
         }
 
         // 3. Obligation B. Above the autonomous band, inside the conditional band: controller signs.
-        _settle(c, "demo-obligation-b", OBLIGATION_B, c.controllerKey, "Conditional (controller signature)", 3, stopAfter);
+        _settle(c, "demo-obligation-b", obligationB, c.controllerKey, "Conditional (controller signature)", 3, stopAfter);
 
         console2.log("--- after setup ---");
         console2.log("treasury   ", _balance(c));
@@ -260,10 +271,10 @@ contract V2Demo is Script {
         if (!hasThree) {
             bytes32 requestId = keccak256(bytes("demo-obligation-b"));
             vm.startBroadcast(c.controllerKey);
-            uint256 id = c.obligations.propose(c.companyId, requestId, c.contractor, c.token, OBLIGATION_B);
+            uint256 id = c.obligations.propose(c.companyId, requestId, c.contractor, c.token, _obligationB());
             c.obligations.approve(id);
             vm.stopBroadcast();
-            console2.log("proposed + approved obligation 3 for", OBLIGATION_B);
+            console2.log("proposed + approved obligation 3 for", _obligationB());
         }
 
         (bool hasThreeNow, ObligationManager.Obligation memory three) = _tryObligation(c, 3);
@@ -284,10 +295,11 @@ contract V2Demo is Script {
         console2.log("paidCount ", paid);
         console2.log("recordCount", records);
 
-        require(treasury == 150_000, "treasury is not 150000");
+        uint256 expected = vm.envOr("DEMO_EXPECTED_TREASURY", uint256(0));
+        require(treasury == expected, "treasury is not the expected remainder");
         require(paid == 3, "paidCount is not 3");
         require(records == 3, "recordCount is not 3");
-        console2.log("assertions OK: 150000 / 3 / 3");
+        console2.log("assertions OK: treasury remainder, paidCount 3, recordCount 3");
     }
 
     /// @dev Submit an already-approved obligation, taking every field from the chain.
