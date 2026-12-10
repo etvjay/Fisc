@@ -981,12 +981,51 @@ contract V4Live is Script {
     }
 
     function _estimateGas(address from, address to, bytes memory data) internal returns (uint256) {
-        string memory params = string.concat(
-            "[{\"from\":\"", vm.toString(from), "\",\"to\":\"", vm.toString(to), "\",\"data\":\"", vm.toString(data), "\",\"gasPrice\":\"", vm.toString(gasPrice), "\"},\"latest\"]"
-        );
+        string memory params = _estimateGasParams(from, to, data, gasPrice);
         (bool ok, bytes memory out) = _tryRpc("eth_estimateGas", params);
         require(ok, "eth_estimateGas failed; pass an explicit gas limit for a call that reverts");
         return _hexUint(out);
+    }
+
+    /// @dev The call-args object for `eth_estimateGas`. Its own function so a test can pin the shape:
+    ///      every JSON-RPC *quantity* must be a hex string. Aevum's node rejects a decimal gasPrice
+    ///      with `cannot unmarshal hex string without 0x prefix into ... *hexutil.Big`, while anvil
+    ///      accepts it — which is exactly why a local rehearsal cannot catch this class of mistake.
+    ///      Addresses and calldata are already hex strings and stay as they are.
+    function _estimateGasParams(address from, address to, bytes memory data, uint256 gasPriceWei)
+        internal
+        pure
+        returns (string memory)
+    {
+        return string.concat(
+            "[{\"from\":\"",
+            vm.toString(from),
+            "\",\"to\":\"",
+            vm.toString(to),
+            "\",\"data\":\"",
+            vm.toString(data),
+            "\",\"gasPrice\":\"",
+            _hexQuantity(gasPriceWei),
+            "\"},\"latest\"]"
+        );
+    }
+
+    /// @dev A JSON-RPC quantity: `0x` followed by lowercase hex, no leading zeros.
+    function _hexQuantity(uint256 value) internal pure returns (string memory) {
+        if (value == 0) return "0x0";
+        bytes memory alphabet = "0123456789abcdef";
+        bytes memory digits = new bytes(64);
+        uint256 n;
+        uint256 v = value;
+        while (v != 0) {
+            digits[n++] = alphabet[v & 0xf];
+            v >>= 4;
+        }
+        bytes memory out = new bytes(2 + n);
+        out[0] = "0";
+        out[1] = "x";
+        for (uint256 i = 0; i < n; ++i) out[2 + i] = digits[n - 1 - i];
+        return string(out);
     }
 
     function _rpc(string memory method, string memory params) internal returns (bytes memory) {
