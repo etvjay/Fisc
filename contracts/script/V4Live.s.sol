@@ -1228,20 +1228,52 @@ contract V4Live is Script {
     }
 
     /// @dev Pulls the 4-byte selector out of `custom error 0x........` in the node's revert text.
+    /// @dev Pulls the 4-byte selector out of the node's revert text. Three attempts, most specific
+    ///      first, because the node truncates this message: a live refusal arrived as
+    ///      `... custom error 0x12a9cdd6...8f3090` with the closing quote missing, so a parse that
+    ///      only understands one phrasing silently yielded `0x00000000` and the gate *looked* wrong.
+    ///      The selector is always the first four bytes of the revert data, so truncation after it
+    ///      costs nothing. Returning zero means "no hex payload found", never "no selector".
     function _selectorOf(string memory reason) internal pure returns (bytes4) {
         bytes memory h = bytes(reason);
-        uint256 at = type(uint256).max;
-        for (uint256 i = 0; i + 15 < h.length; ++i) {
-            if (
-                h[i] == "c" && h[i + 1] == "u" && h[i + 2] == "s" && h[i + 3] == "t" && h[i + 4] == "o"
-                    && h[i + 5] == "m" && h[i + 6] == " " && h[i + 7] == "e" && h[i + 8] == "r"
-            ) {
-                at = i + 15; // first hex digit after "custom error 0x"
-                break;
-            }
-        }
-        if (at == type(uint256).max || at + 8 > h.length) return bytes4(0);
+
+        uint256 at = _after(h, bytes("custom error 0x"));
+        if (at == type(uint256).max) at = _after(h, bytes('data: "0x'));
+        if (at == type(uint256).max) at = _firstHexToken(h);
+
+        if (at == type(uint256).max || !_hasHex(h, at, 8)) return bytes4(0);
         return bytes4(_hexWord(h, at));
+    }
+
+    /// @dev Index just past `needle`, or `type(uint256).max`.
+    function _after(bytes memory h, bytes memory needle) internal pure returns (uint256) {
+        if (needle.length == 0 || needle.length > h.length) return type(uint256).max;
+        for (uint256 i = 0; i + needle.length <= h.length; ++i) {
+            uint256 j;
+            for (; j < needle.length; ++j) {
+                if (h[i + j] != needle[j]) break;
+            }
+            if (j == needle.length) return i + needle.length;
+        }
+        return type(uint256).max;
+    }
+
+    /// @dev The first `0x` followed by at least eight hex digits, for a message truncated before the
+    ///      phrase that would otherwise introduce the payload.
+    function _firstHexToken(bytes memory h) internal pure returns (uint256) {
+        for (uint256 i = 0; i + 2 <= h.length; ++i) {
+            if (h[i] == "0" && h[i + 1] == "x" && _hasHex(h, i + 2, 8)) return i + 2;
+        }
+        return type(uint256).max;
+    }
+
+    function _hasHex(bytes memory h, uint256 at, uint256 n) internal pure returns (bool) {
+        if (at + n > h.length) return false;
+        for (uint256 i = 0; i < n; ++i) {
+            uint8 v = uint8(h[at + i]);
+            if (!((v >= 48 && v <= 57) || (v >= 97 && v <= 102) || (v >= 65 && v <= 70))) return false;
+        }
+        return true;
     }
 
     function _hexWord(bytes memory h, uint256 from) internal pure returns (bytes4 word) {
