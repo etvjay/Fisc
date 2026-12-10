@@ -15,7 +15,7 @@
  * exactly the rows it invalidated and no others.
  */
 
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export const DDL = `
 PRAGMA journal_mode = WAL;
@@ -279,6 +279,56 @@ CREATE TABLE IF NOT EXISTS mandate_recipients (
   block_hash   TEXT NOT NULL,
   PRIMARY KEY (mandate_id, recipient)
 );
+
+-- v4 change-of-control. One row per proposal from AcquisitionManager, folded from its events.
+-- phase is the manager's own lifecycle, in the order the contract allows:
+-- proposed -> approved -> consideration -> reconciled -> frozen -> completed, with rejected,
+-- cancelled and expired terminal anywhere before completion. terminal is stored rather than
+-- derived so a reader does not have to know that list to answer "is a deal live".
+CREATE TABLE IF NOT EXISTS acquisitions (
+  proposal_id          TEXT PRIMARY KEY,
+  company_id           TEXT NOT NULL,
+  phase                TEXT NOT NULL,
+  terminal             INTEGER NOT NULL DEFAULT 0,
+  proposer             TEXT,
+  acquirer             TEXT,
+  consideration_asset  TEXT,
+  consideration_amount TEXT,
+  terms_hash           TEXT,
+  expires_at           INTEGER,
+  approver             TEXT,
+  approval_epoch       TEXT,
+  previous_controller  TEXT,
+  transfer_epoch       TEXT,
+  reconciliation_hash  TEXT,
+  open_obligations     TEXT,
+  inherited_mandate_id TEXT,
+  inherited_agent_count TEXT,
+  agent_count          TEXT,
+  rotation_hash        TEXT,
+  consideration_escrowed INTEGER,
+  consideration_hash   TEXT,
+  block_number         INTEGER NOT NULL,
+  tx_hash              TEXT NOT NULL,
+  block_hash           TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS acquisitions_company ON acquisitions(company_id, block_number);
+
+-- Due-diligence access granted inside a proposal. scope is a bytes32 commitment, returned as
+-- hex like every other commitment the chain holds.
+CREATE TABLE IF NOT EXISTS acquisition_grants (
+  proposal_id  TEXT NOT NULL,
+  company_id   TEXT NOT NULL,
+  grantee      TEXT NOT NULL,
+  scope        TEXT NOT NULL,
+  expires_at   INTEGER,
+  status       TEXT NOT NULL,
+  block_number INTEGER NOT NULL,
+  tx_hash      TEXT NOT NULL,
+  block_hash   TEXT NOT NULL,
+  PRIMARY KEY (proposal_id, grantee, scope)
+);
+CREATE INDEX IF NOT EXISTS acquisition_grants_company ON acquisition_grants(company_id, proposal_id);
 
 -- Offchain evidence context, stored by the evidence service and keyed by settlement digest.
 -- The onchain Evidence record is the authority for the commitment; this is the document

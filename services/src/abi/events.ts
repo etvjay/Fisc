@@ -122,6 +122,44 @@ export const V3_EVENTS = parseAbi([
   'event RotationTimelockSet(uint256 indexed companyId, uint64 proposeDelay, uint64 proposalWindow, uint64 governanceVersion)',
 ]);
 
+/** v4 — `contracts/src/AcquisitionManager.sol`, the change-of-control module. */
+export const V4_EVENTS = parseAbi([
+  'event AcquisitionProposed(uint256 indexed proposalId, uint256 indexed companyId, address indexed proposer, address acquirer, address considerationAsset, uint256 considerationAmount, bytes32 termsHash, uint64 expiresAt)',
+  'event AcquisitionApproved(uint256 indexed proposalId, uint256 indexed companyId, address indexed approver, uint256 approvalEpoch)',
+  'event AcquisitionRejected(uint256 indexed proposalId, uint256 indexed companyId, address indexed by)',
+  'event AcquisitionCancelled(uint256 indexed proposalId, uint256 indexed companyId, address indexed by)',
+  'event AcquisitionExpired(uint256 indexed proposalId, uint256 indexed companyId)',
+  'event ConsiderationRecorded(uint256 indexed proposalId, uint256 indexed companyId, address asset, uint256 amount, bool escrowed, bytes32 considerationHash)',
+  'event ObligationReconciled(uint256 indexed proposalId, uint256 indexed companyId, bytes32 reconciliationHash, uint256 openObligations, uint256 inheritedMandateId, uint256 inheritedAgentCount)',
+  'event AuthoritiesFrozen(uint256 indexed proposalId, uint256 indexed companyId, uint256 agentCount, bytes32 rotationHash)',
+  'event AcquisitionCompleted(uint256 indexed proposalId, uint256 indexed companyId, address indexed previousController, address acquirer, uint256 approvalEpoch, uint256 transferEpoch, bytes32 reconciliationHash)',
+  'event DueDiligenceGranted(uint256 indexed proposalId, uint256 indexed companyId, address indexed grantee, bytes32 scope, uint64 expiresAt)',
+  'event DueDiligenceRevoked(uint256 indexed proposalId, uint256 indexed companyId, address indexed grantee, bytes32 scope)',
+]);
+
+const V4_LAYOUT: readonly [string, readonly string[]][] = [
+  [
+    'AcquisitionManager',
+    [
+      'AcquisitionProposed',
+      'AcquisitionApproved',
+      'AcquisitionRejected',
+      'AcquisitionCancelled',
+      'AcquisitionExpired',
+      'ConsiderationRecorded',
+      'ObligationReconciled',
+      'AuthoritiesFrozen',
+      'AcquisitionCompleted',
+      'DueDiligenceGranted',
+      'DueDiligenceRevoked',
+    ],
+  ],
+];
+
+export const V4_EVENT_DEFINITIONS: readonly EventDefinition[] = V4_LAYOUT.flatMap(([contract, names]) =>
+  definitions(V4_EVENTS, contract, names),
+);
+
 /**
  * The topic0 values published in the crew brief, computed there from the same source.
  * Pinned here because three other threads code against them: if this table ever produces a

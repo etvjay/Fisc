@@ -49,6 +49,11 @@ test('every v4 module the indexer decodes events for resolves, governance under 
     raw.contracts['FounderGovernance'],
     'the record spells the governance module FounderGovernance; it must land on the key the decoder knows',
   );
+  assert.equal(
+    deployment.contracts.AcquisitionManager,
+    raw.contracts['AcquisitionManager'],
+    'the manager is watched on v4 so its events are read rather than invisible',
+  );
   const index = addressIndex(deployment.contracts);
-  assert.equal(index.size, expected.length, 'no two modules may share an address');
+  assert.equal(index.size, expected.length + 1, 'the eleven modules plus the manager, no shared addresses');
 });

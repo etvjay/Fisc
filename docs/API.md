@@ -479,6 +479,63 @@ decoding would be a guess about what the company hashed, and the design keeps pr
 so the chain holds only the commitment. `status` is one of `proposed`, `active`, `suspended`,
 `terminated`; terminated is terminal, and terminating a participant never touches financial history.
 
+## `GET /companies/:id/acquisitions`
+
+v4's change-of-control record, folded from `AcquisitionManager`. `live` is the proposal the manager
+can still act on (anything not completed, rejected, cancelled or expired); `acquisitions` is every
+proposal for the company, oldest first. Empty on a deployment that has no manager.
+
+```json
+{
+  "companyId": "1",
+  "live": null,
+  "acquisitions": [
+    {
+      "proposalId": "1",
+      "companyId": "1",
+      "phase": "approved",
+      "terminal": false,
+      "proposer": "0xA7e2a4303BcA63eb1eD4098Ee2B1F0953b252051",
+      "acquirer": "0x1111111111111111111111111111111111111111",
+      "considerationAsset": "0x456569838f1d43009A91ebA4263147Afd7233483",
+      "considerationAmount": "200000",
+      "considerationEscrowed": true,
+      "termsHash": "0xterms…",
+      "expiresAt": "2026-12-12T09:00:00Z",
+      "approver": "0xA7e2a4303BcA63eb1eD4098Ee2B1F0953b252051",
+      "approvalEpoch": "3",
+      "previousController": null,
+      "transferEpoch": null,
+      "reconciliationHash": null,
+      "openObligations": null,
+      "inheritedMandateId": null,
+      "inheritedAgentCount": null,
+      "agentCount": null,
+      "rotationHash": null,
+      "diligenceGrants": [
+        {
+          "grantee": "0x2222222222222222222222222222222222222222",
+          "scope": "0xscope…",
+          "expiresAt": "2026-12-11T09:00:00Z",
+          "status": "granted"
+        }
+      ],
+      "updatedBlock": 5365500,
+      "transactionHash": "0xtx…"
+    }
+  ],
+  "provenance": { "source": "projection" }
+}
+```
+
+`phase` is the manager's own order — `proposed`, `approved`, `consideration`, `reconciled`, `frozen`,
+`completed`, with `rejected`, `cancelled` and `expired` terminal before completion. `terminal` is
+stored, not derived, so a caller that does not know that list can still ask whether a deal is open.
+`considerationAmount` is base units of `considerationAsset`, whose decimals are not in this record;
+`termsHash`, `scope`, `rotationHash` and the rest are `bytes32` commitments returned as hex, never
+decoded to words. Nothing here decides anything: the manager is the authority on a phase, and this
+endpoint is the projection that says what it recorded.
+
 ## `GET /companies/:id/denials`
 
 Refusals the module recorded through `recordDenial`. A status-0 refusal emits nothing by itself, so a

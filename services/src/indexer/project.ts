@@ -600,9 +600,135 @@ export function applyEvent(context: ProjectContext, event: DecodedLog, blockTime
     }
 
 
+    // v4 change of control. Each transition upserts the proposal row the `AcquisitionProposed`
+    // event created. A range that starts mid-lifecycle still records the phase it saw, with the
+    // fields it does not know left null rather than guessed.
+    case 'AcquisitionProposed':
+      upsertAcquisition(db, event, 'proposed', false, {
+        proposer: optionalText(event, 'proposer'),
+        acquirer: optionalText(event, 'acquirer'),
+        consideration_asset: optionalText(event, 'considerationAsset'),
+        consideration_amount: optionalText(event, 'considerationAmount'),
+        terms_hash: optionalText(event, 'termsHash'),
+        expires_at: optionalNumber(event, 'expiresAt'),
+      });
+      break;
+
+    case 'AcquisitionApproved':
+      upsertAcquisition(db, event, 'approved', false, {
+        approver: optionalText(event, 'approver'),
+        approval_epoch: optionalText(event, 'approvalEpoch'),
+      });
+      break;
+
+    case 'ConsiderationRecorded':
+      upsertAcquisition(db, event, 'consideration', false, {
+        consideration_asset: optionalText(event, 'asset'),
+        consideration_amount: optionalText(event, 'amount'),
+        consideration_escrowed: event.args['escrowed'] === true ? 1 : 0,
+        consideration_hash: optionalText(event, 'considerationHash'),
+      });
+      break;
+
+    case 'ObligationReconciled':
+      upsertAcquisition(db, event, 'reconciled', false, {
+        reconciliation_hash: optionalText(event, 'reconciliationHash'),
+        open_obligations: optionalText(event, 'openObligations'),
+        inherited_mandate_id: optionalText(event, 'inheritedMandateId'),
+        inherited_agent_count: optionalText(event, 'inheritedAgentCount'),
+      });
+      break;
+
+    case 'AuthoritiesFrozen':
+      upsertAcquisition(db, event, 'frozen', false, {
+        agent_count: optionalText(event, 'agentCount'),
+        rotation_hash: optionalText(event, 'rotationHash'),
+      });
+      break;
+
+    case 'AcquisitionCompleted':
+      upsertAcquisition(db, event, 'completed', true, {
+        previous_controller: optionalText(event, 'previousController'),
+        acquirer: optionalText(event, 'acquirer'),
+        approval_epoch: optionalText(event, 'approvalEpoch'),
+        transfer_epoch: optionalText(event, 'transferEpoch'),
+        reconciliation_hash: optionalText(event, 'reconciliationHash'),
+      });
+      break;
+
+    case 'AcquisitionRejected':
+    case 'AcquisitionCancelled':
+    case 'AcquisitionExpired':
+      upsertAcquisition(db, event, event.name === 'AcquisitionRejected'
+        ? 'rejected'
+        : event.name === 'AcquisitionCancelled' ? 'cancelled' : 'expired', true, {});
+      break;
+
+    case 'DueDiligenceGranted':
+    case 'DueDiligenceRevoked': {
+      const proposalId = text(event, 'proposalId');
+      const grantee = text(event, 'grantee');
+      const scope = text(event, 'scope');
+      const status = event.name === 'DueDiligenceGranted' ? 'granted' : 'revoked';
+      db.prepare(
+        `INSERT INTO acquisition_grants(proposal_id, company_id, grantee, scope, expires_at, status,
+                                        block_number, tx_hash, block_hash)
+         VALUES(?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(proposal_id, grantee, scope) DO UPDATE SET
+           expires_at = COALESCE(excluded.expires_at, acquisition_grants.expires_at),
+           status = excluded.status, block_number = excluded.block_number,
+           tx_hash = excluded.tx_hash, block_hash = excluded.block_hash`,
+      ).run(
+        proposalId,
+        text(event, 'companyId'),
+        grantee,
+        scope,
+        optionalNumber(event, 'expiresAt'),
+        status,
+        block,
+        tx,
+        hash,
+      );
+      break;
+    }
+
     default:
       break;
   }
+}
+
+/**
+ * Write one transition of an acquisition. The row is created if a range started after the
+ * proposal, so the phase is never dropped just because the earlier event is outside the window;
+ * every column the row already holds is left alone unless this event carries that field.
+ */
+function upsertAcquisition(
+  db: Db,
+  event: DecodedLog,
+  phase: string,
+  terminal: boolean,
+  columns: Record<string, string | number | null>,
+): void {
+  const proposalId = text(event, 'proposalId');
+  db.prepare(
+    `INSERT INTO acquisitions(proposal_id, company_id, phase, terminal, block_number, tx_hash, block_hash)
+     VALUES(?,?,?,?,?,?,?)
+     ON CONFLICT(proposal_id) DO NOTHING`,
+  ).run(proposalId, text(event, 'companyId'), phase, terminal ? 1 : 0,
+    event.blockNumber, event.transactionHash, event.blockHash);
+
+  const names = Object.keys(columns);
+  const assignments = ['phase = ?', 'terminal = ?', 'block_number = ?', 'tx_hash = ?', 'block_hash = ?',
+    ...names.map((name) => `${name} = ?`)];
+  db.prepare(`UPDATE acquisitions SET ${assignments.join(', ')} WHERE proposal_id = ?`).run(
+    phase,
+    terminal ? 1 : 0,
+    event.blockNumber,
+    event.transactionHash,
+    event.blockHash,
+    ...names.map((name) => columns[name] ?? null),
+    proposalId,
+  );
 }
 
 /**
@@ -619,6 +745,8 @@ export function rewind(db: Db, fromBlock: number): void {
     'DELETE FROM obligations WHERE created_block >= ?',
     'DELETE FROM settlements WHERE block_number >= ?',
     'DELETE FROM spend_counters WHERE block_number >= ?',
+    'DELETE FROM acquisitions WHERE block_number >= ?',
+    'DELETE FROM acquisition_grants WHERE block_number >= ?',
     'DELETE FROM chain_events WHERE block_number >= ?',
     'DELETE FROM indexed_blocks WHERE number >= ?',
   ];
@@ -636,6 +764,11 @@ function text(event: DecodedLog, field: string): string {
 function optionalText(event: DecodedLog, field: string): string | null {
   const value = event.args[field];
   return value === undefined || value === null ? null : String(value);
+}
+
+function optionalNumber(event: DecodedLog, field: string): number | null {
+  const value = event.args[field];
+  return value === undefined || value === null ? null : Number(String(value));
 }
 
 /** Company id for an event whose own payload carries none (`PaymentExecuted`). */

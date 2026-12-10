@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { openDatabase } from '../src/db/database.ts';
+import { SCHEMA_VERSION } from '../src/db/schema.ts';
 import {
   createKeyring,
   freshKey,
@@ -317,7 +318,7 @@ test('a schema-5 database migrates without losing a record, and reencrypt seals 
 
     const db = openDatabase(path);
     const version = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string };
-    assert.equal(version.value, '6');
+    assert.equal(version.value, String(SCHEMA_VERSION));
 
     const keyring = createKeyring(keyA);
     const store = new EvidenceStore(db, keyring);

@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { computeDistribution } from './calc.ts';
-import { V3_DEPLOYMENT_PATH, loadParticipationDeployment, readInstruments } from './chain.ts';
+import { V4_DEPLOYMENT_PATH, loadParticipationDeployment, readInstruments } from './chain.ts';
 import { DistributionLedger } from './store.ts';
 import { joinTerms, kindCode, kindOf, loadTermsFile, statusCode, statusOf, type ChainInstrument } from './terms.ts';
 import type { AssetRef } from './types.ts';
@@ -84,7 +84,7 @@ function loadInstruments(path: string): ChainInstrument[] {
 export async function run(argv: readonly string[]): Promise<void> {
   const args = parseArgs(argv);
   const companyId = BigInt(required(args, 'company'));
-  const deployment = loadParticipationDeployment(args.flags.get('deployment') ?? V3_DEPLOYMENT_PATH);
+  const deployment = loadParticipationDeployment(args.flags.get('deployment') ?? V4_DEPLOYMENT_PATH);
   const asset: AssetRef = {
     symbol: args.flags.get('symbol') ?? deployment.asset.symbol,
     address: (args.flags.get('asset') ?? deployment.asset.address) as Address,

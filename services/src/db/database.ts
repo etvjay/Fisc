@@ -71,6 +71,13 @@ function migrate(db: Db, from: number): boolean {
     `);
     return true;
   }
+  if (from === 6) {
+    // Schema 7 adds the v4 acquisition projection. The tables are created by DDL on open, so
+    // the migration only has to record the version: an existing v4 index keeps every row it
+    // already had and gains empty acquisition tables until the next backfill fills them.
+    db.prepare('UPDATE meta SET value = ? WHERE key = ?').run(String(SCHEMA_VERSION), 'schema_version');
+    return true;
+  }
   return false;
 }
 
