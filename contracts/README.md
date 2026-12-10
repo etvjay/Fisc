@@ -37,7 +37,7 @@ test/
   TimeLib.t.sol            window arithmetic against a real calendar
   invariants/              stateful fuzz handler + the four invariants
 script/
-  Deploy.s.sol             config-driven deploy
+  DeployV3.s.sol           config-driven deploy: budget gate, resumable from chain state
   Northstar.s.sol          the demo walkthrough, broadcast to a local chain
   config/chain.json        every chain-specific value
 ```
@@ -110,12 +110,28 @@ the contract, and a breach attempt is visible onchain as a failed transaction.
 
 ```bash
 cp .env.example .env      # sets CHAIN_PROFILE and the deployer key
-forge script script/Deploy.s.sol --rpc-url $RPC_URL --broadcast --verify
+forge script script/DeployV3.s.sol --rpc-url $RPC_URL --broadcast --legacy
 ```
 
-Every chain-specific value — chain id, RPC, explorer, `tUSD8` address and decimals — lives in
-`script/config/chain.json`. The deployer key is read from the env var that file names. Nothing in the
-contracts or the script assumes a particular network.
+Every chain-specific value — chain id, RPC, explorer, `tUSD8` address and decimals, and the gas price
+the budget is checked against — lives in `script/config/chain.json`. The deployer key is read from the
+env var that file names. Nothing in the contracts or the script assumes a particular network.
+
+`DeployV3` does two things a deploy script has to do before it is trusted with a wallet:
+
+- **It checks the budget before it spends anything.** The remaining work is measured by deploying it
+  into a discarded local frame, converted to native token at the configured gas price with a 20%
+  margin, and compared with what the deployer holds. A shortfall reverts
+  `InsufficientDeployBudget(deployer, balance, required, shortfall)` and no transaction is sent.
+  `DEPLOY_DRY_RUN=1` runs the check and stops.
+- **It resumes from chain state.** Modules are created at consecutive nonces in a fixed order, so each
+  has a computable address and presence is decided by reading code there. Re-running a finished
+  deployment is a no-op; re-running a partial one deploys only what is missing and finishes the wiring.
+  A set that disagrees with itself is refused rather than built on top of.
+
+`script/rehearse-deploy-v3.sh` proves both on a throwaway anvil: a drained deployer refused without
+spending a nonce, a funded one landing the whole set, a second run writing nothing, a deleted
+checkpoint still anchoring the set, and a seven-of-eleven partial deploy finished rather than repeated.
 
 ## Deliberately out of scope
 

@@ -14,7 +14,7 @@ import {EvidenceRegistry} from "../EvidenceRegistry.sol";
 import {CompanyFactory} from "../CompanyFactory.sol";
 
 /// @title SystemBootstrap
-/// @notice The one canonical way to stand up a complete v3 system.
+/// @notice The one canonical way to stand up a complete v3 system, from nothing or from part of one.
 /// @dev The factory used to `new` every module in its own constructor. That made a single deploy
 ///      transaction, and it stopped working: the embedded creation codes put the factory's initcode
 ///      over EIP-3860's 49,152-byte limit, so the chain rejected it with `max initcode size exceeded`.
@@ -24,38 +24,141 @@ import {CompanyFactory} from "../CompanyFactory.sol";
 ///      grants the factory its powers, it is bound to the original deployer, and it can run exactly
 ///      once. A factory that is never initialized can create nothing, so there is no window in which
 ///      a half-wired system accepts companies.
+///
+///      `complete` is the resumable form. Given the modules that already have code, it deploys only
+///      the missing ones and wires only what is not yet wired, so a deployment that ran out of gas
+///      half way is finished rather than repeated. Every write is conditional on the state it would
+///      overwrite, and a system that disagrees with itself is refused rather than built on top of.
 library SystemBootstrap {
+    error RegistryMismatch(address found, address expected);
+    error FactoryMismatch(string what, address found, address expected);
+    error ModuleDisagrees(string what, address onFactory, address given);
+
+    /// @notice The ten modules plus the factory, in deployment order.
+    /// @dev Deployment order is load-bearing: `DeployV3` recovers addresses from the deployer's
+    ///      nonce sequence, so this order must not be rearranged without revisiting that recovery.
+    struct Set {
+        address registry;
+        address nft;
+        address governance;
+        address agents;
+        address appointments;
+        address mandates;
+        address obligations;
+        address participants;
+        address participation;
+        address evidence;
+        address factory;
+    }
+
+    uint256 internal constant MODULE_COUNT = 10;
+
+    /// @notice Deploys the whole system from nothing.
     function deploy() internal returns (CompanyFactory factory) {
-        CompanyRegistry registry = new CompanyRegistry();
-        CompanyNFT nft = new CompanyNFT();
-        FounderGovernance governance = new FounderGovernance(registry);
-        AgentIdentity agents = new AgentIdentity();
-        AppointmentRegistry appointments = new AppointmentRegistry(registry, agents);
-        MandateRegistry mandates = new MandateRegistry(registry);
-        ObligationManager obligations = new ObligationManager(registry, appointments);
-        ParticipantRegistry participants = new ParticipantRegistry(registry);
-        ParticipationRegistry participation = new ParticipationRegistry(registry, participants);
-        EvidenceRegistry evidence = new EvidenceRegistry(registry);
+        Set memory empty;
+        return CompanyFactory(complete(empty).factory);
+    }
 
-        factory = new CompanyFactory(
-            CompanyFactory.Modules({
-                nft: address(nft),
-                registry: address(registry),
-                governance: address(governance),
-                agents: address(agents),
-                appointments: address(appointments),
-                mandates: address(mandates),
-                obligations: address(obligations),
-                participants: address(participants),
-                participation: address(participation),
-                evidence: address(evidence)
-            })
-        );
+    /// @notice Deploys whatever is missing from `known`, wires what is unwired, returns the full set.
+    /// @dev Idempotent: passing a complete, coherent set performs no state write.
+    function complete(Set memory known) internal returns (Set memory s) {
+        s = known;
+        CompanyRegistry registry;
+        if (s.registry == address(0)) {
+            registry = new CompanyRegistry();
+            s.registry = address(registry);
+        } else {
+            registry = CompanyRegistry(s.registry);
+        }
 
-        nft.bindFactory(address(factory));
-        governance.bindFactory(address(factory));
-        registry.initialize(address(factory), address(governance), address(appointments), address(mandates));
-        mandates.setAppointments(address(appointments));
-        appointments.setMandateRegistry(address(mandates));
+        if (s.nft == address(0)) s.nft = address(new CompanyNFT());
+        if (s.governance == address(0)) s.governance = address(new FounderGovernance(registry));
+        if (s.agents == address(0)) s.agents = address(new AgentIdentity());
+        if (s.appointments == address(0)) {
+            s.appointments = address(new AppointmentRegistry(registry, AgentIdentity(s.agents)));
+        }
+        if (s.mandates == address(0)) s.mandates = address(new MandateRegistry(registry));
+        if (s.obligations == address(0)) {
+            s.obligations = address(new ObligationManager(registry, AppointmentRegistry(s.appointments)));
+        }
+        if (s.participants == address(0)) s.participants = address(new ParticipantRegistry(registry));
+        if (s.participation == address(0)) {
+            s.participation = address(new ParticipationRegistry(registry, ParticipantRegistry(s.participants)));
+        }
+        if (s.evidence == address(0)) s.evidence = address(new EvidenceRegistry(registry));
+
+        if (s.factory == address(0)) {
+            CompanyFactory factory = new CompanyFactory(
+                CompanyFactory.Modules({
+                    nft: s.nft,
+                    registry: s.registry,
+                    governance: s.governance,
+                    agents: s.agents,
+                    appointments: s.appointments,
+                    mandates: s.mandates,
+                    obligations: s.obligations,
+                    participants: s.participants,
+                    participation: s.participation,
+                    evidence: s.evidence
+                })
+            );
+            s.factory = address(factory);
+        }
+
+        _wire(s);
+    }
+
+    /// @notice Number of modules (not counting the factory) that already have code.
+    function presentCount(Set memory s) internal view returns (uint256 n) {
+        if (s.registry.code.length != 0) ++n;
+        if (s.nft.code.length != 0) ++n;
+        if (s.governance.code.length != 0) ++n;
+        if (s.agents.code.length != 0) ++n;
+        if (s.appointments.code.length != 0) ++n;
+        if (s.mandates.code.length != 0) ++n;
+        if (s.obligations.code.length != 0) ++n;
+        if (s.participants.code.length != 0) ++n;
+        if (s.participation.code.length != 0) ++n;
+        if (s.evidence.code.length != 0) ++n;
+    }
+
+    /// @dev Every wiring call below is one-shot on chain, so each is guarded by a read of the value
+    ///      it would set. A value that is already set to something else means the set we were handed
+    ///      is not the set that is on chain, and wiring on top of it would produce a system whose
+    ///      immutables disagree with its registry.
+    function _wire(Set memory s) private {
+        CompanyRegistry registry = CompanyRegistry(s.registry);
+        CompanyNFT nft = CompanyNFT(s.nft);
+        FounderGovernance governance = FounderGovernance(s.governance);
+        MandateRegistry mandates = MandateRegistry(s.mandates);
+        AppointmentRegistry appointments = AppointmentRegistry(s.appointments);
+
+        if (nft.factory() == address(0)) nft.bindFactory(s.factory);
+        else if (nft.factory() != s.factory) revert FactoryMismatch("nft.factory", nft.factory(), s.factory);
+
+        if (governance.factory() == address(0)) {
+            governance.bindFactory(s.factory);
+        } else if (governance.factory() != s.factory) {
+            revert FactoryMismatch("governance.factory", governance.factory(), s.factory);
+        }
+
+        if (registry.factory() == address(0)) {
+            registry.initialize(s.factory, s.governance, s.appointments, s.mandates);
+        } else {
+            if (registry.factory() != s.factory) revert RegistryMismatch(registry.factory(), s.factory);
+            if (registry.governance() != s.governance) revert RegistryMismatch(registry.governance(), s.governance);
+        }
+
+        if (address(mandates.appointments()) == address(0)) {
+            mandates.setAppointments(s.appointments);
+        } else if (address(mandates.appointments()) != s.appointments) {
+            revert FactoryMismatch("mandates.appointments", address(mandates.appointments()), s.appointments);
+        }
+
+        if (appointments.mandateRegistry() == address(0)) {
+            appointments.setMandateRegistry(s.mandates);
+        } else if (appointments.mandateRegistry() != s.mandates) {
+            revert FactoryMismatch("appointments.mandateRegistry", appointments.mandateRegistry(), s.mandates);
+        }
     }
 }

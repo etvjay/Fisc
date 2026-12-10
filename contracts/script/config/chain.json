@@ -13,7 +13,8 @@
       "deployerAddress": "0xA7e2a4303BcA63eb1eD4098Ee2B1F0953b252051",
       "legacyTransactions": true,
       "maxLogBlockRange": 1000,
-      "evmVersion": "shanghai"
+      "evmVersion": "shanghai",
+      "gasPriceWei": 1000000000
     },
     "local-anvil": {
       "chainId": 31337,
@@ -26,7 +27,8 @@
       "deployerKeyEnv": "ANVIL_PRIVATE_KEY",
       "legacyTransactions": true,
       "maxLogBlockRange": 100000,
-      "evmVersion": "shanghai"
+      "evmVersion": "shanghai",
+      "gasPriceWei": 1000000000
     },
     "v3-aevm": {
       "chainId": 44005,
@@ -41,7 +43,8 @@
       "legacyTransactions": true,
       "maxLogBlockRange": 1000,
       "evmVersion": "shanghai",
-      "_comment": "v3 deployment profile: same chain as aevm-testnet, deployed by the v3 controller because the key for the v2 deployer is not on the deploy machine for the v1 controller."
+      "_comment": "v3 deployment profile: same chain as aevm-testnet, deployed by the v3 controller because the key for the v2 deployer is not on the deploy machine for the v1 controller.",
+      "gasPriceWei": 1000000000
     }
   }
 }

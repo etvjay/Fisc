@@ -13,6 +13,7 @@ fs_permissions = [
   { access = "read", path = "./script/config" },
   { access = "read", path = "../docs" },
   { access = "read-write", path = "./out" },
+  { access = "read-write", path = "../deployments" },
 ]
 remappings = [
   "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",

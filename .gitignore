@@ -14,3 +14,6 @@ services/.data/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+
+# local anvil rehearsal state, never a real deployment
+deployments/v3-31337.json

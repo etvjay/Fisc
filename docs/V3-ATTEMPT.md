@@ -75,13 +75,23 @@ before the attempt began.
 
 ## What a v3 would need to finish
 
-1. **A deploy script that budgets before it broadcasts**: read the deployer balance, compare with the
-   estimate, and refuse with a message instead of dying half way.
-2. **A resumable deploy keyed on what is already on chain**, not on a saved artifact. `FinishV3.s.sol`
-   in this repository is a first version of that: it reuses any module whose address already has code.
-   It needs the factory to be part of that reuse rather than assumed fresh.
-3. **Fresh gas**, roughly 0.02 tQDAY, which this project cannot obtain on this chain.
-4. Then the migration and the scenario, both already scripted.
+1. ~~**A deploy script that budgets before it broadcasts.**~~ **Done.** `DeployV3.s.sol` measures the
+   remaining work by deploying it into a discarded local frame, converts that to native token at the
+   configured gas price with a 20% margin, and reverts `InsufficientDeployBudget(deployer, balance,
+   required, shortfall)` before the first transaction. A `DEPLOY_DRY_RUN=1` run stops after the check.
+2. ~~**A resumable deploy keyed on what is already on chain.**~~ **Done.** `SystemBootstrap.complete`
+   takes the set that already has code, deploys only what is missing, wires only what is unwired, and
+   refuses a set that disagrees with itself. `DeployV3` recovers the anchor from the deployer's nonce
+   stream and identifies slot 0 by probing for `companyCount()`, so a resume works with no checkpoint
+   file at all. The factory is part of that reuse rather than assumed fresh. `FinishV3.s.sol` is kept
+   only as the record of the first attempt; `DeployV3` supersedes it.
+3. **Fresh gas**, roughly 0.02 tQDAY, which this project cannot obtain on this chain. Unchanged.
+4. Then the migration and the scenario, both already scripted. Unchanged.
+
+The rehearsal that proves 1 and 2 is `contracts/script/rehearse-deploy-v3.sh`: a throwaway anvil, a
+drained deployer that must be refused without spending a nonce, a funded deployer that lands the whole
+set, a second run that must write nothing, a deleted checkpoint that must still anchor the set, and a
+seven-of-eleven partial deploy that must be finished rather than repeated.
 
 ## The SPEC gaps that remain open
 
