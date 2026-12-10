@@ -241,6 +241,27 @@ creates both per company: treasury [`0x08EF…c3F`](https://explorer-test.qday.i
 module [`0x43cc…25b4`](https://explorer-test.qday.info/address/0x43ccC57768f3427c158595c34b974F8778E625b4).
 Machine-readable in [`deployments/aevum-testnet.json`](deployments/aevum-testnet.json).
 
+## v2: the module set the brief asks for
+
+v1 shipped nine of the twelve modules and only one of the brief's three authority classes. v2 is
+deployed beside it on the same chain and closes those gaps:
+
+| Module | What it adds |
+|---|---|
+| `FounderGovernance` | Governance is a module, not an address column. Rotating the founder is two steps and bumps the control epoch, so a lost key no longer bricks a treasury. |
+| Authority classes | Autonomous, conditional and human authorisation, decided by the contract from the mandate. The autonomous band also requires that this company has **already paid that payee**, so a hijacked agent can repeat a payee and can never pay a stranger. |
+| `ParticipationRegistry` | Typed instruments — compensation, equity reference, profit and revenue participation — with terms behind a hash and accrued entitlement preserved when one is terminated. |
+| `EvidenceRegistry` | An onchain commitment per settlement decision, denials included. `recordDenial` re-derives a refusal and reverts `DenialWouldSucceed`, so a denial cannot be forged. |
+| Limit accounting | Recipient and category caps beside the per-transaction, daily and monthly ones. Caps are mandate-scoped; spend counters are company-scoped, so a mandate revision cannot reset a running total. |
+
+Fourteen contracts, two companies with separate treasuries and execution modules, addresses and
+balances in [`deployments/aevum-testnet-v2.json`](deployments/aevum-testnet-v2.json). The deployed set
+is also what `services/` indexes and what `contracts/script/DeployV2.s.sol` reproduces.
+
+**What v2 has not done yet, stated plainly:** no settlement, no refusal and no mandate has run against
+it, so the evidence table below is v1's and stays labelled as v1's. The v2 scenario is being scripted
+and will be added with its own hashes when it has them.
+
 ## What has actually run
 
 Two companies exist on the live chain. One is the post-revocation exhibit, one is the live demo.

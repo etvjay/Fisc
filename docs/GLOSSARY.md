@@ -28,6 +28,13 @@ company can withdraw the agent's authority with one transaction.
 | **Operator** | The human or system that maintains an agent identity. Operator status is not company authority. | `AgentIdentity.operatorOf` |
 | **Appointment** | The binding of one agent identity to one company with one dedicated **execution key**. Company-scoped: the same key resolves to zero on any other company. | `AppointmentRegistry.appoint`, `isAppointed` |
 | **Execution key** | A plain EOA that submits settlements for one company and pays gas. It can only submit an approval the controller already signed; a stolen key cannot authorise anything. Distinct from the agent identity and from the controller. | `AppointmentRegistry.agentOfKey` |
+| **Authority class** | Which signature a payment needs. **Autonomous**: the execution key alone, but only at or below the mandate's autonomous limit and only to a payee this company has already paid. **Conditional**: the controller signs. **Human**: the controller signs and the obligation must have been proposed by the controller, so the agent cannot originate a large payment at all. | `MandateRegistry.AuthorityClass`, `ExecutionModule` |
+| **Autonomous limit** | The amount at or below which the execution key may authorise alone. Zero means no autonomous spending, which is the v1 behaviour. | `mandate.autonomousLimit` |
+| **Conditional limit** | The amount at or below which a controller signature is enough. Above it the payment is human authorisation and additionally requires an obligation the controller proposed. | `mandate.conditionalLimit` |
+| **Founder governance** | The governance module: it owns `controllerOf`, and rotating the founder is a two-step transfer that bumps the control epoch. Replaces v1's controller address frozen at creation. | `FounderGovernance` |
+| **Participation instrument** | A typed economic relationship with a participant: compensation, equity reference, profit participation, revenue participation. Terms stay offchain behind a hash; terminating it preserves what has already accrued. | `ParticipationRegistry` |
+| **Evidence record** | The onchain commitment for one settlement decision: the digest that was verified, the obligation, the context hash, the policy version, the decision and the authority class. Denials get one too. | `EvidenceRegistry`, `EvidenceRecorded` |
+| **Denial record** | `recordDenial`: a separate, successful transaction that re-derives a refusal onchain and writes the evidence for it. It reverts `DenialWouldSucceed`, so a denial cannot be forged. A status-0 refusal emits nothing by itself. | `ExecutionModule.recordDenial` |
 | **Mandate** | A versioned set of enforceable limits on what an agent may pay: per-transaction, daily and monthly caps in one asset, a validity window, and a lifecycle. Enforced onchain. | `MandateRegistry`, `mandateId`, `mandateVersion` |
 | **Version** (of a mandate) | A mandate's revision counter. Changing a mandate's terms creates a new version; approvals name the version they were signed under and cannot authorise a later one. | `MandateRegistry.revise` |
 | **Cap** | A spending ceiling: per-transaction, per UTC day, or per calendar month. Refusals are `PerTxCapExceeded`, `DailyCapExceeded`, `MonthlyCapExceeded`. | `MandateRegistry.consume` |
@@ -60,8 +67,9 @@ company can withdraw the agent's authority with one transaction.
 
 - "Trustless". The controller is trusted, the signer is trusted, the chain is trusted. What the design
   removes is *unbounded* authority, not trust.
-- "Autonomous agent" without qualification. An agent here cannot authorise a payment on its own; the
-  controller signs every one. The mandate bounds the damage if the agent is wrong or hijacked.
+- "Autonomous agent" without qualification. An agent may authorise a payment alone only in the narrow
+  autonomous band of a mandate, and only to a payee the company has already paid. Everything above
+  that band needs the controller's signature, and an agent never approves its own exceptional payment.
 - "Equity", "tokenised ownership", "share". The company NFT is an identity and a namespace, and it is
   soulbound precisely so that it cannot be read as a security.
 - "Audited". Nothing here has been audited. Tests and an internal review are not an audit.
