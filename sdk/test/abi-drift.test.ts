@@ -73,6 +73,8 @@ const STRUCT_SOURCE: Record<string, { contract: string; fn: string }> = {
   Evidence: { contract: 'EvidenceRegistry', fn: 'evidenceOf' },
   Mandate: { contract: 'MandateRegistry', fn: 'mandateOf' },
   Spend: { contract: 'MandateRegistry', fn: 'spendOf' },
+  Schedule: { contract: 'ObligationManager', fn: 'scheduleOf' },
+  AssetPolicy: { contract: 'MandateRegistry', fn: 'assetPolicyOf' },
   Appointment: { contract: 'AppointmentRegistry', fn: 'appointmentOf' },
 };
 

@@ -16,7 +16,7 @@ That separation is the product's claim, so it is pinned by tests rather than sta
 ## SDK
 
 ```bash
-cd sdk && pnpm install && pnpm verify     # typecheck + ABIs + 48 tests, no network, no key
+cd sdk && pnpm install && pnpm verify     # typecheck + ABIs + 64 tests, no network, no key
 ```
 
 ```ts
@@ -36,7 +36,10 @@ const prepared = fisc.prepareProposeObligation({
 // `prepared` is { to, data, value, chainId }. The caller's wallet signs it; the SDK holds no key.
 ```
 
-Amounts are `bigint` base units everywhere. `parseAmount` rejects anything that is not a plain
+Amounts are `bigint` base units everywhere; where the SDK returns an amount as its own value
+(`remainingOf`, headroom), it returns a `Money` carrying both the base units and the decimal string,
+and leaves the decimal string `null` for an asset whose decimals the deployment file does not record.
+A guessed decimal string is a payment wrong by a factor of a million that looks correct. `parseAmount` rejects anything that is not a plain
 non-negative decimal and rejects more precision than the asset allows; `formatAmount` renders base
 units back with no float in the path.
 
@@ -55,6 +58,13 @@ units back with no float in the path.
 | `settlements(companyId, toBlock?)` | decoded `PaymentSettled` | the company's `ExecutionModule` |
 | `subscribeToSettlements(companyId, fn)` | an unwatch function | `watchContractEvent` on `PaymentSettled` |
 | `authorityClass(mandateId, amount, at?)` | `Autonomous` / `Conditional` / `Human` | `MandateRegistry.authorityClass` |
+| `remainingOf(obligationId)` | what is still owed, as a `Money` (base units + exact decimal) | `ObligationManager.remainingOf` |
+| `obligationSettlements(obligationId)` | every settlement of one obligation, oldest first, with the per-slice amount reconstructed from the cumulative event | `ObligationSettled` logs |
+| `schedule(scheduleId)` / `schedules(companyId)` | a standing instruction, field for field | `scheduleOf`, `ScheduleCreated` logs |
+| `nextRunAt(scheduleId)` / `runsRemaining(scheduleId)` | the next instant a run may materialise, and how many runs the cap and window leave | `ObligationManager` |
+| `mandateAssets(mandateId, at?)` | each covered asset with its OWN caps, counters and headroom | `coveredAssets`, `assetPolicyOf`, `spendOf`, `headroomFor` |
+| `isAssetCovered(mandateId, asset)` | whether the mandate can pay in that asset at all | `MandateRegistry.isAssetCovered` |
+| `money(asset, amount)` | a `Money`: base units and, when the SDK knows the decimals, the exact decimal string | — |
 
 `obligations()` and `settlements()` read events because the contracts expose no per-company list.
 Pass `fromBlock` (the block the company was created in) or `FISC_FROM_BLOCK`; the default is `0`,

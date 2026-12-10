@@ -54,20 +54,29 @@ import {
   MANDATE_STATUS,
   OBLIGATION_STATUS,
   PARTICIPANT_STATUS,
+  SCHEDULE_STATUS,
   type Address,
   type Asset,
+  type AssetCapsInput,
+  type AssetPolicy,
   type Company,
   type ContractAddresses,
+  type CoverAssetInput,
   type CreateCompanyInput,
+  type CreateScheduleInput,
   type Evidence,
   type Instrument,
-  type Manifest,
   type Mandate,
+  type MandateAsset,
+  type Manifest,
+  type Money,
   type Obligation,
+  type ObligationSettlement,
   type ObligationStatus,
   type Participant,
   type PreparedTransaction,
   type ProposeObligationInput,
+  type Schedule,
   type Settlement,
   type Spend,
   type TreasurySnapshot,
@@ -114,6 +123,11 @@ export function formatAmount(amount: bigint, decimals: number): string {
   const fraction = abs % base;
   if (fraction === 0n) return `${sign}${whole}`;
   return `${sign}${whole}.${fraction.toString().padStart(decimals, '0').replace(/0+$/, '')}`;
+}
+
+/** Unix seconds, as every timestamp argument in these contracts is. */
+export function nowSeconds(): bigint {
+  return BigInt(Math.floor(Date.now() / 1000));
 }
 
 /**
@@ -259,6 +273,190 @@ export class FiscClient {
       logs.map((log) => this.obligation(field<bigint>((log as { args?: unknown }).args, 'obligationId', 0))),
     );
     return options.status ? obligations.filter((o) => o.status === options.status) : obligations;
+  }
+
+  /**
+   * An amount as the chain holds it AND as a person reads it. `decimal` is null for an asset
+   * whose decimals this SDK does not know, because the alternative is a guess that is wrong by
+   * six orders of magnitude and looks correct.
+   */
+  money(asset: Address, amount: bigint): Money {
+    const known = asset.toLowerCase() === this.asset.address.toLowerCase();
+    return {
+      asset,
+      decimals: known ? this.asset.decimals : null,
+      baseUnits: amount,
+      decimal: known ? formatAmount(amount, this.asset.decimals) : null,
+    };
+  }
+
+  /**
+   * What is still owed on an obligation, asked of the contract rather than derived here.
+   *
+   * This is the number a partial settlement must not exceed. It is `0` for a fully settled or
+   * a cancelled obligation, so a caller can use it as the "may I still pay this" test.
+   */
+  async remainingOf(obligationId: bigint): Promise<Money> {
+    const obligation = await this.obligation(obligationId);
+    const amount = await this.read<bigint>(this.addresses.obligations, ObligationManagerAbi, 'remainingOf', [
+      obligationId,
+    ]);
+    return this.money(obligation.asset, amount);
+  }
+
+  /**
+   * Every settlement of ONE obligation, oldest first. This is the partial-payment history: an
+   * obligation settled in slices emits `ObligationSettled` once per slice.
+   *
+   * `ObligationSettled` carries the CUMULATIVE `settledAmount`, not the slice, so the per-slice
+   * `amount` here is the difference from the previous settlement. A caller that assumed the event
+   * carried the slice would over-report a three-part payment by a factor of six.
+   */
+  async obligationSettlements(obligationId: bigint): Promise<ObligationSettlement[]> {
+    const obligation = await this.obligation(obligationId);
+    const logs = await this.events(
+      this.addresses.obligations,
+      ObligationManagerAbi,
+      'ObligationSettled',
+      { obligationId },
+    );
+    const decoded = logs
+      .map((log) => {
+        const raw = (log as { args?: unknown }).args ?? {};
+        return {
+          obligationId: field<bigint>(raw, 'obligationId', 0),
+          companyId: field<bigint>(raw, 'companyId', 1),
+          requestId: field<Hex>(raw, 'requestId', 2),
+          beneficiary: field<Address>(raw, 'beneficiary', 3),
+          asset: field<Address>(raw, 'asset', 4),
+          totalAmount: field<bigint>(raw, 'totalAmount', 5),
+          settledAmount: field<bigint>(raw, 'settledAmount', 6),
+          blockNumber: (log as { blockNumber?: bigint | null }).blockNumber ?? 0n,
+          transactionHash: (log as { transactionHash?: Hex | null }).transactionHash ?? '0x',
+          logIndex: (log as { logIndex?: number | null }).logIndex ?? 0,
+        };
+      })
+      .sort((a, b) => (a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : Number(a.blockNumber - b.blockNumber)));
+
+    let previous = 0n;
+    return decoded.map((settlement) => {
+      const amount = settlement.settledAmount - previous;
+      previous = settlement.settledAmount;
+      return {
+        ...settlement,
+        amount,
+        isFinal: settlement.settledAmount === settlement.totalAmount && settlement.totalAmount !== 0n,
+      };
+    });
+  }
+
+  // --------------------------------------------------------------- schedules
+
+  async schedule(scheduleId: bigint): Promise<Schedule> {
+    const raw = await this.read<unknown>(this.addresses.obligations, ObligationManagerAbi, 'scheduleOf', [
+      scheduleId,
+    ]);
+    const statusCode = Number(field<number | bigint>(raw, 'status', 13));
+    return {
+      scheduleId: field<bigint>(raw, 'scheduleId', 0),
+      companyId: field<bigint>(raw, 'companyId', 1),
+      beneficiary: field<Address>(raw, 'beneficiary', 2),
+      asset: field<Address>(raw, 'asset', 3),
+      amount: field<bigint>(raw, 'amount', 4),
+      category: field<Hex>(raw, 'category', 5),
+      interval: field<bigint>(raw, 'interval', 6),
+      start: field<bigint>(raw, 'start', 7),
+      end: field<bigint>(raw, 'end', 8),
+      maxRuns: Number(field<number | bigint>(raw, 'maxRuns', 9)),
+      runsDone: Number(field<number | bigint>(raw, 'runsDone', 10)),
+      lastRunAt: field<bigint>(raw, 'lastRunAt', 11),
+      createdBy: field<Address>(raw, 'createdBy', 12),
+      status: label(SCHEDULE_STATUS, statusCode),
+      statusCode,
+    };
+  }
+
+  /** Every schedule the company created, oldest first. Reads `ScheduleCreated`; `fromBlock` bounds it. */
+  async schedules(companyId: bigint): Promise<Schedule[]> {
+    const logs = await this.events(this.addresses.obligations, ObligationManagerAbi, 'ScheduleCreated', {
+      companyId,
+    });
+    const ids = [
+      ...new Set(
+        logs.map((log) => field<bigint>((log as { args?: unknown }).args, 'scheduleId', 0).toString()),
+      ),
+    ].map((id) => BigInt(id));
+    return Promise.all(ids.map((id) => this.schedule(id)));
+  }
+
+  /** The earliest instant the next run may be materialised. `0` when the schedule can never run again. */
+  async nextRunAt(scheduleId: bigint): Promise<bigint> {
+    return this.read<bigint>(this.addresses.obligations, ObligationManagerAbi, 'nextRunAt', [scheduleId]);
+  }
+
+  /** Runs still available: the smaller of what the run cap leaves and what the window leaves. */
+  async runsRemaining(scheduleId: bigint): Promise<number> {
+    const remaining = await this.read<number | bigint>(
+      this.addresses.obligations,
+      ObligationManagerAbi,
+      'runsRemaining',
+      [scheduleId],
+    );
+    return Number(remaining);
+  }
+
+  // ------------------------------------------------------------ multi-asset
+
+  /**
+   * The assets a mandate can pay in, each with its own caps and the headroom left in it.
+   *
+   * `mandate.asset` and the three caps on `Mandate` are the PRIMARY asset's. Every other asset
+   * is only visible here — a caller that read the caps off `mandateOf` and paid in a second asset
+   * would be reading the wrong cap for the money.
+   */
+  async mandateAssets(mandateId: bigint, at?: bigint): Promise<MandateAsset[]> {
+    const mandate = await this.read<unknown>(this.addresses.mandates, MandateRegistryAbi, 'mandateOf', [mandateId]);
+    const companyId = field<bigint>(mandate, 'companyId', 1);
+    const timestamp = at ?? nowSeconds();
+    const assets = await this.read<readonly Address[]>(
+      this.addresses.mandates,
+      MandateRegistryAbi,
+      'coveredAssets',
+      [mandateId],
+    );
+
+    return Promise.all(
+      assets.map(async (asset) => {
+        const [rawPolicy, rawSpend, headroom] = await Promise.all([
+          this.read<unknown>(this.addresses.mandates, MandateRegistryAbi, 'assetPolicyOf', [mandateId, asset]),
+          this.read<unknown>(this.addresses.mandates, MandateRegistryAbi, 'spendOf', [companyId, asset]),
+          this.read<unknown>(this.addresses.mandates, MandateRegistryAbi, 'headroomFor', [
+            companyId,
+            mandateId,
+            asset,
+            timestamp,
+          ]),
+        ]);
+        return {
+          asset,
+          policy: {
+            perTxCap: field<bigint>(rawPolicy, 'perTxCap', 0),
+            dailyCap: field<bigint>(rawPolicy, 'dailyCap', 1),
+            monthlyCap: field<bigint>(rawPolicy, 'monthlyCap', 2),
+            covered: field<boolean>(rawPolicy, 'covered', 3),
+          },
+          daySpent: field<bigint>(rawSpend, 'daySpent', 1),
+          monthSpent: field<bigint>(rawSpend, 'monthSpent', 3),
+          dailyHeadroom: field<bigint>(headroom, 'dailyRemaining', 0),
+          monthlyHeadroom: field<bigint>(headroom, 'monthlyRemaining', 1),
+        };
+      }),
+    );
+  }
+
+  /** Whether the mandate can pay in `asset` at all. The same question `consume` asks first. */
+  async isAssetCovered(mandateId: bigint, asset: Address): Promise<boolean> {
+    return this.read<boolean>(this.addresses.mandates, MandateRegistryAbi, 'isAssetCovered', [mandateId, asset]);
   }
 
   async treasury(companyId: bigint): Promise<TreasurySnapshot> {
@@ -549,6 +747,75 @@ export class FiscClient {
     };
   }
 
+  /**
+   * Build the controller's creation of a standing instruction.
+   *
+   * A schedule materialises obligations; it does not pay. Each run still goes through
+   * `executePayment`, so this transaction grants no payment authority the mandate did not
+   * already carry — it grants the right to KEEP ASKING, which the controller can stop with
+   * `prepareCancelSchedule`.
+   */
+  prepareCreateSchedule(input: CreateScheduleInput): PreparedTransaction {
+    if (input.interval <= 0n) throw new Error('interval must be positive');
+    if (input.maxRuns <= 0) throw new Error('maxRuns must be positive');
+    if (input.end <= input.start) throw new Error('end must be after start');
+    return {
+      to: this.addresses.obligations,
+      data: encodeFunctionData({
+        abi: ObligationManagerAbi,
+        functionName: 'createSchedule',
+        args: [
+          input.companyId,
+          input.beneficiary,
+          input.asset ?? this.asset.address,
+          input.amount,
+          input.category ?? (`0x${'00'.repeat(32)}` as Hex),
+          input.interval,
+          input.start,
+          input.end,
+          input.maxRuns,
+        ],
+      }),
+      value: 0n,
+      chainId: this.deployment.chainId,
+      description: `schedule ${input.amount} every ${input.interval}s to ${input.beneficiary}, at most ${input.maxRuns} runs`,
+    };
+  }
+
+  /**
+   * Materialise the next run of a schedule. Permissionless onchain, and deliberately so: it
+   * moves no money. The obligation it creates still has to be approved by the controller and
+   * paid through the module.
+   */
+  prepareRunSchedule(scheduleId: bigint): PreparedTransaction {
+    return {
+      to: this.addresses.obligations,
+      data: encodeFunctionData({
+        abi: ObligationManagerAbi,
+        functionName: 'runSchedule',
+        args: [scheduleId],
+      }),
+      value: 0n,
+      chainId: this.deployment.chainId,
+      description: `materialise run ${scheduleId}'s next obligation`,
+    };
+  }
+
+  /** Stop a schedule. Obligations it already created stay payable. */
+  prepareCancelSchedule(scheduleId: bigint): PreparedTransaction {
+    return {
+      to: this.addresses.obligations,
+      data: encodeFunctionData({
+        abi: ObligationManagerAbi,
+        functionName: 'cancelSchedule',
+        args: [scheduleId],
+      }),
+      value: 0n,
+      chainId: this.deployment.chainId,
+      description: `cancel schedule ${scheduleId}`,
+    };
+  }
+
   /** Build the controller's approval of a proposed obligation. */
   prepareApproveObligation(obligationId: bigint): PreparedTransaction {
     return {
@@ -586,6 +853,18 @@ export class FiscClient {
 
   async approveObligation(wallet: WalletClient, obligationId: bigint): Promise<Hex> {
     return this.send(wallet, this.prepareApproveObligation(obligationId));
+  }
+
+  async createSchedule(wallet: WalletClient, input: CreateScheduleInput): Promise<Hex> {
+    return this.send(wallet, this.prepareCreateSchedule(input));
+  }
+
+  async runSchedule(wallet: WalletClient, scheduleId: bigint): Promise<Hex> {
+    return this.send(wallet, this.prepareRunSchedule(scheduleId));
+  }
+
+  async cancelSchedule(wallet: WalletClient, scheduleId: bigint): Promise<Hex> {
+    return this.send(wallet, this.prepareCancelSchedule(scheduleId));
   }
 }
 
