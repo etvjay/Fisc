@@ -75,8 +75,15 @@
     }
   };
 
-  var requested = new URLSearchParams(location.search).get('deployment');
+  var params = new URLSearchParams(location.search);
+  var requested = params.get('deployment');
   var key = deployments[requested] ? requested : 'v1';
+
+  // `?rpc=http://127.0.0.1:8545` points the same screens at a local chain — how the decoders are
+  // rehearsed against a fresh deployment before it exists on the public one. It changes where the
+  // reads go, never what they are.
+  var rpcOverride = params.get('rpc');
+  if (rpcOverride) shared.rpc = rpcOverride;
 
   window.FISC = Object.assign({}, shared, deployments[key], {
     deployment: key,

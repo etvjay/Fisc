@@ -708,6 +708,23 @@
       .catch(function () { return []; });
   }
 
+  /* A role on chain is a bytes32 category, and the natural encoding is keccak256 of a word. The
+   * console names a role only when the hash equals the hash of one of these words, computed here
+   * rather than compared against a pasted table; anything else stays a hash. */
+  var ROLE_WORDS = ['contractor', 'employee', 'advisor', 'investor', 'supplier', 'customer', 'founder', 'director'];
+  var ROLE_BY_HASH = (function () {
+    var map = {};
+    ROLE_WORDS.forEach(function (word) {
+      map[window.FiscKeccak.keccak256(word)] = word;
+    });
+    return map;
+  })();
+
+  function roleName(hex) {
+    if (!hex) return null;
+    return ROLE_BY_HASH[String(hex).toLowerCase()] || bytes32Text(hex);
+  }
+
   /* A role on chain is a bytes32 category — keccak256("contractor") is the usual one — so it is shown
    * as text only when the bytes really are text, and as the hash otherwise. Guessing would name a
    * stranger "contractor" from a hash that is not a word. */
@@ -739,7 +756,7 @@
             companyId: A.uint(w, 1),
             account: A.address(w, 2),
             role: role,
-            roleText: bytes32Text(role),
+            roleText: roleName(role),
             consentRef: A.bytes32(w, 4),
             status: PARTICIPANT_STATUS[Number(A.uint(w, 5))] || 'None',
             createdAt: A.uint(w, 6),
@@ -969,7 +986,17 @@
     'CompanyPaused(uint256)',
     'MandateRefused(bytes4)',
     'DenialWouldSucceed()',
-    'VerificationFailed(bytes32,bytes32)'
+    'VerificationFailed(bytes32,bytes32)',
+    // v3
+    'RecipientNotAllowed(address)',
+    'CompanyClosed(uint256)',
+    'UnknownParticipant(uint256)',
+    'ParticipantTerminated(uint256)',
+    'UnknownObligation(uint256)',
+    'TreasuryUnderfunded(uint256,uint256)',
+    'NotAgent(uint256)',
+    'ZeroBeneficiary()',
+    'ZeroAmount()'
   ];
 
   var ERROR_BY_SELECTOR = {};
@@ -1170,6 +1197,7 @@
     nameOfSelector: nameOfSelector,
     readAllowlist: readAllowlist,
     bytes32Text: bytes32Text,
+    roleName: roleName,
     readPaidCount: readPaidCount,
     totalSettled: totalSettled,
     signatures: S

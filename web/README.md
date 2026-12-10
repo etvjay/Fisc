@@ -9,13 +9,18 @@ It reads QDay Aevum testnet (chain `44005`) over JSON-RPC from one of two record
 |---|---|---|
 | (none) | v1, `deployments/aevum-testnet.json` | `?company=1` is the revoked exhibit, else company 2 (live at v1) |
 | `?deployment=v2` | v2, `deployments/aevum-testnet-v2.json` | `?company=1` is company 1 on v2, else company 2 |
-| `?deployment=v3` | v3, `deployments/aevum-testnet-v3.json` | reads nothing until that file's addresses are copied into `js/config.js`; the screen says so |
+| `?deployment=v3` | v3 — not deployed; see `docs/V3-ATTEMPT.md` | reads nothing and says so, rather than reading a guessed address |
 
 v1 is left exactly as it was recorded and is the exhibit the first build was verified against. v2 adds
-governance, authority classes, a participation registry and the evidence registry. v3 closes the SPEC's
-domain model: a participant entity, obligations carrying `totalAmount`/`settledAmount`/`termsHash`/
-`dueDate` and a `Funded` state, appointments carrying their own id, mandate link and expiry, a company
-lifecycle, a mandate recipient allowlist, and evidence gaining `actor` and `storageRef`.
+governance, authority classes, a participation registry and the evidence registry, and **v2 is what
+ships**.
+
+v3 closes the SPEC's domain model — a participant entity, obligations carrying `totalAmount`/
+`settledAmount`/`termsHash`/`dueDate` and a `Funded` state, appointments carrying their own id, mandate
+link and expiry, a company lifecycle, a mandate recipient allowlist, and evidence gaining `actor` and
+`storageRef`. **There is no live v3 deployment** (`docs/V3-ATTEMPT.md` records why the attempt stopped),
+so `?deployment=v3` reads nothing. The decoders are written and were exercised against a real v3
+contract set deployed on a local anvil chain, not against Aevum; that is what `?rpc=` is for.
 
 The screens read whichever layout the manifest names and say on screen when a module does not exist on
 that deployment, or — for v3 before it is deployed — when there is no address to read at all.
@@ -60,6 +65,17 @@ Every figure is a read. Nothing on any screen is a constant in the code.
 
 **Provenance is printed on every screen** — block number, chain time, and whether the Company API or
 the chain answered. A number without its provenance is a claim, so it is not printed without it.
+
+## Reading v3 without a v3 deployment
+
+Point the same screens at any chain that has the v3 set:
+
+```bash
+?deployment=v3&rpc=http://127.0.0.1:8545
+```
+
+`?rpc=` changes where the reads go, never what they are. With v3 addresses unrecorded in `js/config.js`
+the screens say there is no address to read rather than calling a guessed one.
 
 ## The Company API
 

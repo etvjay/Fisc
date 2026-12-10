@@ -30,7 +30,7 @@
       return 'refused: ' + U.units(o.amount) + ' exceeds the ' + U.units(state.headroom.dailyRemaining) +
         ' remaining today (DailyCapExceeded)';
     }
-    if (o.status === 'Approved') {
+    if (o.status === 'Approved' || o.status === 'Funded') {
       if (o.preview && o.preview.ok === false && o.preview.reason) {
         return 'refused by the contract\'s own preview: ' + gateName(o.preview.reason) +
           ' (previewConsume on mandate ' + (m ? m.mandateId : '—') + ')';
@@ -41,7 +41,8 @@
       }
       return 'settleable — approved, inside every cap, waiting for a signed approval';
     }
-    return 'not approved yet — a controller must approve before any approval can be signed';
+    if (o.status === 'Proposed') return 'not approved yet — a controller must approve before any approval can be signed';
+    return 'not settleable in status ' + o.status;
   }
 
   /* A due date of zero means the obligation carries no date, not 1970: the struct defaults it to 0 and
@@ -94,7 +95,7 @@
     var totals = { open: 0n, settled: 0n, openCount: 0, settledCount: 0 };
     rows.forEach(function (o) {
       if (o.status === 'Settled') { totals.settled += o.amount; totals.settledCount++; }
-      else if (o.status === 'Approved' || o.status === 'Proposed') { totals.open += o.amount; totals.openCount++; }
+      else if (o.status === 'Approved' || o.status === 'Proposed' || o.status === 'Funded') { totals.open += o.amount; totals.openCount++; }
     });
 
     var html = '';
@@ -106,7 +107,7 @@
     html += '<div class="grid g3">';
     html += '<div class="card"><h2>Outstanding</h2><div class="big">' +
       U.formatUnits(totals.open, co.asset.decimals) + '<small>' + sym + '</small></div>' +
-      '<div class="sub">' + totals.openCount + ' proposed or approved</div></div>';
+      '<div class="sub">' + totals.openCount + ' proposed, approved or funded</div></div>';
     html += '<div class="card"><h2>Settled</h2><div class="big">' +
       U.formatUnits(totals.settled, co.asset.decimals) + '<small>' + sym + '</small></div>' +
       '<div class="sub">' + totals.settledCount + ' settled obligation' + (totals.settledCount === 1 ? '' : 's') + '</div></div>';

@@ -65,7 +65,7 @@
       case 'AppointmentMandateUpdated': return 'appointment #' + a.appointmentId + ' → mandate #' + a.mandateId + ' v' + a.mandateVersion;
       case 'ObligationFunded': return '#' + a.obligationId + ' · treasury held ' + U.units(a.available) + ' ' + U.escapeHtml(sym) + ' when the attestation was made';
       case 'ParticipantRegistered': return '#' + a.participantId + ' · ' + U.shortAddress(a.account) +
-        ' · role ' + (window.FiscChain.bytes32Text(a.role) || U.shortHash(a.role));
+        ' · role ' + (window.FiscChain.roleName(a.role) || U.shortHash(a.role));
       case 'ParticipantStatusChanged': return '#' + a.participantId + ' → ' + a.status;
       case 'ParticipantConsentSet': return '#' + a.participantId + ' · consent ' + U.shortHash(a.consentRef);
       case 'RecipientAllowedSet': return 'mandate #' + a.mandateId + ' · ' + U.shortAddress(a.recipient) + (a.allowed ? ' allowed' : ' removed');
