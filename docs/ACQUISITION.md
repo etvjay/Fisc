@@ -50,6 +50,13 @@ The governance module now consults the manager at acceptance, through
 | None | recovery rotation is allowed and marked |
 | Control already moved to the acquirer | a later rotation is a recovery again, and marked |
 
+The one dead end the gate creates is bounded and intentional. While an approved deal is live, a
+compromised seller key must not be able to hand control to a third party and strand an acquirer who may
+already have escrowed consideration — so the seller cannot rotate around the deal. The gate ends at the
+proposal's expiry, because `approvedAcquirerOf` answers zero once the deal has expired, so a seller who
+lost their key is delayed by the deal's expiry rather than blocked forever. Both ends are pinned by
+`test_approved_acquisition_blocks_rotation_until_it_expires`.
+
 The gate is deliberately conditional. Demanding an approved acquisition on every rotation would mean
 a founder who lost a key could never recover the company — the exact failure two-step rotation exists
 to prevent — and it would buy no security, because a compromised founder key can already approve an

@@ -399,6 +399,44 @@ contract AcquisitionTest is BaseTest {
         assertEq(uint256(acquisition.phaseOf(proposalId)), uint256(PROPOSED), "proposal unchanged");
     }
 
+    /// @notice The gate's dead end is bounded, and this pins the bound. While an approved deal is in
+    ///         flight the seller cannot hand control to a third party — that is the point, since the
+    ///         acquirer may already have escrowed consideration. Past the proposal's expiry the
+    ///         approval lapses, so a seller who lost their key is never permanently stuck.
+    function test_approved_acquisition_blocks_rotation_until_it_expires() public {
+        uint64 acqExpiry = uint64(block.timestamp + 5 days);
+        vm.prank(controllerA);
+        proposalId = acquisition.propose(companyA, buyer, address(usd), 50e6, termsHash, acqExpiry);
+        vm.prank(controllerA);
+        acquisition.approve(companyA);
+
+        address interloper = makeAddr("interloper");
+        vm.prank(controllerA);
+        governance.proposeFounder(companyA, interloper);
+        vm.warp(block.timestamp + governance.DEFAULT_PROPOSE_DELAY() + 1);
+
+        assertEq(acquisition.approvedAcquirerOf(companyA), buyer, "the deal is live");
+        vm.prank(interloper);
+        vm.expectRevert(
+            abi.encodeWithSelector(FounderGovernance.AcquisitionNomineeMismatch.selector, companyA, interloper, buyer)
+        );
+        governance.acceptFounder(companyA);
+
+        vm.warp(acqExpiry + 1);
+        assertEq(acquisition.approvedAcquirerOf(companyA), address(0), "expiry bounds the gate");
+
+        vm.recordLogs();
+        vm.prank(interloper);
+        governance.acceptFounder(companyA);
+
+        assertEq(registry.controllerOf(companyA), interloper, "recovery is open once the window closes");
+        assertEq(
+            _countEvent(keccak256("ControlChangeOutsideAcquisition(uint256,address,address)")),
+            1,
+            "and it is marked as outside the acquisition"
+        );
+    }
+
     /// @notice The predicate is consulted, not merely available: with an approved acquisition naming
     ///         the buyer, the buyer's acceptance is the one that lands.
     function test_governance_accepts_the_named_acquirer() public {

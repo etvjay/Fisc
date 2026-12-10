@@ -220,6 +220,13 @@ contract FounderGovernance is ICompanyGovernance {
     ///      pending one — the rotation is a recovery and is allowed, marked by
     ///      `ControlChangeOutsideAcquisition`. Once control has already moved to the acquirer, the gate
     ///      has done its work and a later rotation is a recovery again rather than a dead end.
+    ///
+    ///      The remaining dead end is bounded, and deliberately so: while an approved deal is live, a
+    ///      compromised seller key must not be able to hand control to a third party and strand an
+    ///      acquirer who may already have escrowed consideration. It ends at `p.expiresAt`, because
+    ///      `approvedAcquirerOf` answers zero once the proposal has expired — so a seller who lost
+    ///      their key is delayed by the deal's expiry, never blocked forever. The bound is pinned by
+    ///      `test_approved_acquisition_blocks_rotation_until_it_expires`.
     function _requireAcquisitionPath(uint256 companyId, address previous, address nominee) private view returns (bool) {
         AcquisitionManager manager = acquisition;
         if (address(manager) == address(0)) return false;
