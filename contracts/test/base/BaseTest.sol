@@ -4,6 +4,7 @@ pragma solidity ^0.8.24;
 import {Test} from "forge-std/Test.sol";
 
 import {CompanyFactory} from "../../src/CompanyFactory.sol";
+import {SystemBootstrap} from "../../src/libraries/SystemBootstrap.sol";
 import {CompanyRegistry} from "../../src/CompanyRegistry.sol";
 import {CompanyNFT} from "../../src/CompanyNFT.sol";
 import {CompanyTreasury} from "../../src/CompanyTreasury.sol";
@@ -12,6 +13,9 @@ import {AppointmentRegistry} from "../../src/AppointmentRegistry.sol";
 import {MandateRegistry} from "../../src/MandateRegistry.sol";
 import {ObligationManager} from "../../src/ObligationManager.sol";
 import {ExecutionModule} from "../../src/ExecutionModule.sol";
+import {FounderGovernance} from "../../src/FounderGovernance.sol";
+import {ParticipationRegistry} from "../../src/ParticipationRegistry.sol";
+import {EvidenceRegistry} from "../../src/EvidenceRegistry.sol";
 import {PaymentApprovalLib} from "../../src/libraries/PaymentApprovalLib.sol";
 import {TimeLib} from "../../src/libraries/TimeLib.sol";
 import {MockERC20} from "../mocks/MockERC20.sol";
@@ -25,6 +29,9 @@ abstract contract BaseTest is Test {
     AppointmentRegistry internal appointments;
     MandateRegistry internal mandates;
     ObligationManager internal obligations;
+    FounderGovernance internal governance;
+    ParticipationRegistry internal participation;
+    EvidenceRegistry internal evidence;
 
     MockERC20 internal usd;
 
@@ -71,13 +78,16 @@ abstract contract BaseTest is Test {
         controllerA = vm.addr(controllerAKey);
         controllerB = vm.addr(controllerBKey);
 
-        factory = new CompanyFactory();
+        factory = SystemBootstrap.deploy();
         registry = factory.registry();
         nft = factory.nft();
         agents = factory.agents();
         appointments = factory.appointments();
         mandates = factory.mandates();
         obligations = factory.obligations();
+        governance = factory.governance();
+        participation = factory.participation();
+        evidence = factory.evidence();
 
         usd = new MockERC20("tUSD8", "tUSD8", 6);
 
@@ -135,6 +145,7 @@ abstract contract BaseTest is Test {
             recipient: recipient,
             asset: address(usd),
             amount: amount,
+            category: bytes32(0),
             mandateId: mandateA,
             mandateVersion: mandates.mandateOf(mandateA).version,
             nonce: _nextNonce(),

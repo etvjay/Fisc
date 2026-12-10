@@ -8,6 +8,6 @@ Everything below is vendored into `lib/`, so a clean clone builds with no networ
 | solc | 0.8.24 | pinned in `foundry.toml` |
 | forge-std | pinned source copy | vendored from forge-std at project init |
 | OpenZeppelin Contracts | v5.1.0 | commit `69c8def5f222ff96f2b5beff05dfba996368aa79` |
-| EVM version | cancun | `foundry.toml` |
+| EVM version | shanghai | `foundry.toml` (`evm_version`), gated by `script/check-opcodes.py` |
 
 Install Foundry: `curl -L https://foundry.paradigm.xyz | bash && foundryup`

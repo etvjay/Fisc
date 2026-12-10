@@ -9,9 +9,9 @@ import {PaymentApprovalLib} from "../src/libraries/PaymentApprovalLib.sol";
 contract MetaTest is BaseTest {
     /// @dev The canonical type string, written literally. If someone edits the struct in
     ///      PaymentApprovalLib without meaning to break clients, this test fails first.
-    string internal constant CANONICAL = "PaymentApproval(uint256 companyId,uint256 controlVersion,address treasury,bytes32 requestId,"
-        "uint256 obligationId,address recipient,address asset,uint256 amount,uint256 mandateId,"
-        "uint256 mandateVersion,uint256 nonce,uint256 deadline)";
+    string internal constant CANONICAL = "PaymentApproval(uint256 companyId,address treasury,uint256 obligationId,"
+        "bytes32 requestId,address recipient,address asset,uint256 amount,bytes32 category,uint256 mandateId,"
+        "uint256 mandateVersion,uint256 controlVersion,uint256 nonce,uint256 deadline)";
 
     function test_payment_approval_typehash_is_frozen() public pure {
         assertEq(PaymentApprovalLib.PAYMENT_APPROVAL_TYPEHASH, keccak256(bytes(CANONICAL)));

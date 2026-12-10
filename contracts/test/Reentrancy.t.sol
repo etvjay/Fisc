@@ -71,6 +71,7 @@ contract ReentrancyTest is BaseTest {
             recipient: contractor,
             asset: address(evil),
             amount: 15e6,
+            category: bytes32(0),
             mandateId: mandateC,
             mandateVersion: mandates.mandateOf(mandateC).version,
             nonce: _nextNonce(),
