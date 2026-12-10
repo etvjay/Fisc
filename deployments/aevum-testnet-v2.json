@@ -30,13 +30,33 @@
       "treasury": "0xc059471FB94064817899d5C68b3c53d424A267b5",
       "executionModule": "0x324119CF3e80032724A8548CFbB4b3A2aDd71395",
       "treasuryBalance": "150000",
-      "treasuryFunded": "600000"
+      "treasuryFunded": "600000",
+      "mandateId": "1",
+      "mandateStatus": "revoked",
+      "isHalted": true,
+      "perTxCap": "250000",
+      "dailyCap": "600000",
+      "monthlyCap": "600000",
+      "autonomousLimit": "100000",
+      "conditionalLimit": "250000",
+      "controlVersion": 4
     },
     "2": {
       "treasury": "0xE87BF18761cc920A24Af956e7E97Ab5fafe34DF7",
       "executionModule": "0x7dd9037324858d3f2de2966af32BcC60474fB31c",
       "treasuryBalance": "400000",
-      "treasuryFunded": "400000"
+      "treasuryFunded": "400000",
+      "mandateId": "2",
+      "mandateStatus": "active",
+      "isHalted": false,
+      "perTxCap": "150000",
+      "dailyCap": "400000",
+      "monthlyCap": "400000",
+      "autonomousLimit": "50000",
+      "conditionalLimit": "150000",
+      "controlVersion": 3,
+      "agentId": "2",
+      "note": "live v2 company with an active mandate; obligations empty, nothing settled"
     }
   },
   "fundingNote": "1.0 tUSD8 is the entire movable supply: 0.6 to company 1 and 0.4 to company 2. tUSD8 is not mintable by this project (masterMinter 0x4d4b7031, owner 0x94ef5dB1 are external) and the faucet is exhausted.",

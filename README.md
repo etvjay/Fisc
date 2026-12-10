@@ -287,6 +287,10 @@ re-derives the refusal onchain and reverts `DenialWouldSucceed` if the payment w
 settled. After five records (three allowed, two denied) the company is halted, `controlVersion` is 4,
 the treasury holds 150,000 and the payee has been paid 450,000.
 
+Company 2 carries an active mandate (per-transaction 150,000, autonomous band 50,000, treasury
+400,000) with no obligations yet, so the console's v2 view opens on a live company rather than a halted
+one.
+
 **The known defect still stands and is not hidden by the above.** A payee the company has never paid
 cannot be paid an amount *inside* the autonomous band at all: the class says autonomous while the
 payee rule says established-payee-only, so neither key succeeds. The demo therefore opened with a
