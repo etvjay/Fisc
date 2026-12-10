@@ -11,6 +11,7 @@ import {ObligationManager} from "../ObligationManager.sol";
 import {ParticipantRegistry} from "../ParticipantRegistry.sol";
 import {ParticipationRegistry} from "../ParticipationRegistry.sol";
 import {EvidenceRegistry} from "../EvidenceRegistry.sol";
+import {AcquisitionManager} from "../AcquisitionManager.sol";
 import {CompanyFactory} from "../CompanyFactory.sol";
 
 /// @title SystemBootstrap
@@ -34,9 +35,13 @@ library SystemBootstrap {
     error FactoryMismatch(string what, address found, address expected);
     error ModuleDisagrees(string what, address onFactory, address given);
 
-    /// @notice The ten modules plus the factory, in deployment order.
+    /// @notice The ten original modules, then the factory, then the acquisition manager.
     /// @dev Deployment order is load-bearing: `DeployV3` recovers addresses from the deployer's
     ///      nonce sequence, so this order must not be rearranged without revisiting that recovery.
+    ///      `acquisition` is appended after the factory rather than inserted before it, so an
+    ///      eleven-slot set deployed before this module existed keeps every slot at the same nonce
+    ///      and is finished by deploying one more contract instead of being re-read as a
+    ///      different set.
     struct Set {
         address registry;
         address nft;
@@ -49,9 +54,10 @@ library SystemBootstrap {
         address participation;
         address evidence;
         address factory;
+        address acquisition;
     }
 
-    uint256 internal constant MODULE_COUNT = 10;
+    uint256 internal constant MODULE_COUNT = 11;
 
     /// @notice Deploys the whole system from nothing.
     function deploy() internal returns (CompanyFactory factory) {
@@ -105,6 +111,19 @@ library SystemBootstrap {
             s.factory = address(factory);
         }
 
+        // Appended after the factory on purpose; see the struct comment. It reads the modules it
+        // depends on and needs no wiring call of its own.
+        if (s.acquisition == address(0)) {
+            s.acquisition = address(
+                new AcquisitionManager(
+                    registry,
+                    AppointmentRegistry(s.appointments),
+                    MandateRegistry(s.mandates),
+                    ObligationManager(s.obligations)
+                )
+            );
+        }
+
         _wire(s);
     }
 
@@ -120,6 +139,7 @@ library SystemBootstrap {
         if (s.participants.code.length != 0) ++n;
         if (s.participation.code.length != 0) ++n;
         if (s.evidence.code.length != 0) ++n;
+        if (s.acquisition.code.length != 0) ++n;
     }
 
     /// @dev Every wiring call below is one-shot on chain, so each is guarded by a read of the value
@@ -159,6 +179,14 @@ library SystemBootstrap {
             appointments.setMandateRegistry(s.mandates);
         } else if (appointments.mandateRegistry() != s.mandates) {
             revert FactoryMismatch("appointments.mandateRegistry", appointments.mandateRegistry(), s.mandates);
+        }
+
+        // Governance consults the acquisition workflow at acceptance. Bound once, after both exist,
+        // and only when a module was supplied, so an older set without one keeps working.
+        if (s.acquisition != address(0)) {
+            address bound = address(governance.acquisition());
+            if (bound == address(0)) governance.bindAcquisition(s.acquisition);
+            else if (bound != s.acquisition) revert FactoryMismatch("governance.acquisition", bound, s.acquisition);
         }
     }
 }

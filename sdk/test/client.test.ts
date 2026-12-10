@@ -1,6 +1,6 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { decodeFunctionData, type Hex } from 'viem';
+import { decodeFunctionData, getAddress, type Hex } from 'viem';
 import { ABIS } from '../src/abi/index.ts';
 import { FiscClient, formatAmount, parseAmount, requestIdFor } from '../src/client.ts';
 import { loadDeployment } from '../src/deployment.ts';
@@ -96,6 +96,27 @@ function handlers(overrides: Record<string, (args: readonly unknown[]) => unknow
     'MandateRegistry.headroom': () => ({ dailyRemaining: 3_750_000n, monthlyRemaining: 3_750_000n }),
     'MandateRegistry.isHalted': () => false,
     'CompanyTreasury.balanceOf': () => 250_000n,
+    'FounderGovernance.controllerOf': () => company2.controller,
+    'FounderGovernance.acquisition': () => ACQUISITION,
+    'FounderGovernance.timelockOf': () => ({ proposeDelay: 172_800n, proposalWindow: 604_800n }),
+    'FounderGovernance.pendingTransferOf': () => ({
+      nominee: BUYER,
+      proposedAt: 1_760_000_000n,
+      readyAt: 1_760_172_800n,
+      expiresAt: 1_760_777_600n,
+    }),
+    'AcquisitionManager.proposalOf': () => proposal,
+    'AcquisitionManager.liveProposalOf': () => 1n,
+    'AcquisitionManager.approvedAcquirerOf': () => BUYER,
+    'AcquisitionManager.openObligationsHash': () => ({ hash: `0x${'ee'.repeat(32)}`, openCount: 2n }),
+    'AcquisitionManager.dueDiligenceGrant': () => ({
+      grantee: BUYER,
+      scope: `0x${'aa'.repeat(32)}`,
+      grantedAt: 1_760_000_000n,
+      expiresAt: 1_760_600_000n,
+      revoked: false,
+      exists: true,
+    }),
     'EvidenceRegistry.evidenceOfCompany': () => [],
     'EvidenceRegistry.evidenceOf': (args: readonly unknown[]) =>
       args[0] === EVIDENCE_DIGEST
@@ -135,8 +156,39 @@ function handlers(overrides: Record<string, (args: readonly unknown[]) => unknow
   };
 }
 
+const ACQUISITION = getAddress('0x000000000000000000000000000000000000ac0f');
+const BUYER = getAddress('0x000000000000000000000000000000000000b0b0');
+
+/** One approved acquisition, as the contracts would report it. */
+const proposal = {
+  proposalId: 1n,
+  companyId: 2n,
+  proposer: company2.controller,
+  acquirer: BUYER,
+  considerationAsset: deployment.asset.address,
+  considerationAmount: 50_000_000n,
+  termsHash: `0x${'cc'.repeat(32)}`,
+  proposedAt: 1_760_000_000n,
+  expiresAt: 1_760_600_000n,
+  phase: 3,
+  approvalEpoch: 3n,
+  transferEpoch: 0n,
+  considerationEscrowed: true,
+  considerationHash: `0x${'dd'.repeat(32)}`,
+  reconciliationHash: `0x${'ee'.repeat(32)}`,
+  reconciledObligations: 2n,
+  inheritedMandateId: 7n,
+  inheritedMandateVersion: 1n,
+  inheritedAgentCount: 1n,
+  reconciledAt: 1_760_000_500n,
+  authoritiesFrozenAt: 0n,
+  rotationHash: ZERO,
+};
+
 const addresses = {
   CompanyRegistry: deployment.contracts.registry,
+  FounderGovernance: deployment.contracts.governance,
+  AcquisitionManager: ACQUISITION,
   CompanyNFT: deployment.contracts.nft,
   ObligationManager: deployment.contracts.obligations,
   MandateRegistry: deployment.contracts.mandates,
@@ -338,4 +390,101 @@ test('an Obligation is assignable only when every ABI field is present', () => {
     settledAt: 0n,
   };
   assert.equal(sample.statusCode, 1);
+});
+
+describe('the client speaks the rotation and acquisition lifecycle', () => {
+  test('governance(): controller, timelock and the pending rotation resolved, not recomputed', async () => {
+    const governance = await client().governance(2n);
+
+    assert.equal(governance.controller, company2.controller);
+    assert.equal(governance.acquisition, ACQUISITION);
+    assert.equal(governance.timelock.proposeDelay, 172_800n);
+    assert.equal(governance.pending?.nominee, BUYER);
+    // The proposal carries its own window; the client reports it rather than deriving it.
+    assert.equal(governance.pending?.readyAt, 1_760_172_800n);
+    assert.equal(governance.pending?.expiresAt, 1_760_777_600n);
+    assert.equal(typeof governance.pending?.matured, 'boolean');
+    assert.equal(governance.pending?.expired, true);
+  });
+
+  test('acquisition(): the approved acquirer, the proposal, and the obligation commitment', async () => {
+    const state = await client().acquisition(2n);
+
+    assert.equal(state.manager, ACQUISITION);
+    assert.equal(state.liveProposalId, 1n);
+    assert.equal(state.approvedAcquirer, BUYER);
+    assert.equal(state.proposal?.acquirer, BUYER);
+    assert.equal(state.proposal?.phase, 'Approved');
+    assert.equal(state.proposal?.approvalEpoch, 3n);
+    assert.equal(state.proposal?.inheritedMandateId, 7n);
+    assert.equal(state.openObligations.count, 2n);
+  });
+
+  test('amounts are base units and a decimal string, and neither can pass for the other', async () => {
+    const { proposal: p } = await client().acquisition(2n);
+    assert.equal(typeof p?.consideration.baseUnits, 'bigint');
+    assert.equal(p?.consideration.baseUnits, 50_000_000n);
+    assert.equal(typeof p?.consideration.decimal, 'string');
+    // 6 decimals: 50 whole tokens, not 50 million and not 5e7 as a float.
+    assert.equal(p?.consideration.decimal, '50');
+  });
+
+  test('dueDiligence(): a live scope is reported with its window; no grant is null', async () => {
+    const grant = await client().dueDiligence(1n, BUYER, `0x${'aa'.repeat(32)}` as Hex);
+    assert.equal(grant?.grantee, BUYER);
+    assert.equal(grant?.revoked, false);
+
+    const missing = await client({
+      'AcquisitionManager.dueDiligenceGrant': () => ({
+        grantee: '0x0000000000000000000000000000000000000000',
+        scope: ZERO,
+        grantedAt: 0n,
+        expiresAt: 0n,
+        revoked: false,
+        exists: false,
+      }),
+    }).dueDiligence(1n, BUYER, `0x${'aa'.repeat(32)}` as Hex);
+    assert.equal(missing, null);
+  });
+
+  test('prepareProposeAcquisition targets the manager discovered through governance', async () => {
+    const prepared = await client().prepareProposeAcquisition({
+      companyId: 2n,
+      acquirer: BUYER,
+      considerationAmount: 50_000_000n,
+      termsHash: `0x${'cc'.repeat(32)}` as Hex,
+      expiresAt: 1_760_600_000n,
+    });
+
+    assert.equal(prepared.to, ACQUISITION);
+    const decoded = decodeFunctionData({ abi: ABIS.AcquisitionManager, data: prepared.data });
+    assert.equal(decoded.functionName, 'propose');
+    const args = decoded.args as readonly unknown[];
+    assert.equal(args[0], 2n);
+    assert.equal(args[3], 50_000_000n);
+    // The description carries both forms, so a reader cannot misread the magnitude.
+    assert.match(prepared.description, /50 \(50000000 base units\)/);
+  });
+
+  test('the rotation and acquisition steps encode their own contract calls', async () => {
+    const c = client();
+
+    const propose = decodeFunctionData({ abi: ABIS.FounderGovernance, data: c.prepareProposeFounder(2n, BUYER).data });
+    assert.equal(propose.functionName, 'proposeFounder');
+    assert.deepEqual(propose.args, [2n, BUYER]);
+
+    const accept = decodeFunctionData({ abi: ABIS.FounderGovernance, data: c.prepareAcceptFounder(2n).data });
+    assert.equal(accept.functionName, 'acceptFounder');
+
+    const freeze = decodeFunctionData({ abi: ABIS.AcquisitionManager, data: (await c.prepareFreezeAuthorities(2n)).data });
+    assert.equal(freeze.functionName, 'freezeAuthorities');
+
+    const complete = decodeFunctionData({ abi: ABIS.AcquisitionManager, data: (await c.prepareCompleteAcquisition(2n)).data });
+    assert.equal(complete.functionName, 'complete');
+  });
+
+  test('a deployment with no acquisition manager fails loudly instead of guessing an address', async () => {
+    const none = client({ 'FounderGovernance.acquisition': () => '0x0000000000000000000000000000000000000000' });
+    await assert.rejects(() => none.acquisition(2n), /no acquisition manager bound/);
+  });
 });

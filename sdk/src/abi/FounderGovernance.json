@@ -12,6 +12,32 @@
   },
   {
     "type": "error",
+    "name": "AcquisitionAlreadyBound",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "AcquisitionNomineeMismatch",
+    "inputs": [
+      {
+        "name": "companyId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "nominee",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "approvedAcquirer",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "FactoryAlreadyBound",
     "inputs": []
   },
@@ -134,6 +160,44 @@
   },
   {
     "type": "event",
+    "name": "AcquisitionBound",
+    "inputs": [
+      {
+        "name": "acquisition",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "ControlChangeOutsideAcquisition",
+    "inputs": [
+      {
+        "name": "companyId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "from",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "to",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "FounderTransferCancelled",
     "inputs": [
       {
@@ -246,6 +310,32 @@
         "name": "companyId",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "acquisition",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "contract AcquisitionManager"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "bindAcquisition",
+    "inputs": [
+      {
+        "name": "acquisition_",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "outputs": [],

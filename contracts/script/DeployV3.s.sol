@@ -5,6 +5,7 @@ import {Script, console2} from "forge-std/Script.sol";
 import {CompanyFactory} from "../src/CompanyFactory.sol";
 import {CompanyRegistry} from "../src/CompanyRegistry.sol";
 import {SystemBootstrap} from "../src/libraries/SystemBootstrap.sol";
+import {AcquisitionManager} from "../src/AcquisitionManager.sol";
 
 /// @title DeployV3
 /// @notice Deploys the v3 set, or finishes one that already started, and creates the configured companies.
@@ -37,8 +38,9 @@ contract DeployV3 is Script {
     uint256 internal constant MAX_COMPANIES = 16;
     uint256 internal constant BUDGET_MARGIN_BPS = 12_000;
     uint256 internal constant TX_INTRINSIC = 21_000;
-    uint256 internal constant SLOTS = 11; // ten modules, then the factory
-    uint256 internal constant WIRING_CALLS = 5;
+    uint256 internal constant SLOTS = 12; // ten modules, the factory, then the acquisition manager
+    uint256 internal constant FACTORY_SLOT = 10;
+    uint256 internal constant WIRING_CALLS = 6;
 
     struct Cfg {
         string profile;
@@ -217,7 +219,8 @@ contract DeployV3 is Script {
         if (i == 7) return _keyAddress(json, ".participants");
         if (i == 8) return _keyAddress(json, ".participation");
         if (i == 9) return _keyAddress(json, ".evidence");
-        return _keyAddress(json, ".factory");
+        if (i == FACTORY_SLOT) return _keyAddress(json, ".factory");
+        return _keyAddress(json, ".acquisition");
     }
 
     function _keyAddress(string memory json, string memory key) private view returns (address) {
@@ -273,7 +276,9 @@ contract DeployV3 is Script {
         if (landed != 0 && !_isPrefix(present, landed)) {
             revert SequenceHole(_holeAt(present), _name(_holeAt(present)), addresses[_holeAt(present)]);
         }
-        if (present[SLOTS - 1] && landed != SLOTS) revert FactoryWithoutModules(_firstMissing(present));
+        // The factory is no longer the last slot: the acquisition manager is appended after it, so a
+        // set that has the factory but is missing modules below it is still an incoherent set.
+        if (present[FACTORY_SLOT] && landed <= FACTORY_SLOT) revert FactoryWithoutModules(_firstMissing(present));
     }
 
     function _isPrefix(bool[SLOTS] memory present, uint256 landed) private pure returns (bool) {
@@ -295,7 +300,7 @@ contract DeployV3 is Script {
 
     function _firstMissing(bool[SLOTS] memory present) private pure returns (string memory) {
         for (uint256 i = 0; i < SLOTS; ++i) {
-            if (!present[i]) return _name(i);
+            if (i != FACTORY_SLOT && !present[i]) return _name(i);
         }
         return "";
     }
@@ -311,7 +316,8 @@ contract DeployV3 is Script {
         if (i == 7) return "ParticipantRegistry";
         if (i == 8) return "ParticipationRegistry";
         if (i == 9) return "EvidenceRegistry";
-        return "CompanyFactory";
+        if (i == FACTORY_SLOT) return "CompanyFactory";
+        return "AcquisitionManager";
     }
 
     function _known(address[SLOTS] memory addresses, bool[SLOTS] memory present)
@@ -330,6 +336,7 @@ contract DeployV3 is Script {
         if (present[8]) s.participation = addresses[8];
         if (present[9]) s.evidence = addresses[9];
         if (present[10]) s.factory = addresses[10];
+        if (present[11]) s.acquisition = addresses[11];
     }
 
     // ---------------------------------------------------------------- budget
@@ -373,6 +380,7 @@ contract DeployV3 is Script {
         c.participation = s.participation;
         c.evidence = s.evidence;
         c.factory = s.factory;
+        c.acquisition = s.acquisition;
     }
 
     function _txCount(SystemBootstrap.Set memory known, uint256 companyCount) private pure returns (uint256 n) {
@@ -388,7 +396,8 @@ contract DeployV3 is Script {
         if (known.participation == address(0)) ++n;
         if (known.evidence == address(0)) ++n;
         if (known.factory == address(0)) ++n;
-        // Wiring is five transactions whether the modules are new or reused, because each one is
+        if (known.acquisition == address(0)) ++n;
+        // Wiring is six transactions whether the modules are new or reused, because each one is
         // conditional on state that a resume has to read before deciding.
         n += WIRING_CALLS;
     }
@@ -417,7 +426,8 @@ contract DeployV3 is Script {
         vm.serializeAddress(obj, "participants", s.participants);
         vm.serializeAddress(obj, "participation", s.participation);
         vm.serializeAddress(obj, "evidence", s.evidence);
-        string memory json = vm.serializeAddress(obj, "factory", s.factory);
+        vm.serializeAddress(obj, "factory", s.factory);
+        string memory json = vm.serializeAddress(obj, "acquisition", s.acquisition);
         vm.writeJson(json, path);
     }
 
@@ -467,6 +477,9 @@ contract DeployV3 is Script {
         require(address(factory.participants()) == s.participants, "factory.participants");
         require(address(factory.participation()) == s.participation, "factory.participation");
         require(address(factory.evidence()) == s.evidence, "factory.evidence");
+        require(s.acquisition.code.length != 0, "acquisition not deployed");
+        require(address(AcquisitionManager(s.acquisition).registry()) == s.registry, "acquisition.registry");
+        require(address(AcquisitionManager(s.acquisition).appointments()) == s.appointments, "acquisition.appointments");
 
         CompanyRegistry registry = CompanyRegistry(s.registry);
         require(registry.factory() == s.factory, "registry.factory");
@@ -494,5 +507,6 @@ contract DeployV3 is Script {
         console2.log("ParticipantRegistry   ", s.participants);
         console2.log("ParticipationRegistry ", s.participation);
         console2.log("EvidenceRegistry      ", s.evidence);
+        console2.log("AcquisitionManager    ", s.acquisition);
     }
 }

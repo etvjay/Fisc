@@ -76,6 +76,8 @@ const STRUCT_SOURCE: Record<string, { contract: string; fn: string }> = {
   Schedule: { contract: 'ObligationManager', fn: 'scheduleOf' },
   AssetPolicy: { contract: 'MandateRegistry', fn: 'assetPolicyOf' },
   Appointment: { contract: 'AppointmentRegistry', fn: 'appointmentOf' },
+  Proposal: { contract: 'AcquisitionManager', fn: 'proposalOf' },
+  DueDiligenceGrant: { contract: 'AcquisitionManager', fn: 'dueDiligenceGrant' },
 };
 
 describe('ABI ↔ SDK struct shapes', () => {

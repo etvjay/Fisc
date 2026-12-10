@@ -82,7 +82,9 @@ describe('sync-abi --check, and FISC_ABI_REQUIRE_BUILD', () => {
     for (const env of SETTINGS) {
       const result = check(present, env);
       assert.equal(result.status, 0, JSON.stringify(env));
-      assert.match(result.stdout, /abi:check ok — 13 ABIs match/);
+      // The count is the number of contracts in the sync list, which grows as modules are
+      // covered: AcquisitionManager made it fourteen.
+      assert.match(result.stdout, /abi:check ok — 14 ABIs match/);
     }
   });
 

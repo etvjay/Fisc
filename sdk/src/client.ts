@@ -22,6 +22,7 @@ import {
   keccak256,
   parseUnits,
   stringToHex,
+  zeroAddress,
   type Abi,
   type Account,
   type Chain,
@@ -33,12 +34,14 @@ import {
 import { privateKeyToAccount } from 'viem/accounts';
 
 import {
+  AcquisitionManagerAbi,
   CompanyFactoryAbi,
   CompanyNFTAbi,
   CompanyRegistryAbi,
   CompanyTreasuryAbi,
   EvidenceRegistryAbi,
   ExecutionModuleAbi,
+  FounderGovernanceAbi,
   MandateRegistryAbi,
   ObligationManagerAbi,
   ParticipantRegistryAbi,
@@ -46,6 +49,7 @@ import {
 } from './abi/index.ts';
 import { DEFAULT_RPC_URL, loadDeployment, type Deployment } from './deployment.ts';
 import {
+  ACQUISITION_PHASE,
   APPOINTMENT_STATUS,
   AUTHORITY_CLASS,
   COMPANY_STATUS,
@@ -55,6 +59,8 @@ import {
   OBLIGATION_STATUS,
   PARTICIPANT_STATUS,
   SCHEDULE_STATUS,
+  type AcquisitionProposal,
+  type AcquisitionState,
   type Address,
   type Asset,
   type AssetCapsInput,
@@ -62,6 +68,13 @@ import {
   type Company,
   type ContractAddresses,
   type CoverAssetInput,
+  type DueDiligenceGrant,
+  type FounderRotation,
+  type FounderTimelock,
+  type GovernanceState,
+  type GrantDueDiligenceInput,
+  type ProposeAcquisitionInput,
+  type RecordConsiderationInput,
   type CreateCompanyInput,
   type CreateScheduleInput,
   type Evidence,
@@ -138,6 +151,15 @@ export function requestIdFor(companyId: bigint, reference: string): Hex {
   if (reference.length === 0) throw new Error('reference must not be empty');
   return keccak256(stringToHex(`fisc:obligation:${companyId}:${reference}`));
 }
+
+/** Phases a proposal can still leave: everything before the handover completes. */
+const PRE_TRANSFER_PHASES = new Set<string>([
+  'Proposed',
+  'DueDiligence',
+  'Approved',
+  'SettlementPending',
+  'Reconciled',
+]);
 
 export class FiscClient {
   readonly deployment: Deployment;
@@ -700,6 +722,337 @@ export class FiscClient {
       transactionHash: log.transactionHash ?? '0x',
       logIndex: log.logIndex ?? 0,
     };
+  }
+
+  // ------------------------------------------------------------------ control
+
+  /**
+   * The company's governance state: who governs, the timelock in force, and any live rotation.
+   *
+   * `pending.readyAt` and `pending.expiresAt` come from the proposal itself, not from the
+   * current timelock, because a proposal keeps the delay it was made under. A caller that wants
+   * to accept reads `pending.matured` and `pending.waitSeconds` rather than computing them.
+   */
+  async governance(companyId: bigint): Promise<GovernanceState> {
+    const [controller, acquisitionAddress, rawTimelock, rawPending] = await Promise.all([
+      this.read<Address>(this.addresses.governance, FounderGovernanceAbi, 'controllerOf', [companyId]),
+      this.read<Address>(this.addresses.governance, FounderGovernanceAbi, 'acquisition', []),
+      this.read<unknown>(this.addresses.governance, FounderGovernanceAbi, 'timelockOf', [companyId]),
+      this.read<unknown>(this.addresses.governance, FounderGovernanceAbi, 'pendingTransferOf', [companyId]),
+    ]);
+
+    const timelock: FounderTimelock = {
+      proposeDelay: field<bigint>(rawTimelock, 'proposeDelay', 0),
+      proposalWindow: field<bigint>(rawTimelock, 'proposalWindow', 1),
+    };
+    const nominee = getAddress(field<Address>(rawPending, 'nominee', 0));
+
+    return {
+      companyId,
+      controller: getAddress(controller),
+      acquisition: acquisitionAddress === zeroAddress ? null : getAddress(acquisitionAddress),
+      timelock,
+      pending: nominee === zeroAddress ? null : this.rotationOf(rawPending),
+    };
+  }
+
+  /**
+   * The acquisition workflow for one company, as the contracts currently see it.
+   *
+   * The manager is discovered through `FounderGovernance.acquisition()` rather than assumed
+   * from the deployment file: it is one platform-wide module and is not in a company's
+   * manifest, so reading governance is the resolution path that cannot go stale.
+   */
+  async acquisition(companyId: bigint): Promise<AcquisitionState> {
+    const manager = await this.acquisitionAddress();
+    const [liveProposalId, approvedAcquirer, rawOpen] = await Promise.all([
+      this.read<bigint>(manager, AcquisitionManagerAbi, 'liveProposalOf', [companyId]),
+      this.read<Address>(manager, AcquisitionManagerAbi, 'approvedAcquirerOf', [companyId]),
+      this.read<unknown>(manager, AcquisitionManagerAbi, 'openObligationsHash', [companyId]),
+    ]);
+
+    return {
+      companyId,
+      manager,
+      liveProposalId,
+      approvedAcquirer: approvedAcquirer === zeroAddress ? null : getAddress(approvedAcquirer),
+      proposal: liveProposalId === 0n ? null : await this.acquisitionProposal(liveProposalId),
+      openObligations: {
+        hash: field<Hex>(rawOpen, 'hash', 0),
+        count: field<bigint>(rawOpen, 'openCount', 1),
+      },
+    };
+  }
+
+  async acquisitionProposal(proposalId: bigint): Promise<AcquisitionProposal> {
+    const manager = await this.acquisitionAddress();
+    const raw = await this.read<unknown>(manager, AcquisitionManagerAbi, 'proposalOf', [proposalId]);
+    const phaseCode = Number(field<number | bigint>(raw, 'phase', 9));
+    const phase = label(ACQUISITION_PHASE, phaseCode);
+    const expiresAt = field<bigint>(raw, 'expiresAt', 8);
+    const baseUnits = field<bigint>(raw, 'considerationAmount', 5);
+
+    return {
+      proposalId: field<bigint>(raw, 'proposalId', 0),
+      companyId: field<bigint>(raw, 'companyId', 1),
+      proposer: getAddress(field<Address>(raw, 'proposer', 2)),
+      acquirer: getAddress(field<Address>(raw, 'acquirer', 3)),
+      considerationAsset: getAddress(field<Address>(raw, 'considerationAsset', 4)),
+      consideration: this.money(getAddress(field<Address>(raw, 'considerationAsset', 4)), baseUnits),
+      termsHash: field<Hex>(raw, 'termsHash', 6),
+      proposedAt: field<bigint>(raw, 'proposedAt', 7),
+      expiresAt,
+      phase,
+      phaseCode,
+      approvalEpoch: field<bigint>(raw, 'approvalEpoch', 10),
+      transferEpoch: field<bigint>(raw, 'transferEpoch', 11),
+      considerationEscrowed: field<boolean>(raw, 'considerationEscrowed', 12),
+      considerationHash: field<Hex>(raw, 'considerationHash', 13),
+      reconciliationHash: field<Hex>(raw, 'reconciliationHash', 14),
+      reconciledObligations: field<bigint>(raw, 'reconciledObligations', 15),
+      inheritedMandateId: field<bigint>(raw, 'inheritedMandateId', 16),
+      inheritedMandateVersion: field<bigint>(raw, 'inheritedMandateVersion', 17),
+      inheritedAgentCount: field<bigint>(raw, 'inheritedAgentCount', 18),
+      reconciledAt: field<bigint>(raw, 'reconciledAt', 19),
+      authoritiesFrozenAt: field<bigint>(raw, 'authoritiesFrozenAt', 20),
+      rotationHash: field<Hex>(raw, 'rotationHash', 21),
+      expired: phase === 'Expired' || (PRE_TRANSFER_PHASES.has(phase) && this.now() > expiresAt),
+    };
+  }
+
+  /** One due-diligence scope, or null when the controller never granted it. */
+  async dueDiligence(proposalId: bigint, grantee: Address, scope: Hex): Promise<DueDiligenceGrant | null> {
+    const manager = await this.acquisitionAddress();
+    const raw = await this.read<unknown>(manager, AcquisitionManagerAbi, 'dueDiligenceGrant', [
+      proposalId,
+      grantee,
+      scope,
+    ]);
+    if (!field<boolean>(raw, 'exists', 5)) return null;
+
+    const expiresAt = field<bigint>(raw, 'expiresAt', 3);
+    const revoked = field<boolean>(raw, 'revoked', 4);
+    return {
+      grantee: getAddress(field<Address>(raw, 'grantee', 0)),
+      scope: field<Hex>(raw, 'scope', 1),
+      grantedAt: field<bigint>(raw, 'grantedAt', 2),
+      expiresAt,
+      revoked,
+      live: !revoked && this.now() <= expiresAt,
+    };
+  }
+
+  /** Whether the contracts would accept `nominee` as the next controller right now. */
+  async isTransferAuthorized(companyId: bigint, nominee: Address): Promise<boolean> {
+    const manager = await this.acquisitionAddress();
+    return this.read<boolean>(manager, AcquisitionManagerAbi, 'isTransferAuthorized', [companyId, nominee]);
+  }
+
+  // ------------------------------------------------------------------ control writes
+
+  prepareProposeFounder(companyId: bigint, next: Address): PreparedTransaction {
+    return {
+      to: this.addresses.governance,
+      data: encodeFunctionData({ abi: FounderGovernanceAbi, functionName: 'proposeFounder', args: [companyId, next] }),
+      value: 0n,
+      chainId: this.deployment.chainId,
+      description: `propose founder rotation of company ${companyId} to ${next}`,
+    };
+  }
+
+  /** The nominee's acceptance. Refused until the proposal matures, and refused by the contract
+   *  when an approved acquisition names a different acquirer. */
+  prepareAcceptFounder(companyId: bigint): PreparedTransaction {
+    return {
+      to: this.addresses.governance,
+      data: encodeFunctionData({ abi: FounderGovernanceAbi, functionName: 'acceptFounder', args: [companyId] }),
+      value: 0n,
+      chainId: this.deployment.chainId,
+      description: `accept founder rotation of company ${companyId}`,
+    };
+  }
+
+  prepareCancelFounderTransfer(companyId: bigint): PreparedTransaction {
+    return {
+      to: this.addresses.governance,
+      data: encodeFunctionData({
+        abi: FounderGovernanceAbi,
+        functionName: 'cancelFounderTransfer',
+        args: [companyId],
+      }),
+      value: 0n,
+      chainId: this.deployment.chainId,
+      description: `cancel the pending founder rotation of company ${companyId}`,
+    };
+  }
+
+  // ------------------------------------------------------------------ acquisition writes
+  //
+  // Each builder resolves the manager through governance first, so these are async where the
+  // governance builders above are not. The alternative — a cached address from the deployment
+  // file — would be a second source of truth for an address that governance already owns.
+
+  async prepareProposeAcquisition(input: ProposeAcquisitionInput): Promise<PreparedTransaction> {
+    const manager = await this.acquisitionAddress();
+    const asset = input.considerationAsset ?? this.asset.address;
+    return {
+      to: manager,
+      data: encodeFunctionData({
+        abi: AcquisitionManagerAbi,
+        functionName: 'propose',
+        args: [input.companyId, input.acquirer, asset, input.considerationAmount, input.termsHash, input.expiresAt],
+      }),
+      value: 0n,
+      chainId: this.deployment.chainId,
+      description: `propose acquisition of company ${input.companyId} by ${input.acquirer} for ${formatAmount(input.considerationAmount, this.asset.decimals)} (${input.considerationAmount} base units)`,
+    };
+  }
+
+  async prepareApproveAcquisition(companyId: bigint): Promise<PreparedTransaction> {
+    const manager = await this.acquisitionAddress();
+    return {
+      to: manager,
+      data: encodeFunctionData({ abi: AcquisitionManagerAbi, functionName: 'approve', args: [companyId] }),
+      value: 0n,
+      chainId: this.deployment.chainId,
+      description: `record governance approval of the acquisition of company ${companyId}`,
+    };
+  }
+
+  async prepareGrantDueDiligence(input: GrantDueDiligenceInput): Promise<PreparedTransaction> {
+    const manager = await this.acquisitionAddress();
+    return {
+      to: manager,
+      data: encodeFunctionData({
+        abi: AcquisitionManagerAbi,
+        functionName: 'grantDueDiligence',
+        args: [input.companyId, input.grantee, input.scope, input.expiresAt],
+      }),
+      value: 0n,
+      chainId: this.deployment.chainId,
+      description: `grant due diligence ${input.scope} to ${input.grantee} until ${input.expiresAt}`,
+    };
+  }
+
+  async prepareRevokeDueDiligence(companyId: bigint, grantee: Address, scope: Hex): Promise<PreparedTransaction> {
+    const manager = await this.acquisitionAddress();
+    return {
+      to: manager,
+      data: encodeFunctionData({
+        abi: AcquisitionManagerAbi,
+        functionName: 'revokeDueDiligence',
+        args: [companyId, grantee, scope],
+      }),
+      value: 0n,
+      chainId: this.deployment.chainId,
+      description: `revoke due diligence ${scope} from ${grantee}`,
+    };
+  }
+
+  async prepareRecordConsideration(input: RecordConsiderationInput): Promise<PreparedTransaction> {
+    const manager = await this.acquisitionAddress();
+    return {
+      to: manager,
+      data: encodeFunctionData({
+        abi: AcquisitionManagerAbi,
+        functionName: 'recordConsideration',
+        args: [
+          input.companyId,
+          input.asset ?? this.asset.address,
+          input.amount,
+          input.escrowed,
+          input.considerationHash,
+        ],
+      }),
+      value: 0n,
+      chainId: this.deployment.chainId,
+      description: `record consideration of ${formatAmount(input.amount, this.asset.decimals)} (${input.amount} base units)${input.escrowed ? ', escrowed' : ''}`,
+    };
+  }
+
+  async prepareReconcileObligations(companyId: bigint): Promise<PreparedTransaction> {
+    const manager = await this.acquisitionAddress();
+    return {
+      to: manager,
+      data: encodeFunctionData({ abi: AcquisitionManagerAbi, functionName: 'reconcile', args: [companyId] }),
+      value: 0n,
+      chainId: this.deployment.chainId,
+      description: `reconcile open obligations of company ${companyId}`,
+    };
+  }
+
+  async prepareFreezeAuthorities(companyId: bigint): Promise<PreparedTransaction> {
+    const manager = await this.acquisitionAddress();
+    return {
+      to: manager,
+      data: encodeFunctionData({ abi: AcquisitionManagerAbi, functionName: 'freezeAuthorities', args: [companyId] }),
+      value: 0n,
+      chainId: this.deployment.chainId,
+      description: `freeze the previous control period's appointments for company ${companyId}`,
+    };
+  }
+
+  async prepareCompleteAcquisition(companyId: bigint): Promise<PreparedTransaction> {
+    const manager = await this.acquisitionAddress();
+    return {
+      to: manager,
+      data: encodeFunctionData({ abi: AcquisitionManagerAbi, functionName: 'complete', args: [companyId] }),
+      value: 0n,
+      chainId: this.deployment.chainId,
+      description: `record completion of the acquisition of company ${companyId}`,
+    };
+  }
+
+  /** The workflow's remaining steps: approve through complete. */
+  async proposeFounder(wallet: WalletClient, companyId: bigint, next: Address): Promise<Hex> {
+    return this.send(wallet, this.prepareProposeFounder(companyId, next));
+  }
+
+  async acceptFounder(wallet: WalletClient, companyId: bigint): Promise<Hex> {
+    return this.send(wallet, this.prepareAcceptFounder(companyId));
+  }
+
+  async proposeAcquisition(wallet: WalletClient, input: ProposeAcquisitionInput): Promise<Hex> {
+    return this.send(wallet, await this.prepareProposeAcquisition(input));
+  }
+
+  async approveAcquisition(wallet: WalletClient, companyId: bigint): Promise<Hex> {
+    return this.send(wallet, await this.prepareApproveAcquisition(companyId));
+  }
+
+  async completeAcquisition(wallet: WalletClient, companyId: bigint): Promise<Hex> {
+    return this.send(wallet, await this.prepareCompleteAcquisition(companyId));
+  }
+
+  // ------------------------------------------------------------------ internal
+
+  private now(): bigint {
+    return BigInt(Math.floor(Date.now() / 1000));
+  }
+
+  private rotationOf(raw: unknown): FounderRotation {
+    const now = this.now();
+    const readyAt = field<bigint>(raw, 'readyAt', 2);
+    const expiresAt = field<bigint>(raw, 'expiresAt', 3);
+    return {
+      nominee: getAddress(field<Address>(raw, 'nominee', 0)),
+      proposedAt: field<bigint>(raw, 'proposedAt', 1),
+      readyAt,
+      expiresAt,
+      waitSeconds: readyAt > now ? readyAt - now : 0n,
+      matured: now >= readyAt,
+      expired: now > expiresAt,
+    };
+  }
+
+  private async acquisitionAddress(): Promise<Address> {
+    const manager = await this.read<Address>(this.addresses.governance, FounderGovernanceAbi, 'acquisition', []);
+    if (manager === zeroAddress) {
+      throw new Error(
+        'this deployment has no acquisition manager bound in FounderGovernance; redeploy or call bindAcquisition first',
+      );
+    }
+    return getAddress(manager);
   }
 
   // ------------------------------------------------------------------ writes

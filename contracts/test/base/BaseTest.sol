@@ -17,6 +17,7 @@ import {FounderGovernance} from "../../src/FounderGovernance.sol";
 import {ParticipantRegistry} from "../../src/ParticipantRegistry.sol";
 import {ParticipationRegistry} from "../../src/ParticipationRegistry.sol";
 import {EvidenceRegistry} from "../../src/EvidenceRegistry.sol";
+import {AcquisitionManager} from "../../src/AcquisitionManager.sol";
 import {PaymentApprovalLib} from "../../src/libraries/PaymentApprovalLib.sol";
 import {TimeLib} from "../../src/libraries/TimeLib.sol";
 import {MockERC20} from "../mocks/MockERC20.sol";
@@ -34,6 +35,7 @@ abstract contract BaseTest is Test {
     ParticipantRegistry internal participants;
     ParticipationRegistry internal participation;
     EvidenceRegistry internal evidence;
+    AcquisitionManager internal acquisition;
 
     MockERC20 internal usd;
 
@@ -80,7 +82,9 @@ abstract contract BaseTest is Test {
         controllerA = vm.addr(controllerAKey);
         controllerB = vm.addr(controllerBKey);
 
-        factory = SystemBootstrap.deploy();
+        SystemBootstrap.Set memory set;
+        factory = CompanyFactory(SystemBootstrap.complete(set).factory);
+        acquisition = AcquisitionManager(set.acquisition);
         registry = factory.registry();
         nft = factory.nft();
         agents = factory.agents();
