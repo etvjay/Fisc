@@ -14,7 +14,7 @@ marked **pending** say what fills them and who must act.
 | # | Requirement (challenge wording) | Status | Evidence |
 |---|---|---|---|
 | 1 | **Open-source codebase** — a public GitHub repository with clean, readable code | **Repo ready, not published** | The tree is complete and builds from a clean checkout; it has no remote yet. `gh repo create` returns *Resource not accessible by integration* for this account, and `git clone https://git.capy.ai/etvjay/programmable-company-os.git` fails because the repo does not exist. **Needs:** Victory creates the repository (or grants `repo` scope) and pushes. MIT licensed — [LICENSE](../LICENSE) — with third-party attribution in [NOTICE](../NOTICE). |
-| 2 | **Aevum blockchain integration** — evidence the app uses QDay infrastructure | **Done** | Nine contracts deployed on Aevum testnet 44005, all `is_verified: true` on the Blockscout v2 explorer with `solc 0.8.24`. Read back from chain: `registry.treasuryOf(1)`, `executionModuleOf(1)`, `controllerOf(1)`, `controlVersion(1)` → 4 after the revoke, `tUSD8.balanceOf(treasury)` → `4000000` after the settlement. Chain facts are read live: `eth_chainId` → `44005`, gas ~1 gwei, `cdk-erigon/2.0-qday-v2.61.19-validium`, `tUSD8.decimals()` → `6`. Addresses in [README § Deployed addresses](../README.md#deployed-addresses). |
+| 2 | **Aevum blockchain integration** — evidence the app uses QDay infrastructure | **Done** | Nine contracts deployed on Aevum testnet 44005, all `is_verified: true` on the Blockscout v2 explorer with `solc 0.8.24`. Read back from chain: `registry.treasuryOf(1)`, `executionModuleOf(1)`, `controllerOf(1)`, `controlVersion(1)` → 4 after the revoke, `tUSD8.balanceOf(treasury)` → `4000000` base units (4.0 tUSD8) after the settlement. Chain facts are read live: `eth_chainId` → `44005`, gas ~1 gwei, `cdk-erigon/2.0-qday-v2.61.19-validium`, `tUSD8.decimals()` → `6`. Addresses in [README § Deployed addresses](../README.md#deployed-addresses). |
 | 3 | **Live deployment** — a working demo, prototype interface, or packaged Docker image | **Done** | Nine verified contracts on Aevum 44005, and the scenario ran against them: a 1.0 tUSD8 payment settled (treasury 5.0 → 4.0, contractor +1.0), a 2.0 payment was refused on the per-tx cap as a **mined status-0 transaction**, the mandate was revoked, and the next payment was refused the same way. Ten evidence hashes, each re-read from chain via `eth_getTransactionReceipt`: [`deployments/aevum-testnet.json`](../deployments/aevum-testnet.json). |
 | 4 | **Project documentation** — problem, architecture, core workflows, technologies | **Done** | [README.md](../README.md) — problem, mermaid trust-boundary diagram, environment table, copy-paste repro, per-technology integration, known constraints, roadmap. [SECURITY.md](../SECURITY.md) — threat model. [docs/DEMO.md](DEMO.md) — the recording script. This file. |
 
@@ -112,9 +112,11 @@ unexpired), twelve named cap-bypass attempts, and an explicit known-gaps table t
 four defects the internal review found and fixed. Revocation is one transaction and invalidates
 approvals already issued.
 
-**Honest weakness.** EOA-only authorisation: no EIP-1271, so a Safe cannot be the controller. No
-timelock on cap revision. No independent audit. All three are stated in the README and in the
-security doc rather than left for a judge to discover.
+**Honest weakness.** The EIP-1271 path that lets a Safe be the controller is proven against mock
+contracts, not a real Safe. No timelock on cap revision: a founder can revise a mandate and it takes
+effect at once, while founder rotation itself is timelocked (2 days to mature, 7 days to accept). No
+independent audit. All three are stated in the README and in the security doc rather than left for a
+judge to discover.
 
 ---
 
@@ -156,6 +158,9 @@ payment after revocation refused. treasury still: 85000000
 EXPECTED treasury 85 / contractor 15
 ACTUAL   treasury 85000000 / contractor 15000000
 ```
+
+Balances in that log are base units, six decimals: 100/85/15 tUSD8 print as
+100000000/85000000/15000000.
 
 On Aevum, once the deployer is funded:
 

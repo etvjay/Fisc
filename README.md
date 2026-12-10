@@ -42,7 +42,7 @@ R=https://rpc-test.qday.info
 cast call 0x4ea8f85094764a5a0460aC08BB7d1EA5ce05754a "isHalted(uint256)(bool)" 1 --rpc-url $R   # true — revoked
 cast call 0x4ea8f85094764a5a0460aC08BB7d1EA5ce05754a "isHalted(uint256)(bool)" 2 --rpc-url $R   # false — live
 cast call 0x456569838f1d43009A91ebA4263147Afd7233483 "balanceOf(address)(uint256)" \
-  0x08EFc6E91FB293E557FF8D244e3b07AF0fA91c3F --rpc-url $R                                    # 4000000 = 4.0 tUSD8
+  0x08EFc6E91FB293E557FF8D244e3b07AF0fA91c3F --rpc-url $R                                    # 4.0 tUSD8 (raw return: 4000000 base units)
 ```
 
 What each command proves is in [`docs/START_HERE.md`](docs/START_HERE.md). The words used here are
@@ -197,7 +197,7 @@ where each one stands in this build, so the gaps are visible rather than implied
 | Company A cannot spend Company B's assets | One `CompanyTreasury` per company, module fixed in its constructor | `AcceptanceTest`, two live treasuries at 4.0 each |
 | An agent for A cannot execute for B | `AppointmentRegistry` keys on `(companyId, key)`; an unappointed key resolves to zero | `AcceptanceTest` cross-company case |
 | A revoked or expired mandate cannot execute | `MandateRegistry.consume` | **Live refusal row 9**, `MandateRevoked(1)` |
-| Autonomous spending cannot exceed limits | `consume`: per-tx, then day, then month | **Live refusal row 10**, `PerTxCapExceeded(2000000,1000000)` |
+| Autonomous spending cannot exceed limits | `consume`: per-tx, then day, then month | **Live refusal row 10**: 2.0 tUSD8 against the 1.0 tUSD8 cap (the revert prints base units, `PerTxCapExceeded(2000000, 1000000)`) |
 | Splitting payments cannot bypass cumulative counters | UTC-window counters charged before the transfer, keyed per company and asset | `CapFuzz`, `Invariants` |
 | A direct Company NFT transfer cannot occur | `CompanyNFT._update` reverts; operator approvals still fail at the move | `AcceptanceTest`, a test per transfer path |
 | An unauthorised actor cannot change control | `onlyController` on every mutator, resolved through the registry | `Modules` |
@@ -265,9 +265,9 @@ the logs, not from a script's echo:
 
 | Amount | Authority class | Decoded from | Transaction |
 |---|---|---|---|
-| 150,000 | **2 — conditional** | `PaymentSettled` | [`0x0003c378…5ad8`](https://explorer-test.qday.info/tx/0x0003c37827cd8aafd9eb31a130b96b64efd31a5fd685d8754a18476e0d5d5ad8) |
-| 100,000 | **1 — autonomous** | `PaymentSettled` | [`0xc41f8e79…b674`](https://explorer-test.qday.info/tx/0xc41f8e79ce6dc6fb11a1001183383e8837515c18b4d8be3bb144029187a7b674) |
-| 200,000 | **2 — conditional** | `PaymentSettled` | [`0xe59025c3…648f`](https://explorer-test.qday.info/tx/0xe59025c33c19908014d783e75874eb706727b2768a97f5ad174440ca355d648f) |
+| 0.15 tUSD8 (base units `150000`) | **2 — conditional** | `PaymentSettled` | [`0x0003c378…5ad8`](https://explorer-test.qday.info/tx/0x0003c37827cd8aafd9eb31a130b96b64efd31a5fd685d8754a18476e0d5d5ad8) |
+| 0.10 tUSD8 (base units `100000`) | **1 — autonomous** | `PaymentSettled` | [`0xc41f8e79…b674`](https://explorer-test.qday.info/tx/0xc41f8e79ce6dc6fb11a1001183383e8837515c18b4d8be3bb144029187a7b674) |
+| 0.20 tUSD8 (base units `200000`) | **2 — conditional** | `PaymentSettled` | [`0xe59025c3…648f`](https://explorer-test.qday.info/tx/0xe59025c33c19908014d783e75874eb706727b2768a97f5ad174440ca355d648f) |
 
 The middle row is the point of v2: **the agent signed that payment alone.** No controller signature
 exists anywhere in that transaction. It was allowed because the amount sat under the mandate's
@@ -278,23 +278,23 @@ Then two refusals, both sent by the appointed execution key, both mined with sta
 
 | Refusal | Reverts with | Transaction |
 |---|---|---|
-| 300,000 against a 250,000 per-transaction cap | `PerTxCapExceeded(300000, 250000)` | [`0x2c9b79ad…487b`](https://explorer-test.qday.info/tx/0x2c9b79adc7f47489e5c98f6aa11a97ee9ab81a47b8c807947e390a55a9a8487b) |
+| 0.3 tUSD8 against the 0.25 tUSD8 per-transaction cap (base units `300000` / `250000`) | `PerTxCapExceeded(300000, 250000)` | [`0x2c9b79ad…487b`](https://explorer-test.qday.info/tx/0x2c9b79adc7f47489e5c98f6aa11a97ee9ab81a47b8c807947e390a55a9a8487b) |
 | After the mandate was revoked | `MandateRevoked(1)` | [`0xaa671839…2793`](https://explorer-test.qday.info/tx/0xaa6718397e52f96e325b2e64c9cd7af26003f0bb9c610d179e2a9c5dc0792793) |
 
 Each reproduces by replaying its own calldata against the block before it. A denial is a status-0
 transaction that emits nothing, so the evidence is written separately by `recordDenial`, which
 re-derives the refusal onchain and reverts `DenialWouldSucceed` if the payment would actually have
 settled. After five records (three allowed, two denied) the company is halted, `controlVersion` is 4,
-the treasury holds 150,000 and the payee has been paid 450,000.
+the treasury holds 0.15 tUSD8 and the payee has been paid 0.45 tUSD8.
 
-Company 2 carries an active mandate (per-transaction 150,000, autonomous band 50,000, treasury
-400,000) with no obligations yet, so the console's v2 view opens on a live company rather than a halted
+Company 2 carries an active mandate (per-transaction 0.15 tUSD8, autonomous band 0.05 tUSD8, treasury
+0.4 tUSD8) with no obligations yet, so the console's v2 view opens on a live company rather than a halted
 one.
 
 **The known defect still stands and is not hidden by the above.** A payee the company has never paid
 cannot be paid an amount *inside* the autonomous band at all: the class says autonomous while the
 payee rule says established-payee-only, so neither key succeeds. The demo therefore opened with a
-150,000 payment above the band. The fix is recorded in [`docs/ROADMAP.md`](docs/ROADMAP.md) with the
+0.15 tUSD8 payment above the band. The fix is recorded in [`docs/ROADMAP.md`](docs/ROADMAP.md) with the
 test that pins the defect.
 
 ## v3 is deployed
@@ -305,8 +305,8 @@ and retention. Its original deploy ran out of gas at 0.0131 tQDAY against a 0.02
 wallet was funded it was deployed and exercised. Fifteen contracts are live on Aevum, verified by chain
 reads rather than by the broadcast log.
 
-The v3 authority model has now run end to end on chain. Company 1 settled a 100,000 payment on the
-controller's signature and a 50,000 payment on the agent's alone, then refused a 300,000 payment for
+The v3 authority model has now run end to end on chain. Company 1 settled a 0.1 tUSD8 payment on the
+controller's signature and a 0.05 tUSD8 payment on the agent's alone, then refused a 0.3 tUSD8 payment for
 exceeding the per-transaction cap, revoked its mandate, and refused again. Company 2 refused an
 over-cap payment and recorded the refusal as evidence. Five evidence records exist,
 `EvidenceRegistry.recordCount()` = 5.
@@ -329,7 +329,7 @@ Two companies exist on the live chain. One is the post-revocation exhibit, one i
 | Per-tx / daily / monthly cap | 1.0 / 5.0 / 5.0 tUSD8 | 1.0 / 4.0 / 4.0 tUSD8 |
 | `isHalted` | **true** | false |
 | `controlVersion` | 4 | 3 |
-| Treasury balance | `4000000` = 4.0 tUSD8 | `4000000` = 4.0 tUSD8 |
+| Treasury balance | 4.0 tUSD8 (base units `4000000`) | 4.0 tUSD8 (base units `4000000`) |
 
 Every transaction below was read back from the chain, not from a script's echo. Status `1` is success;
 status `0` is a mined, paid-for, permanent refusal — which is the evidence this project is actually
@@ -370,9 +370,11 @@ Error: execution reverted: PerTxCapExceeded(2000000 [2e6], 1000000 [1e6])
 ```
 
 Row 9 is the revocation firing. Row 10 is the per-transaction cap firing — an approved 2.0 tUSD8
-obligation against a 1.0 cap. Neither moved a token: treasury 1 and treasury 2 both still read
-`4000000`, the contractor still reads `1000000`, and `spendOf(2)` still shows zero spent, so a refusal
-charges no cap headroom and settles no obligation.
+obligation against a 1.0 cap. Both reverts print **base units**, because that is the argument the
+contract was handed: `PerTxCapExceeded(2000000, 1000000)` is 2.0 against 1.0 tUSD8. Neither moved a
+token: treasury 1 and treasury 2 both still read 4.0 tUSD8 (base units `4000000`), the contractor still
+reads 1.0 tUSD8 (base units `1000000`), and `spendOf(2)` still shows zero spent, so a refusal charges
+no cap headroom and settles no obligation.
 
 **Two earlier transactions were withdrawn from the evidence table and must not be read as cap or
 revocation evidence.** `0x3b0f2758…` and `0x7d101805…` are both `status 0`, but they were submitted by
@@ -437,12 +439,20 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
 - **No audit and no formal verification.** What exists is 164 contract tests, 182 runtime tests, 89 service tests, 48 SDK tests, 5 invariants over a stateful fuzz
   campaign, and an internal adversarial review that found and fixed four real defects. None of that is
   an audit, and nothing here is production software. It is a testnet prototype on test tokens.
-- **Controllers must be EOAs.** Signature checks use `ECDSA.recover` with no EIP-1271, so a Safe or
-  any other contract controller cannot authorise payments. Deliberate for a single-founder model, and
-  the one scope cut that blocks real corporate adoption.
-- **No controller rotation.** `controllerOf` is fixed at company creation, so a lost controller key
-  bricks that company's treasury. `AgentIdentity` rotates its operator freely; the company controller
-  does not rotate yet.
+- **A contract can hold the company, but the EIP-1271 path is only tested against mocks.**
+  `AuthoritySignature` chooses the verifier from the *authority*, never from the signature: an address
+  with code is asked `isValidSignature(bytes32,bytes)` and read for the `0x1626ba7e` magic value, an
+  address without code must produce a 65-byte ECDSA signature, and neither path falls back to the
+  other. So a Safe can be the controller. Twelve tests cover that in
+  `contracts/test/ContractController.t.sol` — a 65-byte blob offered to a contract authority, a wrong
+  magic value, a dirty one, a reverting authority, an address with no code. There is no real Safe
+  pointed at a deployed company yet.
+- **Rotation is a timelock, not a recovery switch.** `FounderGovernance.proposeFounder` must come from
+  the sitting founder; the proposal matures after 2 days (`DEFAULT_PROPOSE_DELAY`), the nominee must
+  `acceptFounder` within 7 days of maturity (`DEFAULT_PROPOSAL_WINDOW`), and the founder can cancel in
+  between. Acceptance bumps the control epoch, so every approval signed by the previous founder goes
+  stale. A key that is already stolen can still sign during those two days: the delay buys the real
+  founder notice, not immunity.
 - **Revocation stops future authorisations, not in-flight ones.** An approval signed before the revoke
   and mined before it still settles. That is correct for a signed authorisation, but it is not
   "freeze the agent mid-payment".
@@ -460,8 +470,8 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
 - **Fee-on-transfer and blacklist tokens are untested.** A fee-on-transfer token would deliver less
   than the obligation amount while the counter charges the full amount — conservative, never a cap
   breach, but the recipient would be short.
-- **The live run is scaled down from the spec.** The design documents' demo is 100 units, a 20-unit
-  per-tx mandate, 15 paid, 30 refused, ending at 85. The live chain used 5.0 / 1.0 / 1.0 because the
+- **The live run is scaled down from the spec.** The design documents' demo is 100 tUSD8, a 20 tUSD8
+  per-tx mandate, 15 paid, 30 refused, ending at 85 tUSD8. The live chain used 5.0 / 1.0 / 1.0 because the
   faucet could not be asked again; the arithmetic and every refusal are identical in kind. The
   spec-shaped numbers run in `contracts/script/Northstar.s.sol` on a local chain and are reproduced in
   [`docs/README.md`](docs/README.md).
@@ -550,7 +560,7 @@ cd sdk && pnpm install && pnpm verify
 # The services: indexer, API and evidence store. 127 tests.
 cd services && pnpm install && pnpm test
 
-# The spec-shaped scenario on a local Shanghai chain (100 → 15 → 85, refuse 30, revoke, refuse).
+# The spec-shaped scenario on a local Shanghai chain, in tUSD8 (100 → 15 → 85, refuse 30, revoke, refuse).
 cd contracts && anvil --hardfork shanghai &
 cd contracts && forge script script/Northstar.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
 ```

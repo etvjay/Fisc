@@ -36,8 +36,8 @@ intending it.
 | Part | State | Evidence |
 |---|---|---|
 | Contracts (`contracts/src/`, `contracts/test/`, `contracts/script/`) | **Working and tested.** 89 tests across 8 suites, plus 5 invariants over a stateful fuzz campaign. | `forge test` output in [Testing](#testing) |
-| Northstar scenario, local chain | **Runs end to end.** Treasury 100 → settles 15 → 85, refuses 30 on the per-tx cap, refuses again after revocation. | [Reproduce](#reproduce) |
-| Live Aevum deployment | **Deployed, verified, and exercised.** Nine contracts on Aevum testnet 44005, every one `is_verified: true` with `solc 0.8.24`. A real 1.0 tUSD8 settlement, a real revocation, and **two real refusals** are onchain: `MandateRevoked(1)` and `PerTxCapExceeded(2000000, 1000000)`, both sent by the appointed execution key with a valid controller signature — see [the precise reading](#read-the-refusals-precisely). Two earlier hashes are withdrawn as cap evidence because they reverted at the caller check; that is explained in the same section and must not be confused with the live refusals. | [Deployed addresses](#deployed-addresses) |
+| Northstar scenario, local chain | **Runs end to end.** Treasury 100 tUSD8 → settles 15 → 85, refuses 30 on the per-tx cap, refuses again after revocation. | [Reproduce](#reproduce) |
+| Live Aevum deployment | **Deployed, verified, and exercised.** Nine contracts on Aevum testnet 44005, every one `is_verified: true` with `solc 0.8.24`. A real 1.0 tUSD8 settlement, a real revocation, and **two real refusals** are onchain: `MandateRevoked(1)` and a 2.0 tUSD8 payment refused against the 1.0 tUSD8 cap, which the revert prints in base units as `PerTxCapExceeded(2000000, 1000000)`. Both were sent by the appointed execution key with a valid controller signature — see [the precise reading](#read-the-refusals-precisely). Two earlier hashes are withdrawn as cap evidence because they reverted at the caller check; that is explained in the same section and must not be confused with the live refusals. | [Deployed addresses](#deployed-addresses) |
 | AI CFO runtime (LLM → policy engine → executor) | **Built and tested** (139 tests, 35 suites). In `cfo-runtime/`. | Component status below |
 | Web console | **Built.** Six screens (`web/`) — overview, people and agents, treasury, obligations, approvals, activity and evidence — reading the live chain over JSON-RPC in the browser. No key, no build, no dependencies. | Component status below |
 
@@ -227,7 +227,7 @@ one names the values it compared:
 
 | What the operator sees | When |
 |---|---|
-| `PerTxCapExceeded(30000000, 20000000)` → "per-transaction cap exceeded: 30 tUSD8 against a cap of 20 tUSD8" | The single payment is over the per-transaction cap |
+| `PerTxCapExceeded(30000000, 20000000)` → "per-transaction cap exceeded: 30 tUSD8 against a cap of 20 tUSD8" (the error's arguments are base units) | The single payment is over the per-transaction cap |
 | `DailyCapExceeded(projected, cap)` | This payment would push the UTC day over its cap |
 | `MandateRevoked(1)` | The mandate behind the approval was revoked |
 | `MandateExpired`, `MandateSuspended` | Outside the validity window, or paused |
@@ -277,7 +277,7 @@ This is the Northstar scenario from the design docs, and it is also what the acc
 # Terminal 1 — a local chain.
 anvil
 
-# Terminal 2 — funded 100, pay 15, refuse 30, revoke, refuse again.
+# Terminal 2 — funded 100 tUSD8, pay 15, refuse 30, revoke, refuse again.
 export ANVIL_PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
 cd contracts && forge script script/Northstar.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
 ```
@@ -297,6 +297,10 @@ payment after revocation refused. treasury still: 85000000
 EXPECTED treasury 85 / contractor 15
 ACTUAL   treasury 85000000 / contractor 15000000
 ```
+
+The script prints balances in **base units**, so `100000000` is 100 tUSD8, `85000000` is 85 tUSD8 and
+`15000000` is 15 tUSD8; `EXPECTED` is the same figures written in whole tUSD8. The revert arguments
+are base units too: `PerTxCapExceeded(30000000, 20000000)` is 30 tUSD8 against a 20 tUSD8 cap.
 
 The script prints the raw revert payload, so the two `revert data` lines are unprintable bytes; the
 selectors above are what they decode to (checked against `cast sig`). The named errors are asserted
@@ -399,12 +403,12 @@ Read back from the chain to confirm the deployment is wired, not merely present:
 | `registry.executionModuleOf(1)` | `0xBe87768E818EF642A615150FD2f5D6F64b2a3f2e` |
 | `registry.controllerOf(1)` | `0x001c53d03b30014d40bEB873E391307993c16BEd` |
 | `registry.controlVersion(1)` | `2` at that moment; `4` after the scenario's issue-and-revoke (see below) |
-| `tUSD8.balanceOf(treasury)` | `5000000` = **5.0 tUSD8** before the run; `4000000` after it |
+| `tUSD8.balanceOf(treasury)` | 5.0 tUSD8 (base units `5000000`) before the run; 4.0 (base units `4000000`) after it |
 
 **The live run is scaled to the faucet, not to the design-doc numbers**, which is the honest way to
 present it: the faucet drips 5 tUSD8, so the onchain company runs with a treasury of **5.0**, a
 per-transaction cap of **1.0**, a **1.0** payment that settles, and a **2.0** payment that is refused.
-The 100 / 20 / 15 / 30 figures elsewhere in this README are the local-chain scenario and the test
+The 100 / 20 / 15 / 30 tUSD8 figures elsewhere in this README are the local-chain scenario and the test
 suite, which are not faucet-bound.
 
 ### The live run, transaction by transaction
@@ -422,7 +426,7 @@ Every hash below was read back from the chain with `eth_getTransactionReceipt`, 
 | **Settle 1.0 tUSD8** | [`0xabdb48d28dfc81e0e112778157f6de5a2ac7aecb736c31902f871c5c8bfb3eda`](https://explorer-test.qday.info/tx/0xabdb48d28dfc81e0e112778157f6de5a2ac7aecb736c31902f871c5c8bfb3eda) | **ok** | treasury 5.0 → 4.0, contractor +1.0 |
 | Revoke the mandate | [`0x0cff62f2c32ad9f72c4bdd7e71f7803f0faf71793ae8e3dc1674f221cb55b5b5`](https://explorer-test.qday.info/tx/0x0cff62f2c32ad9f72c4bdd7e71f7803f0faf71793ae8e3dc1674f221cb55b5b5) | ok | status → Revoked, epoch → 4 |
 | **Refused: mandate revoked** | [`0x6299348e5dc86079a76b31bfcb8a029c2a7682103712623746d510ed8b4b78e3`](https://explorer-test.qday.info/tx/0x6299348e5dc86079a76b31bfcb8a029c2a7682103712623746d510ed8b4b78e3) | **0 (failed)** | `MandateRevoked(1)` — sent by the appointed key with a valid controller signature |
-| **Refused: over the per-tx cap** | [`0x9da172d63128b3f3f8587b09b3f57e5b927c3ed93a1dbe87175a228d61f9d1d1`](https://explorer-test.qday.info/tx/0x9da172d63128b3f3f8587b09b3f57e5b927c3ed93a1dbe87175a228d61f9d1d1) | **0 (failed)** | `PerTxCapExceeded(2000000, 1000000)` — a 2.0 obligation against a 1.0 cap |
+| **Refused: over the per-tx cap** | [`0x9da172d63128b3f3f8587b09b3f57e5b927c3ed93a1dbe87175a228d61f9d1d1`](https://explorer-test.qday.info/tx/0x9da172d63128b3f3f8587b09b3f57e5b927c3ed93a1dbe87175a228d61f9d1d1) | **0 (failed)** | `PerTxCapExceeded(2000000, 1000000)` — a 2.0 tUSD8 obligation against the 1.0 tUSD8 cap, printed in base units |
 
 ### Read the refusals precisely
 
@@ -439,8 +443,9 @@ $ cast call 0x43ccC577…25b4 --data <row 10> --from 0x24eEAf41… --block 53549
 Error: execution reverted: PerTxCapExceeded(2000000 [2e6], 1000000 [1e6])
 ```
 
-Neither moved a token: both treasuries still read `4000000`, the contractor still reads `1000000`, and
-`spendOf(2)` still shows zero spent — a refusal charges no cap headroom and settles no obligation.
+Neither moved a token: both treasuries still read 4.0 tUSD8 (base units `4000000`), the contractor
+still reads 1.0 tUSD8 (base units `1000000`), and `spendOf(2)` still shows zero spent — a refusal
+charges no cap headroom and settles no obligation.
 Obligation 3 stays `Approved` with `settledAt = 0`, so the live demo is intact. Obligation 4 (2.0,
 `Approved`, unpaid) exists only so row 10 had something real to refuse; it must not be settled.
 
@@ -458,15 +463,15 @@ run:
 
 | Read | Value |
 |---|---|
-| `mandateOf(1)` per-tx cap | `1000000` = **1.0 tUSD8** |
-| `mandateOf(1)` daily / monthly cap | `5000000` / `5000000` = 5.0 tUSD8 |
+| `mandateOf(1)` per-tx cap | 1.0 tUSD8 (base units `1000000`) |
+| `mandateOf(1)` daily / monthly cap | 5.0 tUSD8 each (base units `5000000` / `5000000`) |
 | `mandateOf(1)` status | `3` = **Revoked** |
 | `mandateOf(1)` issuedAtControlVersion | `3` |
 | `registry.controlVersion(1)` | **4** — the revoke bumped it |
 | `obligationOf(1)` | 1.0 tUSD8, status `3` = **Settled** |
 | `obligationOf(2)` | 2.0 tUSD8, status `2` = **Approved**, never settled |
-| `tUSD8.balanceOf(treasury)` | `4000000` = **4.0** |
-| `tUSD8.balanceOf(contractor 0x825B…fedd)` | `1000000` = **1.0** |
+| `tUSD8.balanceOf(treasury)` | 4.0 tUSD8 (base units `4000000`) |
+| `tUSD8.balanceOf(contractor 0x825B…fedd)` | 1.0 tUSD8 (base units `1000000`) |
 
 Two things worth noticing in that table, because they are the design working rather than a story about
 the design:
@@ -514,7 +519,7 @@ opcodes`.
 
 That gate is a static check, and a static check is not proof. The proof is that the whole scenario —
 deploy, create, fund, appoint, mandate, approve, settle, revoke, refuse — was executed against a chain
-started with `anvil --hardfork shanghai`, end to end, with the same `100 → 85 / 15` result:
+started with `anvil --hardfork shanghai`, end to end, with the same `100 → 85 / 15 tUSD8` result:
 
 ```
 $ anvil --hardfork shanghai &
@@ -525,6 +530,8 @@ $ forge script script/Northstar.s.sol --rpc-url http://127.0.0.1:8545 --broadcas
   payment after revocation refused. treasury still: 85000000
   ACTUAL   treasury 85000000 / contractor 15000000
 ```
+
+Same base-unit convention: 100/85/15 tUSD8 printed as 100000000/85000000/15000000.
 
 **2. `tUSD8` is 6 decimals, USDC-shaped, and a proxy.** `decimals()` on `0x456569838f1d43009A91ebA4263147Afd7233483`
 returns `6`. Every amount in this codebase is in base units of `10^6`, and the scripts read
@@ -637,32 +644,43 @@ Stated plainly, because a submission that hides these is not a submission a judg
   ERC-4337 smart accounts and session-scoped agent wallets on Aevum testnet, but the starter kit's own
   guidance is that budgets, limits, expiry and revocation belong in your own contract, and that no
   bundler or paymaster is supported for this challenge. So the mandate, the caps and the kill switch
-  live in Solidity here, and the execution key is a plain company-scoped EOA. A company that wants to
-  put its controller behind a smart account can do so later, once EIP-1271 support is added.
+  live in Solidity here, and the execution key is a plain company-scoped EOA. A company that wants its
+  controller behind a smart account can do that now: the verifier is chosen from the authority address,
+  so an address with code is checked through EIP-1271.
 - **Explorer verification works**, and needed no workaround: all nine contracts verify on the
   Blockscout v2 explorer with `solc 0.8.24`. The gate is `GET /api/v2/smart-contracts/<address>` →
   `is_verified: true`, which is the only definition of "verified" this project accepts.
 
 **Design scope**
 
-- **Controllers must be EOAs.** Signature checks use `ECDSA.recover` with no EIP-1271, so a
-  Safe or any other multisig controller cannot authorise payments. A deliberate scope decision for a
-  single-founder model, not an oversight — and the reason it is listed in the roadmap.
-- **No controller rotation.** `controllerOf` is fixed at company creation. A lost controller key
-  bricks that company's treasury with no recovery path. Acceptable for a demo; not acceptable for a
-  company.
+- **Controllers are EOAs or contracts, and the EIP-1271 path is tested only against mocks.**
+  `AuthoritySignature.isValid` reads the authority, not the signature: an address with code must answer
+  `isValidSignature(bytes32,bytes)` with the `0x1626ba7e` magic value, an address without code must have
+  produced a 65-byte ECDSA signature, and a refusal on one path is never retried on the other. A Safe is
+  therefore a valid controller. `contracts/test/ContractController.t.sol` covers it with twelve tests,
+  including a 65-byte blob offered to a contract authority and a dirty magic value — all against mock
+  contracts, because no Safe has been pointed at a deployed company.
+- **Rotation is a timelock, not a recovery switch.** `FounderGovernance.proposeFounder` must come from
+  the sitting founder; the proposal matures after `DEFAULT_PROPOSE_DELAY` (2 days) and expires seven
+  days after it matures (`DEFAULT_PROPOSAL_WINDOW`); only the nominee may `acceptFounder`, and
+  acceptance bumps the control epoch, so the previous founder's approvals go stale. The founder can
+  cancel a proposal they did not make. Each proposal snapshots the timelock it was made under, so
+  shortening the delay cannot shorten a live proposal. What the delay does not do is stop a stolen key
+  from signing inside those two days.
 - **Revocation stops future authorisations, not in-flight ones.** An approval signed before the
   revoke and mined before it still settles.
 - **Single-founder governance.** One controller per company, no board, no voting.
-- **No indexer, database or backend.** Chain state is the source of truth. The settlement event
-  carries every correlated id (`companyId`, `obligationId`, `requestId`, `mandateId`, `mandateVersion`,
-  `agentId`, `controlVersion`, `nonce`, `approvalDigest`) so an indexer can be added later without
-  changing a contract.
+- **The indexer is a projection, not the authority.** `services/` reads `PaymentSettled` into a local
+  SQLite projection and serves it behind an authenticated API, and every cached number is labelled with
+  the block it is current to; the balance is re-read from the chain. The settlement event carries every
+  correlated id (`companyId`, `obligationId`, `requestId`, `mandateId`, `mandateVersion`, `agentId`,
+  `controlVersion`, `nonce`, `approvalDigest`), so the projection can be rebuilt from logs alone and
+  chain state stays the source of truth.
 - **Fee-on-transfer and blacklist behaviour is untested.** `tUSD8` is a plain FiatToken-style token;
   a fee-on-transfer token would deliver less than the obligation amount while the counter charges the
   full amount — conservative, never a cap breach, but the recipient would be short.
-- **No independent audit, no formal verification.** What exists is 89 tests, 5 invariants over a
-  stateful fuzz campaign, and an internal adversarial review that found and fixed four real defects
+- **No independent audit, no formal verification.** What exists is the Foundry suite, 5 invariants
+  over a stateful fuzz campaign, and an internal adversarial review that found and fixed four real defects
   (including a revocation that `revise()` could undo). The details are in
   [contracts/DECISIONS.md](contracts/DECISIONS.md) and [SECURITY.md](SECURITY.md). None of that is an audit.
 
@@ -735,19 +753,17 @@ reads as proof.
 
 ### Next, in order
 
-1. **Deploy to Aevum and fill the address table** — the single highest-value remaining task.
-   Every claim above about verification and explorer evidence becomes real at that moment, and not
-   before.
-2. **Merge the agent runtime and the UI into this repo** so a stranger clones one thing and runs the
-   whole flow.
-3. **EIP-1271 controller support**, so a Safe can hold the company. This is the one scope cut that
-   blocks real corporate adoption, and it is a small change to `ExecutionModule`: recover via the
-   interface when `controller.code.length > 0`.
-4. **Controller rotation with a timelock.** A lost key should not brick a treasury.
-5. **Multi-asset mandates.** The registry is per-asset already (`spendOf(companyId, asset)`); the
-   mandate record assumes one asset per mandate.
-6. **An indexer** reading `PaymentSettled`. The event already carries everything needed.
-7. **An independent audit** before anyone points this at money that matters.
+1. **Point every surface at the v3 deployment.** The contracts, the indexer and the console all exist;
+   `web/js/config.js` still has `contracts: null` for v3, `cfo-runtime` still names v1's addresses, and
+   `services/` defaults to the v2 manifest. v3 is deployed and exercised but not what the product reads.
+2. **Multi-asset mandates.** Spend counters are keyed per `(companyId, asset)` already; the mandate
+   record holds a single `asset`, so paying in two tokens needs two mandates and two approval paths.
+3. **A governance topology that shares the seat.** `FounderGovernance` is the single-founder topology
+   behind `ICompanyGovernance`: one controller, no board, no vote, no threshold. Rotation timelocks the
+   move — 2 days to mature, 7 days to accept — but it moves the one seat rather than sharing it.
+4. **Fee-on-transfer and blacklist accounting.** A token that delivers less than the amount asked for
+   currently leaves the recipient short while the counter charges the full amount.
+5. **An independent audit** before anyone points this at money that matters.
 
 ---
 
