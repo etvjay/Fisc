@@ -1,0 +1,62 @@
+# What is designed and not built
+
+Fisc is one vertical slice of a larger design: a **Programmable Company OS**. That design exists as a
+written brief — the company as a governed, composable onchain object, with identity and namespace,
+governance, participation instruments, obligations, treasury execution, evidence, and controlled
+change of control. This page separates what that brief describes from what this repository actually
+implements, so nothing designed is read as shipped.
+
+Everything below the line marked **built** is design, not code, unless it is listed above it.
+
+## Built
+
+| Capability | Contract | State |
+|---|---|---|
+| Permanent company id, bound to one token forever | `CompanyRegistry` | live, tested |
+| Soulbound company identity and root handle | `CompanyNFT` | live, tested |
+| Per-company module manifest, resolved through the registry | `CompanyRegistry.setManifest` | live, tested |
+| One isolated treasury per company, module-only outflow | `CompanyTreasury` | live, tested |
+| Atomic company creation: NFT, id, treasury, module, manifest | `CompanyFactory` | live, tested |
+| Persistent agent identity, rotatable operator | `AgentIdentity` | live, tested |
+| Company-scoped appointment with a dedicated execution key | `AppointmentRegistry` | live, tested |
+| Versioned mandate: per-tx, daily and monthly caps, window, lifecycle | `MandateRegistry` | live, tested |
+| Obligation lifecycle, settle-once per request id | `ObligationManager` | live, tested |
+| Single onchain settlement gate with typed errors | `ExecutionModule` | live, tested |
+| Control epoch that invalidates approvals on any authority change | `CompanyRegistry` | live, tested |
+| Deterministic policy engine over chain state, with readable denials | `cfo-runtime/` | 139 tests |
+| Browser console reading live chain state, running the policy check | `web/` | committed, recorded |
+| Emergency halt: revoke latches the company shut | `MandateRegistry` | live, tested |
+
+## Designed, not built
+
+In the order the design brief puts them. Each line names why it is not here.
+
+| Capability | What the design says | Why it is not built |
+|---|---|---|
+| **Governance topologies** | Founder, multisig, board, role-based and threshold governance behind one replaceable interface | This slice is single-founder with an EOA controller. The module boundary exists so a governance contract can replace it; none is written. |
+| **EIP-1271 controller** | A contract (a Safe, a DAO) holds the company | `ExecutionModule` recovers signatures with `ECDSA.recover` only. A small change — recover through the interface when `controller.code.length > 0` — and the one cut that blocks real corporate adoption. |
+| **Controller rotation** | A lost governance key should not brick a treasury | `controllerOf` is fixed at creation. `AgentIdentity` rotates its operator; the company controller does not rotate yet. |
+| **Participation instruments** | Typed equity references, profit participation, revenue participation, compensation, each with terms, acceptance, accrual, amendment, termination | Compensation is implied by obligations; nothing else exists. Equity is deliberately outside this slice: a sellable company NFT is a securities question. |
+| **Acquisitions and change of control** | Propose → due diligence → approval → consideration → obligation reconciliation → control transfer → authority rotation | `controlVersion` bumps correctly on authority change, but there is no acquisition workflow, no due-diligence permissioning, no consideration handling. |
+| **Partial settlement** | `settledAmount` between zero and total, with dispute states | `ObligationManager` is full-payment only. The field shape anticipates partial settlement; the state machine does not. |
+| **Recurring obligations and budgets** | Payroll runs, subscriptions, budget categories and thresholds | One obligation, one payment. Nothing recurring. |
+| **Indexer and reconciliation** | Projections, retries, reorg handling, finality thresholds | No indexer, no database. Chain state is read directly. `PaymentSettled` carries every correlated id so one can be added without touching a contract. |
+| **Evidence registry** | Onchain commitments for request, policy version, approval, settlement, reconciliation | The settlement event is the evidence. No separate registry, and no offchain evidence service beyond the runtime's local hash-chained trail. |
+| **Scoped read access** | Auditors, investors and workers see a slice, not the whole company | Everything onchain is public. There is no permissioned read layer, and worker identity is a bare address. |
+| **SDK, API, MCP** | Typed interfaces for external agents to read and submit requests | The runtime has a small local HTTP surface. No published SDK and no agent tooling. |
+| **Multi-asset mandates** | A mandate spanning assets | One asset per mandate. Spend counters are already per `(company, asset)`; the mandate record is not. |
+| **Fee-on-transfer and blacklist safe accounting** | Correct settlement against tokens that move less than asked | Untested. A fee-on-transfer token would deliver less than the obligation while the counter charges the full amount. |
+| **An independent audit** | Before anyone points this at money that matters | Not done. Tests and an internal review are not an audit. |
+
+## The next three, in order
+
+1. **EIP-1271 controller support.** The one cut that makes the design usable by a real company, and it
+   is a small, localised change to `ExecutionModule`.
+2. **Controller rotation with a timelock.** Today a lost key bricks the treasury.
+3. **An indexer reading `PaymentSettled`.** The event already carries every id; the absence of a
+   projection layer is the main thing that keeps this a demo rather than a product.
+
+## One thing that should not be built first
+
+A dashboard. The interesting property here is that the contract refuses things, not that a page can
+draw a treasury balance. Any roadmap that starts with interface work is solving the wrong problem.

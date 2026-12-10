@@ -373,7 +373,8 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
 - **Compensation only, and nothing tokenised.** No equity, no profit or revenue participation, no
   acquisitions. Those are in the design package and deliberately outside this slice — a sellable
   company NFT is a securities question, not an engineering one, and the NFT is soulbound precisely so
-  this demo makes no such claim.
+  this demo makes no such claim. Every designed-but-unbuilt capability, with the reason, is in
+  [`docs/ROADMAP.md`](docs/ROADMAP.md).
 - **No indexer, database or backend.** Chain state is the source of truth. `PaymentSettled` carries
   every correlated id so an indexer can be added later without touching a contract.
 - **Fee-on-transfer and blacklist tokens are untested.** A fee-on-transfer token would deliver less
@@ -398,6 +399,7 @@ docs/
   SECURITY.md              threat model: injection, stolen key, cap bypass, known gaps
   DEMO.md                  the shot-by-shot recording script
   SUBMISSION.md            the hackathon requirements as a checklist
+  ROADMAP.md               what the design describes and this slice does not build
   demo.html                a one-page project sheet generated from the recorded runs
   fisc-demo.mp4            the 19-second walkthrough
 deployments/
@@ -475,6 +477,7 @@ check above.
 | Threat model and the known gaps | [`docs/SECURITY.md`](docs/SECURITY.md) |
 | The recording script | [`docs/DEMO.md`](docs/DEMO.md) |
 | The judging criteria as a checklist | [`docs/SUBMISSION.md`](docs/SUBMISSION.md) |
+| What is designed and not built, in order | [`docs/ROADMAP.md`](docs/ROADMAP.md) |
 | Consequential decisions and their guards | [`contracts/DECISIONS.md`](contracts/DECISIONS.md) |
 | Every address and evidence hash, machine-readable | [`deployments/aevum-testnet.json`](deployments/aevum-testnet.json) |
 
