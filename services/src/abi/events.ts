@@ -114,6 +114,12 @@ export const V3_EVENTS = parseAbi([
   // would report them as unrecognised logs forever.
   'event AppointmentsSet(address indexed appointments)',
   'event MandateRegistrySet(address indexed mandateRegistry)',
+  // v4 governance: the acquisition module is bound at construction, and a rotation that skips
+  // an approved acquisition is marked so every control change is classifiable as a sale or a
+  // recovery. Recorded, not projected — the governance read path re-derives both from chain.
+  'event AcquisitionBound(address indexed acquisition)',
+  'event ControlChangeOutsideAcquisition(uint256 indexed companyId, address indexed from, address indexed to)',
+  'event RotationTimelockSet(uint256 indexed companyId, uint64 proposeDelay, uint64 proposalWindow, uint64 governanceVersion)',
 ]);
 
 /**
@@ -185,6 +191,7 @@ const V3_LAYOUT: readonly [string, readonly string[]][] = [
   ['CompanyRegistry', ['CompanyStatusChanged']],
   ['MandateRegistry', ['RecipientAllowedSet', 'AppointmentsSet']],
   ['AppointmentRegistry', ['MandateRegistrySet']],
+  ['CompanyGovernance', ['AcquisitionBound', 'ControlChangeOutsideAcquisition', 'RotationTimelockSet']],
 ];
 
 const V2_LAYOUT: readonly [string, readonly string[]][] = [

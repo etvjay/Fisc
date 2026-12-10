@@ -89,11 +89,26 @@ const CONTRACT_KEYS: readonly (keyof ContractSet)[] = [
   'EvidenceRegistry',
 ];
 
+/**
+ * The deployment records have spelled the governance module two ways: `CompanyGovernance`
+ * in v1–v3 and `FounderGovernance` from v2's set onward (the contract's own name). The
+ * indexer keys events by the name it decodes them under, so both spellings resolve to the
+ * one key here rather than producing a label no event definition matches.
+ */
+const CONTRACT_SOURCE_ALIASES: Partial<Record<keyof ContractSet, readonly string[]>> = {
+  CompanyGovernance: ['CompanyGovernance', 'FounderGovernance'],
+};
+
 function pickContracts(source: Record<string, string | undefined>): ContractSet {
   const out: Record<string, Address> = {};
   for (const key of CONTRACT_KEYS) {
-    const value = source[key];
-    if (typeof value === 'string' && value.startsWith('0x')) out[key] = value as Address;
+    for (const name of CONTRACT_SOURCE_ALIASES[key] ?? [key]) {
+      const value = source[name];
+      if (typeof value === 'string' && value.startsWith('0x')) {
+        out[key] = value as Address;
+        break;
+      }
+    }
   }
   return out as unknown as ContractSet;
 }

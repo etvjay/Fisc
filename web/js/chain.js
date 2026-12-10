@@ -946,7 +946,7 @@
     // The call is executePayment(tuple, bytes), so the words after the tuple are the bytes offset,
     // its length and the signature — never part of the tuple. The deployment, not the word count,
     // decides which tuple layout applies.
-    var isV2 = C.deployment === 'v2' || C.deployment === 'v3';
+    var isV2 = C.deployment === 'v2' || C.deployment === 'v3' || C.deployment === 'v4';
     if (isV2) {
       return {
         companyId: BigInt('0x' + w[0]),
