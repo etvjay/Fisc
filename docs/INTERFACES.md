@@ -167,9 +167,11 @@ struct Obligation {
 
 ### 3a-ii. Exact event signatures (authoritative)
 
-These three are the ones another package already needs. The topic hashes are computed, not transcribed,
-so a contract that emits a different order simply will not match and the indexer will report it as
-unrecognised rather than silently mis-decoding it.
+These are read from `contracts/src/` at the commit that implemented them, and the topic hashes are
+computed from those signatures rather than transcribed. **Correction of record:** an earlier version of
+this section published a `PaymentSettled` with `category` before `authorityClass` and `approvalDigest`
+last. The contracts emit the order below, so this section was wrong and the implementation is right;
+the topics here are the true ones.
 
 ```solidity
 event PaymentSettled(
@@ -182,34 +184,48 @@ event PaymentSettled(
     address recipient,
     address asset,
     uint256 amount,
+    uint8 authorityClass,
     bytes32 category,
     uint256 controlVersion,
     uint256 nonce,
-    bytes32 approvalDigest,
-    uint8 authorityClass
+    bytes32 approvalDigest
 );
-// PaymentSettled(uint256,uint256,bytes32,uint256,uint256,uint256,address,address,uint256,bytes32,uint256,uint256,bytes32,uint8)
-// topic0 0xb3a83d65464192b06c7c81005309cf0d2cc4d1242a49e5f0bfea393a58c24c28
+// topic0 0xb70b3d85403e6c826a338df0ca4f210fec1243e7a391b1056008d8ab497bfd96
+
+event PaymentDenied(
+    uint256 indexed companyId,
+    uint256 indexed obligationId,
+    bytes32 indexed requestId,
+    uint8 authorityClass,
+    bytes4 reason,
+    bytes32 approvalDigest
+);
+// topic0 0x22b2a4038e7f8a91f5f6edc3442218ef01b5a1eda6b2b3c606e941c0eafbd987
 
 event EvidenceRecorded(
     bytes32 indexed settlementDigest,
     uint256 indexed companyId,
-    uint256 obligationId,
-    bytes32 requestId,
-    bytes32 contextHash,
-    bytes32 policyVersion,
+    uint256 indexed obligationId,
     uint8 decision,
-    uint8 authorityClass,
-    uint64 recordedAt
+    uint8 authorityClass
 );
-// topic0 0x04f14d2a17898181a12a0cd1c7eddc346bd524d299ed0528afdc29996c0a8148
+// topic0 0x3f1e5f368a194925c97dfefa5ba21ad5e4c025c921ddb188542d41c5bb3e26ca
 
-event FounderTransferred(uint256 indexed companyId, address indexed from, address indexed to);
-// topic0 0x164bdebad3f8239f2092a69f6b39fd3bc59b24a3ad7b94534fab4f421efe1456
+event FounderTransferProposed(uint256 indexed companyId, address indexed from, address indexed to);
+// topic0 0x2aa542cdf6882d89c2baf89ddd871e5ee77b30d4684d255eabc391e970510dba
+event FounderTransferAccepted(uint256 indexed companyId, address indexed from, address indexed to, uint256 controlVersion);
+// topic0 0x2e90e8cc6d8826b6e3ba3ae9916dbd6e274a97e52477a12514136fbe7bc99653
+event FounderTransferCancelled(uint256 indexed companyId, address indexed from, address indexed to);
+// topic0 0xc6b8d08affe3c409463c674c2f857f793efacf7fad700272968a962d38916303
 ```
 
-Every other v2 event keeps its v1 shape unless a field is listed above. The contracts thread publishes
-the remainder in this section as it writes them, with the same computed-topic treatment.
+`EvidenceRecorded` carries only the ids, the decision and the class. The context commitment itself
+(`contextHash`, `policyVersion`, `requestId`, `recordedAt`) is readable with
+`evidenceOf(settlementDigest)` and is not in the log, so an indexer that needs it must make that call
+once per settlement rather than expect it in the event.
+
+A denial is onchain as both a status-0 transaction and a `PaymentDenied` event, which is what lets the
+activity view show a refusal without depending on a failed receipt alone.
 
 ## 4. `ParticipationRegistry` (new, P1)
 
