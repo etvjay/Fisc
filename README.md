@@ -383,10 +383,19 @@ founder can cancel a proposed transfer, which is the same thing [`docs/SECURITY.
 says about the rotation timelock: the delay produces notice, not recovery.
 
 Twenty-three tests in `contracts/test/Acquisition.t.sol` cover the lifecycle, the gate, the recovery
-paths and the due-diligence grants. The module is built and tested but **not in the live v3 deployment
-record**, and it is one global module rather than a per-company one, so a surface resolves it through
-`FounderGovernance.acquisition()` rather than a company's module manifest. The full account, including
-the three things it deliberately does not do, is [`docs/ACQUISITION.md`](docs/ACQUISITION.md).
+paths and the due-diligence grants. The v4 record carries the module — v3 does not — and it is one
+global module rather than a per-company one, so a surface resolves it through
+`FounderGovernance.acquisition()` rather than a company's module manifest.
+
+Its lifecycle is now indexed rather than only deployed. All eleven `AcquisitionManager` events decode
+and fold into an `acquisitions` projection (phase, proposer, acquirer, consideration, approval and
+transfer epochs, reconciliation, frozen authorities) with the due-diligence grants beside them;
+`GET /companies/:id/acquisitions` serves the live proposal and the full history, and the console's
+company screen renders it as a change-of-control panel. The panel distinguishes no manager, no API and
+no proposal, because those look alike and mean different things. What has been exercised so far is the
+lifecycle against a rehearsal, with a constructed fixture pinned to topic0s computed from the compiled
+ABI — **not a live deal**; that arrives with the next live scenario. The full account, including the
+three things the module deliberately does not do, is [`docs/ACQUISITION.md`](docs/ACQUISITION.md).
 
 ## What has actually run
 

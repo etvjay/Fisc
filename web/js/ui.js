@@ -23,6 +23,21 @@
     return formatUnits(value, state.company.asset.decimals) + ' ' + state.company.asset.symbol;
   }
 
+  /**
+   * A headline token figure. The space between the number and the symbol is part of this
+   * formatter, not of each call site: the `.big` components used to put the number in a text
+   * node and the symbol in a `<small>`, which rendered `0.1tUSD8` — a reader had to parse it.
+   * A figure with a symbol can only leave here as `0.1 tUSD8`.
+   */
+  function money(value, decimals, symbol, suffix) {
+    return formatUnits(value, decimals) + ' <small>' + escapeHtml(symbol) + (suffix ? ' ' + escapeHtml(suffix) : '') + '</small>';
+  }
+
+  /** The same shape when the number is already formatted (e.g. a base-unit-derived string). */
+  function moneyText(text, symbol) {
+    return text + ' <small>' + escapeHtml(symbol) + '</small>';
+  }
+
   function units(value) {
     return formatUnits(value, 6);
   }
@@ -142,6 +157,8 @@
   window.FiscUI = {
     formatUnits: formatUnits,
     amount: amount,
+    money: money,
+    moneyText: moneyText,
     units: units,
     shortAddress: shortAddress,
     shortHash: shortHash,

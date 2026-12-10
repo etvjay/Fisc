@@ -108,5 +108,26 @@
     });
   }
 
-  window.FiscApi = { probe: probe };
+  /* The change-of-control record. The chain cannot serve it cheaply — an acquisition emits no event
+   * the console's own decoders read, and reconstructing a proposal from logs would be a second
+   * decoder for one module. The API projects it, and the console labels the panel as its source.
+   * Returns { ok, data } or { ok: false, reason }; never throws. */
+  function acquisitions(base, companyId) {
+    if (!base) return Promise.resolve({ ok: false, reason: 'no API base configured' });
+    var root = base.replace(/\/$/, '');
+    var id = encodeURIComponent(String(companyId));
+    return fetchJson(root + '/companies/' + id + '/acquisitions').then(function (data) {
+      if (!data || String(data.companyId) !== String(companyId)) {
+        return { ok: false, reason: 'API answered without this company\u2019s id' };
+      }
+      if (!Array.isArray(data.acquisitions)) {
+        return { ok: false, reason: 'API answered without an acquisition list' };
+      }
+      return { ok: true, data: data };
+    }).catch(function (e) {
+      return { ok: false, reason: 'API unreachable (' + e.message + ')' };
+    });
+  }
+
+  window.FiscApi = { probe: probe, acquisitions: acquisitions };
 })();

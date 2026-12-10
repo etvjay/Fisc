@@ -109,10 +109,10 @@
 
     html += '<div class="grid g3">';
     html += '<div class="card"><h2>Outstanding</h2><div class="big">' +
-      U.formatUnits(totals.open, co.asset.decimals) + '<small>' + sym + '</small></div>' +
+      U.money(totals.open, co.asset.decimals, co.asset.symbol) + '</div>' +
       '<div class="sub">' + totals.openCount + ' proposed, approved or funded</div></div>';
     html += '<div class="card"><h2>Settled</h2><div class="big">' +
-      U.formatUnits(totals.settled, co.asset.decimals) + '<small>' + sym + '</small></div>' +
+      U.money(totals.settled, co.asset.decimals, co.asset.symbol) + '</div>' +
       '<div class="sub">' + totals.settledCount + ' settled obligation' + (totals.settledCount === 1 ? '' : 's') + '</div></div>';
     html += '<div class="card"><h2>Total recorded</h2><div class="big">' + rows.length + '</div>' +
       '<div class="sub">of <span class="mono">obligationCount()</span> = ' + state.obligationCount +

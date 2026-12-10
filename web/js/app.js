@@ -54,6 +54,18 @@
     });
   }
 
+  /* The acquisition panel has three distinct "nothing to show" states and they must not collapse:
+   * no API configured, a deployment with no manager bound, and a deployment whose manager has
+   * recorded nothing. The first two mean the panel cannot speak; the third is a fact about the
+   * company. `no-manager` is decided from the config, so it is true even before the API answers. */
+  function loadAcquisition() {
+    if (!C.contracts || !C.contracts.AcquisitionManager) return Promise.resolve({ status: 'no-manager' });
+    if (!apiBase) return Promise.resolve({ status: 'no-api' });
+    return window.FiscApi.acquisitions(apiBase, companyId).then(function (r) {
+      return r.ok ? { status: 'ok', data: r.data } : { status: 'error', reason: r.reason };
+    });
+  }
+
   function loadAttempts() {
     if (attemptsPromise) return attemptsPromise;
     // Two sources, both onchain. Every settlement names the transaction that carried its approval, so
@@ -114,6 +126,11 @@
 
     chain.loadState(companyId).then(function (s) {
       state = s;
+      s.acquisition = { status: 'loading' };
+      loadAcquisition().then(function (acquisition) {
+        s.acquisition = acquisition;
+        render();
+      });
       document.getElementById('chaindot').className = 'dot live';
       document.getElementById('chainstate').textContent = 'chain read at block ' + s.block;
       document.getElementById('headline').textContent = 'Aevum testnet · 44005 · ' + (s.elapsedMs / 1000).toFixed(1) + 's';
