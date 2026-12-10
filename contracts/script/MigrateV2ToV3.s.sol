@@ -115,7 +115,7 @@ contract MigrateV2ToV3 is Script {
     }
 
     function _proposeAndApprove(Ctx memory c, uint256 index, uint256 amount) internal returns (uint256 id) {
-        bytes32 requestId = keccak256(abi.encodePacked("migrate-v3-", index));
+        bytes32 requestId = _requestId(index);
         vm.startBroadcast(c.controllerKey);
         id = c.obligations.propose(c.companyId, requestId, c.destination, c.token, amount);
         c.obligations.approve(id);
@@ -126,7 +126,7 @@ contract MigrateV2ToV3 is Script {
         internal
         returns (bytes32 digest)
     {
-        bytes32 requestId = keccak256(abi.encodePacked("migrate-v3-", index));
+        bytes32 requestId = _requestId(index);
         uint256 mandateId = c.mandates.currentMandateId(c.companyId);
 
         PaymentApprovalLib.PaymentApproval memory approval = PaymentApprovalLib.PaymentApproval({
@@ -150,6 +150,13 @@ contract MigrateV2ToV3 is Script {
         vm.startBroadcast(c.agentKey);
         digest = c.module.executePayment(approval, abi.encodePacked(r, s, v));
         vm.stopBroadcast();
+    }
+
+    /// @dev Salted with the block timestamp so a retry after a partial failure does not collide with
+    ///      a requestId an earlier attempt already consumed. A half-finished migration must be
+    ///      resumable, because the failure it resumes from is a network failure, not a logic one.
+    function _requestId(uint256 index) internal view returns (bytes32) {
+        return keccak256(abi.encodePacked("migrate-v3-", block.timestamp, "-", index));
     }
 
     function _load() internal view returns (Ctx memory c) {

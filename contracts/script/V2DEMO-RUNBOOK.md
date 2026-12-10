@@ -1,4 +1,41 @@
-# V2 live demo — exact run sequence
+# V3 live demo — exact run sequence
+
+> **v3 replaces v2 for the live demo.** v2's company 1 is halted and its balance is permanently
+> immovable, so v3 is funded by draining v2 company 2, which still has a live mandate. Run the
+> migration first; everything below it is unchanged in shape, retuned to the 0.4 tUSD8 that results.
+
+## Step 0 — migrate v2 company 2 into the payee
+
+```bash
+export V2_REGISTRY=0xF5d15Ae67Ed56cfB2A5f0b0F82500DCB894810E8
+export V2_AGENTS=0xdD6A15f84d20B131b42fC561789b450C40218026
+export V2_APPOINTMENTS=0x35B836279D807Ec864290e393Cc76aE0f8D9E844
+export V2_MANDATES=0x19a8397581b06D26465e8CeFDb1736Ec79FFEbE8
+export V2_OBLIGATIONS=0x83D55021EA8d56Ee513bfc19dC3A38Ca5DAB3b02
+export V2_COMPANY_ID=2
+export V3_REGISTRY=<the v3 CompanyRegistry you just deployed>
+export V3_COMPANY_ID=1
+export DESTINATION=0x825B1cb213D9e42710Ad56323af68284aBe6fedd
+export TOKEN=0x456569838f1d43009A91ebA4263147Afd7233483
+
+forge script script/MigrateV2ToV3.s.sol --rpc-url $RPC --broadcast --legacy
+```
+
+It settles under company 2's live mandate in per-tx-cap-sized chunks, appoints an agent first if
+company 2 has none, and refuses unless the registry it is funding is a different one this key also
+governs. It prints what moved; check the payee's tUSD8 balance against it before going further.
+
+**Verified on anvil:** a 400,000 balance moved as 250,000 + 150,000 (the per-tx cap splitting it), and
+the zero balance afterwards. Request ids are salted with the block timestamp, so a run that fails
+half-way can be retried without colliding.
+
+**Two traps this rehearsal produced.** A failed broadcast prints simulation logs that look exactly
+like success — twice I read "moved 400000" from a run where the chain had not changed at all, because
+the agent key had no gas. Always check the treasury balance on chain. And forge will not re-run a
+script whose broadcast file has unfinished operations; pass `--start-fresh` or clear
+`broadcast/MigrateV2ToV3.s.sol`.
+
+## Then the demo, at 0.4
 
 Company 1 on Aevum testnet (chain 44005). Rehearsed on `anvil --hardfork shanghai` with the same
 0.6 / 0.4 funding, so the numbers below are the numbers that ran, not a sketch.
@@ -37,8 +74,11 @@ inside `conditionalLimit` = 250,000). After that the 100,000 obligation settles 
 signature alone. The demo therefore shows all three of: a controller-signed payment, an agent-only
 payment, and two refusals.
 
-Budget: 150,000 + 100,000 + 200,000 = 450,000 of the 600,000 in treasury 1. Refusals spend nothing.
-Treasury ends at **150,000**.
+Budget, retuned for v3's 0.4 tUSD8: **120,000** to open the payee, **100,000** autonomous, **180,000**
+conditional — 400,000 in total, so the treasury ends at **0**. The establishing payment is 120,000
+rather than 150,000 only because the funding shrank; it is still above the 100,000 autonomous band,
+which is the part that matters. Override with `DEMO_ESTABLISH`, `DEMO_OBLIGATION_B` and
+`DEMO_EXPECTED_TREASURY`.
 
 ## The sequence
 
