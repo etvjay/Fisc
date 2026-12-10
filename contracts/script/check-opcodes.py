@@ -125,6 +125,7 @@ def main():
         "CompanyFactory", "CompanyNFT", "CompanyRegistry", "CompanyTreasury", "ExecutionModule",
         "AgentIdentity", "AppointmentRegistry", "MandateRegistry", "ObligationManager",
         "FounderGovernance", "ParticipationRegistry", "EvidenceRegistry", "ParticipantRegistry",
+        "AcquisitionManager",
     ]
     total, bad = 0, []
     for artifact in sorted(out.rglob("*.json")):

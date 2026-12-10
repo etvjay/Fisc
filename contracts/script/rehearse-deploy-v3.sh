@@ -100,16 +100,16 @@ if [ "$NONCE_BEFORE" = "$NONCE_AFTER" ]; then
 else
   fail "nonce moved $NONCE_BEFORE -> $NONCE_AFTER on a finished set"
 fi
-if grep -aqE "on chain +11" <<< "$OUT"; then
-  pass "found all 11 slots on chain"
+if grep -aqE "on chain +12" <<< "$OUT"; then
+  pass "found all 12 slots on chain"
 else
-  fail "did not find 11 slots on chain"
+  fail "did not find 12 slots on chain"
 fi
 
 echo "4. the chain alone anchors the set when the checkpoint is gone"
 rm -f "$CHECKPOINT"
 OUT=$(run_deploy)
-if grep -aqE "on chain +11" <<< "$OUT"; then
+if grep -aqE "on chain +12" <<< "$OUT"; then
   pass "recovered the anchor from the nonce scan"
 else
   fail "could not recover the anchor without the checkpoint: $(grep -a 'anchor' <<< "$OUT")"
@@ -161,10 +161,10 @@ if grep -aqE "on chain +7" <<< "$OUT"; then
 else
   fail "did not report 7 on chain: $(grep -aE 'on chain|anchor' <<< "$OUT" | head -2)"
 fi
-if grep -aqE "remaining +4" <<< "$OUT"; then
-  pass "planned to deploy only the four missing"
+if grep -aqE "remaining +5" <<< "$OUT"; then
+  pass "planned to deploy only the five missing"
 else
-  fail "did not plan 4 remaining"
+  fail "did not plan 5 remaining"
 fi
 FINAL_REGISTRY=$(grep -a "CompanyRegistry" <<< "$OUT" | tail -1 | grep -oE '0x[0-9a-fA-F]{40}')
 if [ "${FINAL_REGISTRY,,}" = "${R1,,}" ]; then
@@ -187,6 +187,17 @@ if [ "$(cast call "$R1" 'companyCount()(uint256)' --rpc-url "$RPC")" = "2" ]; th
   pass "two companies created"
 else
   fail "companyCount != 2"
+fi
+ACQ=$(python3 -c "import json;print(json.load(open('$CHECKPOINT')).get('acquisition',''))" 2>/dev/null)
+if [ -n "$ACQ" ] && [ "$(cast codesize "$ACQ" --rpc-url "$RPC")" != "0" ]; then
+  pass "acquisition manager deployed at $ACQ"
+else
+  fail "acquisition manager missing"
+fi
+if [ "$(cast call "$ACQ" 'registry()(address)' --rpc-url "$RPC" 2>/dev/null | tr 'A-Z' 'a-z')" = "${R1,,}" ]; then
+  pass "acquisition manager wired to the pre-existing registry"
+else
+  fail "acquisition manager not wired to the registry"
 fi
 
 echo

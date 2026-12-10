@@ -772,3 +772,98 @@ event MandateAssetCovered(
 ```
 
 <!-- end of v4 events -->
+## 9.12 `AcquisitionManager` (new, P2) — the change-of-control workflow
+
+Added for the sixteen-invariant gap the baseline names in section 10: without an acquisition path,
+"a control change requires the company's approved transition path" cannot hold. The module is
+appended to the deploy sequence after the factory, so an existing eleven-slot set keeps every
+address at the same nonce and is finished by deploying one more contract.
+
+It does **not** move control itself. `CompanyRegistry.controllerOf` delegates to the governance
+module and the registry's epoch is bumped only by its registered mutators; the handover is
+`FounderGovernance.proposeFounder` -> `acceptFounder`, unchanged. The manager verifies and records it.
+
+`acceptFounder` consults `AcquisitionManager.approvedAcquirerOf(companyId)`: while an approved
+acquisition governs the company and the approving controller still holds it, only the named acquirer
+may accept, and any other nominee reverts `AcquisitionNomineeMismatch`. With no approved acquisition
+— none at all, or one still pending — the rotation is a recovery, is allowed, and emits
+`ControlChangeOutsideAcquisition`. The gate's one dead end is bounded by the proposal's expiry, after
+which `approvedAcquirerOf` answers zero again.
+
+Event signatures, topic0 computed from the compiled ABI:
+
+```solidity
+event AcquisitionProposed(
+    uint256 indexed proposalId,
+    uint256 indexed companyId,
+    address indexed proposer,
+    address acquirer,
+    address considerationAsset,
+    uint256 considerationAmount,
+    bytes32 termsHash,
+    uint64 expiresAt
+);
+// topic0 0x9bfcc65d242a48b669faa59cbcf6013b0427b803186832ebbbc5fe0feda9dfdf
+
+event DueDiligenceGranted(
+    uint256 indexed proposalId, uint256 indexed companyId, address indexed grantee, bytes32 scope, uint64 expiresAt
+);
+// topic0 0x5831abab2778948463153e9ac3f2b37eb173540231ee3112f91e4f214dcf4a44
+
+event DueDiligenceRevoked(
+    uint256 indexed proposalId, uint256 indexed companyId, address indexed grantee, bytes32 scope
+);
+// topic0 0x551e20db45e45021d8d62c71820ea6744d8b493fbbcabd1d680c3084a07f165d
+
+event AcquisitionApproved(
+    uint256 indexed proposalId, uint256 indexed companyId, address indexed approver, uint256 approvalEpoch
+);
+// topic0 0xefc04c02f6c7769d94d275cd20e6dca3c5a26f6b1c7f1815c8fea3bee3b9eada
+
+event ConsiderationRecorded(
+    uint256 indexed proposalId,
+    uint256 indexed companyId,
+    address asset,
+    uint256 amount,
+    bool escrowed,
+    bytes32 considerationHash
+);
+// topic0 0x3f2693655e7654a3f7bf486f725cba3045a9524ab2e1e063a7ee85b7d6e20f5c
+
+event ObligationReconciled(
+    uint256 indexed proposalId,
+    uint256 indexed companyId,
+    bytes32 reconciliationHash,
+    uint256 openObligations,
+    uint256 inheritedMandateId,
+    uint256 inheritedAgentCount
+);
+// topic0 0xac8f081e71723c3056e744fafe0c2014c383e24508ef55dd5902afcdf18f02e4
+
+event AuthoritiesFrozen(uint256 indexed proposalId, uint256 indexed companyId, uint256 agentCount, bytes32 rotationHash);
+// topic0 0xa66c7223b2c1c708b81ed5aff46ab9921847d69158d3c9245c2cbb5fb35711b7
+
+event AcquisitionCompleted(
+    uint256 indexed proposalId,
+    uint256 indexed companyId,
+    address indexed previousController,
+    address acquirer,
+    uint256 approvalEpoch,
+    uint256 transferEpoch,
+    bytes32 reconciliationHash
+);
+// topic0 0x0a5b43ef842d115c518ca05a1ebeabd9e9f9f68309fc41929c18fe5886f865ea
+
+event AcquisitionRejected(uint256 indexed proposalId, uint256 indexed companyId, address indexed by);
+// topic0 0x9484104a0333d097c96ba863060f9d19616d9b64a158d0750ef28b4b7ef25f2d
+
+event AcquisitionCancelled(uint256 indexed proposalId, uint256 indexed companyId, address indexed by);
+// topic0 0x8da6b76c4eaa573272537fead0e580a35360def442ec49584af5400e78b2fdda
+
+event AcquisitionExpired(uint256 indexed proposalId, uint256 indexed companyId);
+// topic0 0xe45457484fdf5b630231621d9c485a6ce2c947777bc7601b5d7bddd47300bd22
+```
+
+`AcquisitionCompleted` is the successor's receipt: it names the previous controller, both epochs and
+the reconciliation hash, and it is the only event that means control actually moved under an approved
+acquisition.

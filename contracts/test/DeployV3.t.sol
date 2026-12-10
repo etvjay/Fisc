@@ -13,6 +13,7 @@ import {EvidenceRegistry} from "../src/EvidenceRegistry.sol";
 import {ObligationManager} from "../src/ObligationManager.sol";
 import {AgentIdentity} from "../src/AgentIdentity.sol";
 import {SystemBootstrap} from "../src/libraries/SystemBootstrap.sol";
+import {AcquisitionManager} from "../src/AcquisitionManager.sol";
 
 /// @notice The bootstrap has to be finishable from part of itself: a deploy that runs out of gas
 ///         leaves modules on chain that cost real money to replace, so resuming must reuse them
@@ -84,6 +85,7 @@ contract SystemBootstrapResumeTest is Test {
         c.participation = s.participation;
         c.evidence = s.evidence;
         c.factory = s.factory;
+        c.acquisition = s.acquisition;
     }
 
     /// @dev Seven of the ten modules, as a run that stopped early would leave them.
@@ -99,7 +101,7 @@ contract SystemBootstrapResumeTest is Test {
     }
 
     function _assertComplete(SystemBootstrap.Set memory s) private view {
-        assertEq(SystemBootstrap.presentCount(s), SystemBootstrap.MODULE_COUNT, "ten modules with code");
+        assertEq(SystemBootstrap.presentCount(s), SystemBootstrap.MODULE_COUNT, "eleven modules with code");
         assertTrue(s.factory.code.length > 0, "factory has code");
 
         CompanyFactory factory = CompanyFactory(s.factory);
@@ -116,5 +118,11 @@ contract SystemBootstrapResumeTest is Test {
         assertEq(FounderGovernance(s.governance).factory(), s.factory, "governance.factory");
         assertEq(address(MandateRegistry(s.mandates).appointments()), s.appointments, "mandates.appointments");
         assertEq(AppointmentRegistry(s.appointments).mandateRegistry(), s.mandates, "appointments.mandateRegistry");
+        assertTrue(s.acquisition.code.length > 0, "acquisition has code");
+        AcquisitionManager acquisition = AcquisitionManager(s.acquisition);
+        assertEq(address(acquisition.registry()), s.registry, "acquisition.registry");
+        assertEq(address(acquisition.appointments()), s.appointments, "acquisition.appointments");
+        assertEq(address(acquisition.mandates()), s.mandates, "acquisition.mandates");
+        assertEq(address(acquisition.obligations()), s.obligations, "acquisition.obligations");
     }
 }
