@@ -11,7 +11,9 @@
   var A = window.FiscAbi;
 
   var ASSET = C.asset;
-  var ADDR = C.contracts;
+  // A deployment with no recorded addresses reads nothing; every lookup is undefined and loadState
+  // refuses with a reason rather than calling address (undefined).
+  var ADDR = C.contracts || {};
 
   var S = {
     registry: {
@@ -43,6 +45,8 @@
     },
     appointment: {
       appointmentOf: 'appointmentOf(uint256,uint256)',
+      appointmentOfId: 'appointmentOf(uint256)',
+      currentAppointmentId: 'currentAppointmentId(uint256,uint256)',
       agentOfKey: 'agentOfKey(uint256,address)'
     },
     erc20: {
@@ -61,6 +65,18 @@
       evidenceOf: 'evidenceOf(bytes32)',
       isRecorded: 'isRecorded(bytes32)'
     },
+    participants: {
+      participantsOf: 'participantsOf(uint256)',
+      participantOf: 'participantOf(uint256)',
+      activeParticipantCount: 'activeParticipantCount(uint256)'
+    },
+    allowlist: {
+      hasRecipientAllowlist: 'hasRecipientAllowlist(uint256)',
+      isRecipientAllowed: 'isRecipientAllowed(uint256,address)'
+    },
+    company: {
+      statusOf: 'statusOf(uint256)'
+    },
     authority: {
       authorityClass: 'authorityClass(uint256,uint256,uint256)',
       previewConsume: 'previewConsume((uint256,uint256,uint256,address,uint256,address,bytes32,uint256))',
@@ -73,7 +89,12 @@
   };
 
   var MANDATE_STATUS = ['None', 'Active', 'Suspended', 'Revoked', 'Superseded'];
+  // v3 inserts Funded between Approved and Settled.
+  var OBLIGATION_STATUS_V3 = ['None', 'Proposed', 'Approved', 'Funded', 'Settled', 'Cancelled'];
   var OBLIGATION_STATUS = ['None', 'Proposed', 'Approved', 'Settled', 'Cancelled'];
+  var APPOINTMENT_STATUS = ['None', 'Pending', 'Active', 'Suspended', 'Revoked', 'Expired'];
+  var PARTICIPANT_STATUS = ['None', 'Proposed', 'Active', 'Suspended', 'Terminated'];
+  var COMPANY_STATUS = ['None', 'Created', 'Active', 'Suspended', 'Closed'];
 
   var EVENTS = [
     { name: 'CompanyRegistered', sig: 'CompanyRegistered(uint256,uint256,address,address,address)', address: ADDR.CompanyRegistry },
@@ -100,11 +121,22 @@
     { name: 'InstrumentResumed', sig: 'InstrumentResumed(uint256,uint256)', address: ADDR.ParticipationRegistry || null },
     { name: 'InstrumentTerminated', sig: 'InstrumentTerminated(uint256,uint256,uint256)', address: ADDR.ParticipationRegistry || null },
     { name: 'InstrumentAccrued', sig: 'InstrumentAccrued(uint256,uint256,uint256)', address: ADDR.ParticipationRegistry || null },
+    { name: 'ParticipantRegistered', sig: 'ParticipantRegistered(uint256,uint256,address,bytes32)', address: ADDR.ParticipantRegistry || null },
+    { name: 'ParticipantStatusChanged', sig: 'ParticipantStatusChanged(uint256,uint256,uint8)', address: ADDR.ParticipantRegistry || null },
+    { name: 'ParticipantConsentSet', sig: 'ParticipantConsentSet(uint256,bytes32)', address: ADDR.ParticipantRegistry || null },
+    { name: 'RecipientAllowedSet', sig: 'RecipientAllowedSet(uint256,address,bool)', address: ADDR.MandateRegistry },
+    { name: 'CompanyStatusChanged', sig: 'CompanyStatusChanged(uint256,uint8)', address: ADDR.CompanyRegistry },
+    { name: 'AppointmentMandateUpdated', sig: 'AppointmentMandateUpdated(uint256,uint256,uint256)', address: ADDR.AppointmentRegistry },
+    { name: 'AgentAppointed', sig: 'AgentAppointed(uint256,uint256,uint256,address,uint64,uint256)', address: ADDR.AppointmentRegistry },
+    { name: 'AppointmentRevoked', sig: 'AppointmentRevoked(uint256,uint256,uint256,uint256)', address: ADDR.AppointmentRegistry },
+    { name: 'EvidenceRecorded', sig: 'EvidenceRecorded(bytes32,uint256,uint256,address,uint8,uint8)', address: ADDR.EvidenceRegistry || null },
     { name: 'EvidenceRecorded', sig: 'EvidenceRecorded(bytes32,uint256,uint256,uint8,uint8)', address: ADDR.EvidenceRegistry || null },
     { name: 'PaymentDenied', sig: 'PaymentDenied(uint256,uint256,bytes32,uint8,bytes4,bytes32)', address: null },
     { name: 'ObligationProposed', sig: 'ObligationProposed(uint256,uint256,address,address,uint256,bytes32)', address: ADDR.ObligationManager },
+    { name: 'ObligationFunded', sig: 'ObligationFunded(uint256,uint256,uint256)', address: ADDR.ObligationManager },
     { name: 'ObligationApproved', sig: 'ObligationApproved(uint256,uint256)', address: ADDR.ObligationManager },
     { name: 'ObligationSettled', sig: 'ObligationSettled(uint256,uint256,bytes32,address,address,uint256)', address: ADDR.ObligationManager },
+    { name: 'ObligationSettled', sig: 'ObligationSettled(uint256,uint256,bytes32,address,address,uint256,uint256)', address: ADDR.ObligationManager },
     { name: 'ObligationCancelled', sig: 'ObligationCancelled(uint256,uint256)', address: ADDR.ObligationManager },
     { name: 'PaymentSettled', sig: 'PaymentSettled(uint256,uint256,bytes32,uint256,uint256,uint256,address,address,uint256,uint256,uint256,bytes32)', address: null },
     { name: 'PaymentSettled', sig: 'PaymentSettled(uint256,uint256,bytes32,uint256,uint256,uint256,address,address,uint256,uint8,bytes32,uint256,uint256,bytes32)', address: null },
@@ -136,6 +168,17 @@
     'ObligationProposed(uint256,uint256,address,address,uint256,bytes32)': [0, 1, 2],
     'ObligationApproved(uint256,uint256)': [0, 1],
     'ObligationSettled(uint256,uint256,bytes32,address,address,uint256)': [0, 1, 2],
+    'ObligationSettled(uint256,uint256,bytes32,address,address,uint256,uint256)': [0, 1, 2],
+    'ObligationFunded(uint256,uint256,uint256)': [0, 1],
+    'ParticipantRegistered(uint256,uint256,address,bytes32)': [0, 1, 2],
+    'ParticipantStatusChanged(uint256,uint256,uint8)': [0, 1],
+    'ParticipantConsentSet(uint256,bytes32)': [0],
+    'RecipientAllowedSet(uint256,address,bool)': [0, 1],
+    'CompanyStatusChanged(uint256,uint8)': [0],
+    'AppointmentMandateUpdated(uint256,uint256,uint256)': [0, 1],
+    'AgentAppointed(uint256,uint256,uint256,address,uint64,uint256)': [0, 1, 2],
+    'AppointmentRevoked(uint256,uint256,uint256,uint256)': [0, 1, 2],
+    'EvidenceRecorded(bytes32,uint256,uint256,address,uint8,uint8)': [0, 1, 2],
     'ObligationCancelled(uint256,uint256)': [0, 1],
     'RecipientCapSet(uint256,address,uint256)': [0, 1],
     'CategoryCapSet(uint256,bytes32,uint256)': [0, 1],
@@ -198,6 +241,22 @@
    * version counter, with governance first. Reading v2's words as v1's would put governance where the
    * treasury belongs, so this is decoded by shape rather than assumed. */
   function readManifest(w) {
+    // v3 inserts participantRegistry after participationRegistry and before evidenceRegistry, so a
+    // v3 manifest read as v2 would name the wrong contract for evidence. Length is the discriminator.
+    if (w.length >= 10) {
+      return {
+        governance: A.address(w, 0),
+        treasury: A.address(w, 1),
+        executionModule: A.address(w, 2),
+        obligationManager: A.address(w, 3),
+        mandateRegistry: A.address(w, 4),
+        appointmentRegistry: A.address(w, 5),
+        participationRegistry: A.address(w, 6),
+        participantRegistry: A.address(w, 7),
+        evidenceRegistry: A.address(w, 8),
+        manifestVersion: A.uint(w, 9)
+      };
+    }
     if (w.length >= 9) {
       return {
         governance: A.address(w, 0),
@@ -329,8 +388,29 @@
         return call(ADDR.ObligationManager, S.obligation.obligationOf, [String(id)])
           .then(function (o) {
             var w = A.words(o);
-            // v2 inserts category and createdBy before status, so status and the timestamps shift by
-            // two. Length is the discriminator.
+            // v3 renames amount to totalAmount and inserts settledAmount, termsHash and dueDate before
+            // status; v2 inserts category and createdBy. Three layouts, told apart by length: v1 has 9
+            // words, v2 has 11, v3 has 14.
+            if (w.length >= 14) {
+              return {
+                id: A.uint(w, 0),
+                companyId: A.uint(w, 1),
+                beneficiary: A.address(w, 2),
+                asset: A.address(w, 3),
+                totalAmount: A.uint(w, 4),
+                settledAmount: A.uint(w, 5),
+                amount: A.uint(w, 4),
+                requestId: A.bytes32(w, 6),
+                category: A.bytes32(w, 7),
+                termsHash: A.bytes32(w, 8),
+                createdBy: A.address(w, 9),
+                dueDate: A.uint(w, 10),
+                status: OBLIGATION_STATUS_V3[Number(A.uint(w, 11))] || 'None',
+                createdAt: A.uint(w, 12),
+                settledAt: A.uint(w, 13),
+                layout: 'v3'
+              };
+            }
             var v2 = w.length >= 11;
             var off = v2 ? 2 : 0;
             return {
@@ -339,12 +419,17 @@
               beneficiary: A.address(w, 2),
               asset: A.address(w, 3),
               amount: A.uint(w, 4),
+              totalAmount: A.uint(w, 4),
+              settledAmount: null,
+              termsHash: null,
+              dueDate: null,
               requestId: A.bytes32(w, 5),
               category: v2 ? A.bytes32(w, 6) : null,
               createdBy: v2 ? A.address(w, 7) : null,
               status: OBLIGATION_STATUS[Number(A.uint(w, 6 + off))] || 'None',
               createdAt: A.uint(w, 7 + off),
-              settledAt: A.uint(w, 8 + off)
+              settledAt: A.uint(w, 8 + off),
+              layout: v2 ? 'v2' : 'v1'
             };
           }).catch(function () { return null; });
       }));
@@ -355,29 +440,58 @@
     });
   }
 
-  function readAgents(companyId) {
+  /* v3 keys appointments by their own id and adds the mandate they are bound to, a status enum and an
+   * expiry; v1 and v2 answer `appointmentOf(companyId, agentId)` with a boolean. Both are normalised to
+   * the same shape here so the screens do not branch. */
+  function readAgents(companyId, manifest) {
     var cid = String(companyId);
+    var v3 = !!(manifest && manifest.participantRegistry);
     return call(ADDR.AgentIdentity, S.agent.agentCount, []).then(function (h) {
       var count = Number(A.uint(A.words(h), 0));
       var ids = [];
       for (var i = 1; i <= count; i++) ids.push(i);
       return Promise.all(ids.map(function (id) {
-        return Promise.all([
-          call(ADDR.AgentIdentity, S.agent.operatorOf, [String(id)]),
-          call(ADDR.AppointmentRegistry, S.appointment.appointmentOf, [cid, String(id)])
-        ]).then(function (r) {
+        var operator = call(ADDR.AgentIdentity, S.agent.operatorOf, [String(id)]);
+        var appointment = v3
+          ? call(ADDR.AppointmentRegistry, S.appointment.currentAppointmentId, [cid, String(id)])
+            .then(function (a) {
+              var appointmentId = A.uint(A.words(a), 0);
+              if (appointmentId === 0n) return null;
+              return call(ADDR.AppointmentRegistry, S.appointment.appointmentOfId, [String(appointmentId)]);
+            })
+          : call(ADDR.AppointmentRegistry, S.appointment.appointmentOf, [cid, String(id)]);
+        return Promise.all([operator, appointment.catch(function () { return null; })]).then(function (r) {
+          var out = { agentId: BigInt(id), operator: A.address(A.words(r[0]), 0), appointment: null };
+          if (!r[1]) return out;
           var w = A.words(r[1]);
-          return {
-            agentId: A.uint([], 0) || BigInt(id),
-            operator: A.address(A.words(r[0]), 0),
-            appointment: {
-              companyId: A.uint(w, 0),
-              agentId: A.uint(w, 1),
-              executionKey: A.address(w, 2),
-              appointedAt: A.uint(w, 3),
-              active: A.bool(w, 4)
-            }
+          if (w.length >= 9) {
+            out.appointment = {
+              appointmentId: A.uint(w, 0),
+              companyId: A.uint(w, 1),
+              agentId: A.uint(w, 2),
+              executionKey: A.address(w, 3),
+              mandateId: A.uint(w, 4),
+              mandateVersion: A.uint(w, 5),
+              status: APPOINTMENT_STATUS[Number(A.uint(w, 6))] || 'None',
+              appointedAt: A.uint(w, 7),
+              expiresAt: A.uint(w, 8),
+              active: Number(A.uint(w, 6)) === 2
+            };
+            return out;
+          }
+          out.appointment = {
+            appointmentId: null,
+            companyId: A.uint(w, 0),
+            agentId: A.uint(w, 1),
+            executionKey: A.address(w, 2),
+            mandateId: null,
+            mandateVersion: null,
+            status: null,
+            appointedAt: A.uint(w, 3),
+            expiresAt: null,
+            active: A.bool(w, 4)
           };
+          return out;
         });
       }));
     });
@@ -473,8 +587,25 @@
       case 'ManifestAttached': return { companyId: u(0), treasury: a(1), executionModule: a(2) };
       case 'Transfer': return { from: a(0), to: a(1), tokenId: u(2) };
       case 'AgentRegistered': return { agentId: u(0), operator: a(1) };
-      case 'AgentAppointed': return { companyId: u(0), agentId: u(1), executionKey: a(2), controlVersion: u(3) };
-      case 'AppointmentRevoked': return { companyId: u(0), agentId: u(1), controlVersion: u(2) };
+      case 'AgentAppointed': {
+        if (w.length >= 6) {
+          return { appointmentId: u(0), companyId: u(1), agentId: u(2), executionKey: a(3),
+                   expiresAt: u(4), controlVersion: u(5) };
+        }
+        return { companyId: u(0), agentId: u(1), executionKey: a(2), controlVersion: u(3) };
+      }
+      case 'AppointmentRevoked': {
+        if (w.length >= 4) {
+          return { appointmentId: u(0), companyId: u(1), agentId: u(2), controlVersion: u(3) };
+        }
+        return { companyId: u(0), agentId: u(1), controlVersion: u(2) };
+      }
+      case 'AppointmentMandateUpdated': return { appointmentId: u(0), mandateId: u(1), mandateVersion: u(2) };
+      case 'CompanyStatusChanged': return { companyId: u(0), status: COMPANY_STATUS[Number(u(1))] || ('status ' + u(1)) };
+      case 'RecipientAllowedSet': return { mandateId: u(0), recipient: a(1), allowed: A.bool(w, 2) };
+      case 'ParticipantRegistered': return { participantId: u(0), companyId: u(1), account: a(2), role: b(3) };
+      case 'ParticipantStatusChanged': return { participantId: u(0), companyId: u(1), status: PARTICIPANT_STATUS[Number(u(2))] || ('status ' + u(2)) };
+      case 'ParticipantConsentSet': return { participantId: u(0), consentRef: b(1) };
       case 'MandateIssued': {
         var mv2 = w.length >= 12;
         var mo = mv2 ? 2 : 0;
@@ -505,11 +636,24 @@
       case 'InstrumentResumed': return { instrumentId: u(0), companyId: u(1) };
       case 'InstrumentTerminated': return { instrumentId: u(0), companyId: u(1), accruedAmount: u(2) };
       case 'InstrumentAccrued': return { instrumentId: u(0), amount: u(1), accruedAmount: u(2) };
-      case 'EvidenceRecorded': return { settlementDigest: b(0), companyId: u(1), obligationId: u(2), decision: Number(u(3)), authorityClass: Number(u(4)) };
+      case 'EvidenceRecorded': {
+        if (w.length >= 6) {
+          return { settlementDigest: b(0), companyId: u(1), obligationId: u(2), actor: a(3),
+                   decision: Number(u(4)), authorityClass: Number(u(5)) };
+        }
+        return { settlementDigest: b(0), companyId: u(1), obligationId: u(2), decision: Number(u(3)), authorityClass: Number(u(4)) };
+      }
       case 'PaymentDenied': return { companyId: u(0), obligationId: u(1), requestId: b(2), authorityClass: Number(u(3)), reason: b(4).slice(0, 10), approvalDigest: b(5) };
       case 'ObligationProposed': return { obligationId: u(0), companyId: u(1), recipient: a(2), asset: a(3), amount: u(4), requestId: b(5) };
       case 'ObligationApproved': return { obligationId: u(0), companyId: u(1) };
-      case 'ObligationSettled': return { obligationId: u(0), companyId: u(1), requestId: b(2), recipient: a(3), asset: a(4), amount: u(5) };
+      case 'ObligationSettled': {
+        if (w.length >= 7) {
+          return { obligationId: u(0), companyId: u(1), requestId: b(2), beneficiary: a(3), asset: a(4),
+                   totalAmount: u(5), settledAmount: u(6), recipient: a(3), amount: u(5) };
+        }
+        return { obligationId: u(0), companyId: u(1), requestId: b(2), recipient: a(3), asset: a(4), amount: u(5) };
+      }
+      case 'ObligationFunded': return { obligationId: u(0), companyId: u(1), available: u(2) };
       case 'ObligationCancelled': return { obligationId: u(0), companyId: u(1) };
       case 'PaymentSettled': {
         if (w.length >= 14) {
@@ -564,6 +708,69 @@
       .catch(function () { return []; });
   }
 
+  /* A role on chain is a bytes32 category — keccak256("contractor") is the usual one — so it is shown
+   * as text only when the bytes really are text, and as the hash otherwise. Guessing would name a
+   * stranger "contractor" from a hash that is not a word. */
+  function bytes32Text(hex) {
+    if (!hex || hex === '0x' + '0'.repeat(64)) return null;
+    var body = hex.slice(2).replace(/(?:00)+$/, '');
+    if (!body.length || body.length % 2) return null;
+    var out = '';
+    for (var i = 0; i < body.length; i += 2) {
+      var c = parseInt(body.slice(i, i + 2), 16);
+      if (c < 32 || c > 126) return null;
+      out += String.fromCharCode(c);
+    }
+    return out;
+  }
+
+  /* v3's ParticipantRegistry: the relationship a company has with a person or entity. Read only when
+   * the manifest names the module, so v1 and v2 show no participants rather than an empty section. */
+  function readParticipants(participantRegistry, companyId) {
+    if (!participantRegistry) return Promise.resolve([]);
+    return call(participantRegistry, S.participants.participantsOf, [String(companyId)]).then(function (h) {
+      var ids = A.uintArray(h);
+      return Promise.all(ids.map(function (id) {
+        return call(participantRegistry, S.participants.participantOf, [String(id)]).then(function (r) {
+          var w = A.words(r);
+          var role = A.bytes32(w, 3);
+          return {
+            participantId: A.uint(w, 0),
+            companyId: A.uint(w, 1),
+            account: A.address(w, 2),
+            role: role,
+            roleText: bytes32Text(role),
+            consentRef: A.bytes32(w, 4),
+            status: PARTICIPANT_STATUS[Number(A.uint(w, 5))] || 'None',
+            createdAt: A.uint(w, 6),
+            terminatedAt: A.uint(w, 7)
+          };
+        }).catch(function () { return null; });
+      }));
+    }).then(function (rows) { return rows.filter(Boolean); })
+      .catch(function () { return []; });
+  }
+
+  /* The recipient allowlist, asked of the mandate. Returns null where the view does not exist (v1 and
+   * v2), so a screen can say "this deployment has no allowlist" rather than "not allowed". */
+  function readAllowlist(mandateId, recipient) {
+    if (!mandateId) return Promise.resolve(null);
+    return Promise.all([
+      call(ADDR.MandateRegistry, S.allowlist.hasRecipientAllowlist, [String(mandateId)]),
+      call(ADDR.MandateRegistry, S.allowlist.isRecipientAllowed, [String(mandateId), recipient])
+    ]).then(function (r) {
+      return { hasList: A.bool(A.words(r[0]), 0), allowed: A.bool(A.words(r[1]), 0) };
+    }).catch(function () { return null; });
+  }
+
+  /* v3's company lifecycle. null where the view does not exist, so the screens never print "None"
+   * for a deployment that simply has no such state. */
+  function readCompanyStatus(companyId) {
+    return call(ADDR.CompanyRegistry, S.company.statusOf, [String(companyId)])
+      .then(function (h) { return COMPANY_STATUS[Number(A.uint(A.words(h), 0))] || 'None'; })
+      .catch(function () { return null; });
+  }
+
   /* The class the mandate would assign to this amount right now, asked of the contract so returns
    * a revert for a dead mandate exactly as a settlement would. */
   /* Returns { supported, value } so a caller can tell "this deployment has no authority classes" (v1,
@@ -578,11 +785,30 @@
       });
   }
 
+  /* v3 inserts controlVersion, actor and storageRef, so nine words became twelve. The digest stays in
+   * word 0 either way, which is what the empty check reads. */
   function readEvidence(evidenceRegistry, digest) {
     if (!evidenceRegistry) return Promise.resolve(null);
     return call(evidenceRegistry, S.evidence.evidenceOf, [digest]).then(function (r) {
       var w = A.words(r);
       if (A.bytes32(w, 0) === '0x' + '0'.repeat(64)) return null;
+      if (w.length >= 12) {
+        return {
+          settlementDigest: A.bytes32(w, 0),
+          companyId: A.uint(w, 1),
+          controlVersion: A.uint(w, 2),
+          obligationId: A.uint(w, 3),
+          requestId: A.bytes32(w, 4),
+          actor: A.address(w, 5),
+          contextHash: A.bytes32(w, 6),
+          policyVersion: A.bytes32(w, 7),
+          storageRef: A.bytes32(w, 8),
+          decision: Number(A.uint(w, 9)),
+          authorityClass: AUTHORITY[Number(A.uint(w, 10))] || 'None',
+          recordedAt: A.uint(w, 11),
+          layout: 'v3'
+        };
+      }
       return {
         settlementDigest: A.bytes32(w, 0),
         companyId: A.uint(w, 1),
@@ -592,7 +818,8 @@
         policyVersion: A.bytes32(w, 5),
         decision: Number(A.uint(w, 6)),
         authorityClass: AUTHORITY[Number(A.uint(w, 7))] || 'None',
-        recordedAt: A.uint(w, 8)
+        recordedAt: A.uint(w, 8),
+        layout: 'v2'
       };
     }).catch(function () { return null; });
   }
@@ -825,13 +1052,20 @@
   function loadState(companyId) {
     var startedAt = Date.now();
     var cid = Number(companyId);
+    if (!ADDR.CompanyRegistry) {
+      var err = new Error('deployment “' + C.deployment + '” has no contracts recorded in web/js/config.js, so ' +
+        'there is no address to read. The console will not guess one.');
+      err.expected = true;
+      err.code = 'no-addresses';
+      return Promise.reject(err);
+    }
     return head().then(function (block) {
       lastBlock = block;
       return readCompany(cid).then(function (company) {
         return Promise.all([
           readMandate(cid, company.balance),
           readObligations(cid),
-          readAgents(cid),
+          readAgents(cid, company.manifest),
           rpcCall('eth_getBlockByNumber', ['0x' + block.toString(16), false])
         ]).then(function (r) {
           var mandate = r[0], obligations = r[1], agents = r[2], blk = r[3];
@@ -843,6 +1077,8 @@
               mandate ? readHeadroom(cid, mandate.mandateId, chainTime) : Promise.resolve(null),
               mandate ? readAuthorityClass(mandate.mandateId, mandate.perTxCap, chainTime) : Promise.resolve(null),
               readInstruments(cid, company.manifest.participationRegistry),
+              readParticipants(company.manifest.participantRegistry, cid),
+              readCompanyStatus(cid),
               readGovernancePending(company.manifest.governance, cid),
               Promise.all(obligations.map(function (o) {
                 var jobs = [
@@ -859,6 +1095,7 @@
                     asset: o.asset, amount: o.amount, recipient: o.beneficiary,
                     category: o.category || ('0x' + '0'.repeat(64)), timestamp: chainTime
                   }).then(function (p) { o.preview = p; }));
+                  jobs.push(readAllowlist(mandate.mandateId, o.beneficiary).then(function (a) { o.allowlist = a; }));
                 }
                 return Promise.all(jobs);
               })),
@@ -884,7 +1121,9 @@
                 perTxClassReason: m[1] ? m[1].reason || null : null,
                 authoritySupported: m[1] ? m[1].supported : false,
                 instruments: m[2],
-                pendingFounder: m[3],
+                participants: m[3],
+                companyStatus: m[4],
+                pendingFounder: m[5],
                 obligations: obligations,
                 obligationCount: obligations.countAll,
                 agents: agents,
@@ -929,6 +1168,8 @@
     decodeRevert: decodeRevert,
     previewConsume: previewConsume,
     nameOfSelector: nameOfSelector,
+    readAllowlist: readAllowlist,
+    bytes32Text: bytes32Text,
     readPaidCount: readPaidCount,
     totalSettled: totalSettled,
     signatures: S

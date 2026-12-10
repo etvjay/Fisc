@@ -4,9 +4,10 @@
  * read from the chain at load time. The candidate attempt hashes are pointers only — the console
  * reads each one back from the chain and shows what it finds, including "not found".
  *
- * Two deployments are listed because two exist: v1 is the recorded exhibit (a real settlement, a real
- * refusal), v2 is the governed deployment. `?deployment=v2` selects v2; the default is v1, which is
- * what the screens are verified against.
+ * Three deployments are listed because three exist or are being deployed: v1 is the recorded exhibit
+ * (a real settlement, a real refusal), v2 is the governed deployment, v3 closes the SPEC's domain model
+ * and is `null` until its addresses are recorded. `?deployment=v2` and `?deployment=v3` select; the
+ * default is v1. A deployment with no addresses reads nothing and says so rather than guessing.
  */
 (function () {
   'use strict';
@@ -61,11 +62,21 @@
       },
       // No approval has been submitted on v2 yet; the list stays empty rather than pointing at v1's.
       candidateAttempts: []
+    },
+    v3: {
+      label: 'v3 · participants, obligations with due dates, recipient allowlists',
+      // Filled in from deployments/aevum-testnet-v3.json the moment it exists. Until then the console
+      // has no address to read and refuses to invent one: the screens show why they are empty.
+      deployBlock: null,
+      defaultCompany: 1,
+      exhibitCompany: 1,
+      contracts: null,
+      candidateAttempts: []
     }
   };
 
   var requested = new URLSearchParams(location.search).get('deployment');
-  var key = requested === 'v2' ? 'v2' : 'v1';
+  var key = deployments[requested] ? requested : 'v1';
 
   window.FISC = Object.assign({}, shared, deployments[key], {
     deployment: key,

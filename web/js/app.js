@@ -135,6 +135,13 @@
       document.getElementById('chaindot').className = 'dot err';
       document.getElementById('chainstate').textContent = 'chain read failed';
       document.getElementById('screen').setAttribute('aria-busy', 'false');
+      if (e.code === 'no-addresses') {
+        document.getElementById('screen').innerHTML = '<div class="note bad"><b>“' + U.escapeHtml(C.label || C.deployment) +
+          '” is not deployed yet, so this console has no address to read.</b> ' + U.escapeHtml(e.message) +
+          '<br><br>The screens would rather be empty than show a figure from a guessed address. The other deployments ' +
+          'still answer: <a href="?deployment=v2#/overview">v2</a> · <a href="?deployment=v1#/overview">v1</a>.</div>';
+        return;
+      }
       document.getElementById('screen').innerHTML = e.expected
         ? '<div class="note bad"><b>Company ' + U.escapeHtml(String(companyId)) + ' does not exist.</b> ' +
           U.escapeHtml(e.message) + '. Try <a href="?company=' + C.defaultCompany + '#/overview">company ' +

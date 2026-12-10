@@ -110,6 +110,24 @@
     return ['', 'autonomous', 'conditional', 'human'][hit.args.authorityClass] || ('class ' + hit.args.authorityClass);
   }
 
+  /* The recipient allowlist is a v3 gate that runs before the caps. It is shown for the exact payee in
+   * the tuple, and stated as absent where the deployment has no such view. */
+  function allowlistRow(recipient, allow) {
+    if (!allow) {
+      return U.row('recipient allowlist', '<span style="color:var(--dim)">this deployment has no recipient ' +
+        'allowlist; the caps govern</span>');
+    }
+    if (!allow.hasList) {
+      return U.row('recipient allowlist', '<span style="color:var(--dim)">none set on this mandate — the caps ' +
+        'govern</span>');
+    }
+    return U.row('recipient allowlist', allow.allowed
+      ? U.pill('on the allowlist', 'ok') + ' <span style="color:var(--dim)">— the payee passes the gate that runs ' +
+        'before the caps</span>'
+      : U.pill('not on the allowlist', 'bad') + ' <span style="color:var(--dim)">— a payment to this payee ' +
+        'reverts <span class="mono">RecipientNotAllowed</span> before any cap is read</span>');
+  }
+
   function attemptCard(a, state) {
     var header = a.found
       ? (a.status === '0x1'
@@ -122,6 +140,7 @@
       '</span> <span style="color:var(--dim);font-size:12px">· submitted by ' + U.shortAddress(a.from) + '</span></div>' +
       '<div style="display:flex;gap:8px;align-items:center">' + header + U.txLink(a.hash) + '</div></div>' +
       (a.approval ? tupleRows(a.approval, state, a) : '') +
+      (a.approval ? '<div class="check" style="margin-top:10px">' + allowlistRow(a.approval.recipient, a.allowlist) + '</div>' : '') +
       outcome(a, state) +
       (a.digest ? '<div class="check" style="margin-top:10px">digest recomputed by the module: <span class="mono">' +
         a.digest + '</span></div>' : '') +
@@ -194,7 +213,8 @@
         '<div class="tk">control version</div><div class="tv">' + co.controlVersion + '</div>' +
         '<div class="tk">nonce</div><div class="tv" style="color:var(--dim)">chosen at signing — not recorded</div>' +
         '<div class="tk">expiry</div><div class="tv" style="color:var(--dim)">chosen at signing — not recorded</div>' +
-        '</div>';
+        '</div>' +
+        '<div class="check" style="margin-top:8px">' + allowlistRow(o.beneficiary, o.allowlist) + '</div>';
     });
     slot.innerHTML = html + '</div>';
   }
@@ -275,8 +295,16 @@
         return;
       }
       attempts.sort(function (a, b) { return (a.block || 0) - (b.block || 0); });
-      slot.innerHTML = attempts.map(function (a) { return attemptCard(a, state); }).join('');
-      renderDenials(slot, state, (state.events || []).filter(function (e) { return e.name === 'PaymentDenied'; }));
+      var allows = state.mandate
+        ? Promise.all(attempts.map(function (a) {
+          if (!a.approval) return null;
+          return chain.readAllowlist(state.mandate.mandateId, a.approval.recipient).then(function (l) { a.allowlist = l; });
+        }))
+        : Promise.resolve([]);
+      allows.then(function () {
+        slot.innerHTML = attempts.map(function (a) { return attemptCard(a, state); }).join('');
+        renderDenials(slot, state, (state.events || []).filter(function (e) { return e.name === 'PaymentDenied'; }));
+      });
     }).catch(function (e) {
       slot.innerHTML = '<div class="note bad">Could not read the recorded attempts: ' +
         U.escapeHtml(e.message) + '</div>';

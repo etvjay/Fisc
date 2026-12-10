@@ -39,7 +39,14 @@
     InstrumentResumed: 'Instrument resumed',
     InstrumentTerminated: 'Instrument terminated',
     InstrumentAccrued: 'Instrument accrued',
-    EvidenceRecorded: 'Evidence recorded'
+    EvidenceRecorded: 'Evidence recorded',
+    ObligationFunded: 'Obligation funded — solvency attested',
+    ParticipantRegistered: 'Participant registered',
+    ParticipantStatusChanged: 'Participant status changed',
+    ParticipantConsentSet: 'Participant consent reference set',
+    RecipientAllowedSet: 'Recipient allowlist changed',
+    CompanyStatusChanged: 'Company lifecycle changed',
+    AppointmentMandateUpdated: 'Appointment moved to a new mandate'
   };
 
   function summary(e, state) {
@@ -50,8 +57,19 @@
       case 'ManifestAttached': return 'treasury ' + U.shortAddress(a.treasury) + ' · module ' + U.shortAddress(a.executionModule);
       case 'Transfer': return 'token ' + a.tokenId + ' → ' + U.shortAddress(a.to);
       case 'AgentRegistered': return 'agent #' + a.agentId + ' · operator ' + U.shortAddress(a.operator);
-      case 'AgentAppointed': return 'agent #' + a.agentId + ' · key ' + U.shortAddress(a.executionKey) + ' · epoch ' + a.controlVersion;
-      case 'AppointmentRevoked': return 'agent #' + a.agentId + ' · epoch ' + a.controlVersion;
+      case 'AgentAppointed': return (a.appointmentId !== undefined ? 'appointment #' + a.appointmentId + ' · ' : '') +
+        'agent #' + a.agentId + ' · key ' + U.shortAddress(a.executionKey) +
+        (a.expiresAt ? ' · expires ' + U.time(a.expiresAt) : '') + ' · epoch ' + a.controlVersion;
+      case 'AppointmentRevoked': return (a.appointmentId !== undefined ? 'appointment #' + a.appointmentId + ' · ' : '') +
+        'agent #' + a.agentId + ' · epoch ' + a.controlVersion;
+      case 'AppointmentMandateUpdated': return 'appointment #' + a.appointmentId + ' → mandate #' + a.mandateId + ' v' + a.mandateVersion;
+      case 'ObligationFunded': return '#' + a.obligationId + ' · treasury held ' + U.units(a.available) + ' ' + U.escapeHtml(sym) + ' when the attestation was made';
+      case 'ParticipantRegistered': return '#' + a.participantId + ' · ' + U.shortAddress(a.account) +
+        ' · role ' + (window.FiscChain.bytes32Text(a.role) || U.shortHash(a.role));
+      case 'ParticipantStatusChanged': return '#' + a.participantId + ' → ' + a.status;
+      case 'ParticipantConsentSet': return '#' + a.participantId + ' · consent ' + U.shortHash(a.consentRef);
+      case 'RecipientAllowedSet': return 'mandate #' + a.mandateId + ' · ' + U.shortAddress(a.recipient) + (a.allowed ? ' allowed' : ' removed');
+      case 'CompanyStatusChanged': return 'company ' + a.companyId + ' → ' + a.status;
       case 'MandateIssued': return '#' + a.mandateId + ' v' + a.version + ' · per-tx ' + U.units(a.perTxCap) +
         ' ' + U.escapeHtml(sym) + ' · daily ' + U.units(a.dailyCap) + ' · monthly ' + U.units(a.monthlyCap);
       case 'MandateRevised': return '#' + a.mandateId + ' v' + a.version + ' supersedes #' + a.supersededMandateId;

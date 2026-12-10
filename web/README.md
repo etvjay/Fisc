@@ -9,10 +9,16 @@ It reads QDay Aevum testnet (chain `44005`) over JSON-RPC from one of two record
 |---|---|---|
 | (none) | v1, `deployments/aevum-testnet.json` | `?company=1` is the revoked exhibit, else company 2 (live at v1) |
 | `?deployment=v2` | v2, `deployments/aevum-testnet-v2.json` | `?company=1` is company 1 on v2, else company 2 |
+| `?deployment=v3` | v3, `deployments/aevum-testnet-v3.json` | reads nothing until that file's addresses are copied into `js/config.js`; the screen says so |
 
 v1 is left exactly as it was recorded and is the exhibit the first build was verified against. v2 adds
-governance, authority classes, a participation registry and the evidence registry; the screens read
-whichever layout the manifest names and say on screen when a module does not exist on that deployment.
+governance, authority classes, a participation registry and the evidence registry. v3 closes the SPEC's
+domain model: a participant entity, obligations carrying `totalAmount`/`settledAmount`/`termsHash`/
+`dueDate` and a `Funded` state, appointments carrying their own id, mandate link and expiry, a company
+lifecycle, a mandate recipient allowlist, and evidence gaining `actor` and `storageRef`.
+
+The screens read whichever layout the manifest names and say on screen when a module does not exist on
+that deployment, or — for v3 before it is deployed — when there is no address to read at all.
 
 ## Run it
 
@@ -33,10 +39,10 @@ Committed to another origin: GitHub Pages, Netlify, an S3 bucket — anything th
 | # | Screen | What it answers |
 |---|---|---|
 | 01 | Company overview | Identity, container status, treasury balance, outstanding obligations, active agents, recent activity |
-| 02 | People and agents | Participants and their instruments, the CFO appointment, mandate status and limits, the revoke control and what it would do |
+| 02 | People and agents | Participants and their instruments (v3: the registered participant entity, its role, status and consent reference), the CFO appointment, mandate status and limits, the revoke control and what it would do |
 | 03 | Treasury | Balance, asset, settled totals, cap headroom for the current UTC window as the contract computes it |
-| 04 | Obligations | Beneficiary, asset, amount, created, approval status, settlement status, on v2 the contract's own authority class and payee history, and why an unpaid one has not settled |
-| 05 | Approvals | The exact bound tuple — recipient, asset, amount, obligation, mandate version, control version, nonce, expiry — and the policy outcome |
+| 04 | Obligations | Beneficiary, asset, amount, created, due date where the deployment models one, approval status, settlement status, on v2+ the contract's own authority class and payee history, and why an unpaid one has not settled |
+| 05 | Approvals | The exact bound tuple — recipient, asset, amount, obligation, mandate version, control version, nonce, expiry — the recipient-allowlist outcome where the mandate has one, and the policy outcome |
 | 06 | Activity and evidence | The merged event timeline with tx hashes, and per settlement the onchain record beside the context it commits to |
 
 ## What each screen reads from chain
@@ -46,7 +52,7 @@ Every figure is a read. Nothing on any screen is a constant in the code.
 | Screen | Reads (JSON-RPC `eth_call` / `eth_getLogs`) |
 |---|---|
 | 01 | `CompanyRegistry.{controllerOf,treasuryOf,executionModuleOf,controlVersion,tokenIdOf,manifestOf}`, `CompanyNFT.{companyName,ownerOf}`, `ERC20.{symbol,decimals,balanceOf}`, `MandateRegistry.{currentMandateId,mandateOf,isHalted,spendOf,headroom}`, `AppointmentRegistry.appointmentOf`, event sweep |
-| 02 | `AgentIdentity.{agentCount,operatorOf}`, `AppointmentRegistry.appointmentOf`, mandate and obligation reads, `ObligationManager.obligationOf` |
+| 02 | `AgentIdentity.{agentCount,operatorOf}`, `AppointmentRegistry.appointmentOf` (v3: `currentAppointmentId` then `appointmentOf(id)`), `ParticipantRegistry.{participantsOf,participantOf}` where the manifest names it, mandate and obligation reads |
 | 03 | `ERC20.balanceOf`, `MandateRegistry.{mandateOf,spendOf,headroom}`, `PaymentSettled` events |
 | 04 | `ObligationManager.{obligationCount,obligationOf}`, mandate plus `headroom` for the derived reason; on v2 `MandateRegistry.authorityClass`, `ExecutionModule.paidCount` and `MandateRegistry.previewConsume` |
 | 05 | `eth_getTransactionByHash` + `eth_getTransactionReceipt` per recorded attempt, calldata decoded to the approval tuple, `eth_call` replay at `block − 1` for a refusal's reason, `approvalDigest` for the digest |
@@ -117,7 +123,7 @@ Rendered headlessly with Chromium at 1440 px and 390 px, on both companies, with
 - zero page errors, zero console errors, no failed requests beyond the favicon;
 - no horizontal page overflow and no overlapping cards at either width;
 - no clipped table cell, no text below 10.5 px, body-text contrast 6.7:1;
-- the console's figures cross-checked against independent `viem` reads of the same contracts: 41
+- the console's figures cross-checked against independent `viem` reads of the same contracts: 44
   values over both deployments and both companies, all matching (name, balance, halted flag, control
   epoch, mandate status, per-transaction cap, daily headroom, obligation amounts and statuses);
 - the Company API adapter exercised against the real `services/` server (both companies agreed with the

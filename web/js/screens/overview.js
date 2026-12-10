@@ -50,6 +50,9 @@
       U.row('NFT owner', U.addrLink(co.nftOwner)) +
       U.row('Controller', U.addrLink(co.controller)) +
       U.row('Control epoch', '<span class="mono">' + co.controlVersion + '</span>') +
+      (state.companyStatus
+        ? U.row('Lifecycle', U.pill(state.companyStatus.toLowerCase(), U.states().company[state.companyStatus] || 'neutral'))
+        : '') +
       '</div></div>';
 
     html += '<div class="card"><h2>Container</h2>' +

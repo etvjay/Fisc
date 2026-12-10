@@ -44,6 +44,18 @@
     return 'not approved yet — a controller must approve before any approval can be signed';
   }
 
+  /* A due date of zero means the obligation carries no date, not 1970: the struct defaults it to 0 and
+   * a contract cannot distinguish "unspecified" from a real instant at the epoch. */
+  function dueCell(o) {
+    if (!o.dueDate) return '<span style="color:var(--dim);font-size:11.5px">none set</span>';
+    var now = Math.floor(Date.now() / 1000);
+    var overdue = Number(o.dueDate) < now && o.status !== 'Settled';
+    return U.time(o.dueDate) + (overdue
+      ? '<div style="color:var(--bad);font-size:11px">overdue</div>'
+      : (o.status === 'Settled' ? '' : '<div style="color:var(--dim);font-size:11px">' +
+        Math.max(0, Math.ceil((Number(o.dueDate) - now) / 86400)) + 'd left</div>'));
+  }
+
   /* A selector this console cannot name is shown as the selector, never as the word "unknown". */
   function gateName(reason) {
     return reason.signature ? reason.name : 'refused · ' + reason.selector;
@@ -103,13 +115,18 @@
       ' across all companies; these ' + rows.length + ' belong to company ' + co.companyId + '</div></div>';
     html += '</div>';
 
+    // A due date exists only where the deployment models one; on v1 and v2 the column is absent rather
+    // than printed empty, and the note below says the field does not exist there.
+    var hasDue = rows.some(function (o) { return o.dueDate !== null && o.dueDate !== undefined; });
+
     html += '<div class="section-title">Every obligation of this company</div>';
     html += '<div class="card tight">';
     if (!rows.length) {
       html += U.empty('This company has no obligations.');
     } else {
       html += '<div class="tbl-wrap"><table><thead><tr><th style="width:44px">id</th><th>beneficiary</th><th class="right">amount</th>' +
-        '<th>created</th><th>proposed by</th><th>approval</th><th>settlement</th><th>authority class</th><th>why not settled</th></tr></thead><tbody>';
+        '<th>created</th>' + (hasDue ? '<th>due</th>' : '') +
+        '<th>proposed by</th><th>approval</th><th>settlement</th><th>authority class</th><th>why not settled</th></tr></thead><tbody>';
       rows.forEach(function (o) {
         var settledFx = o.settledAt > 0n
           ? '<span class="mono">' + U.time(o.settledAt) + '</span>'
@@ -122,6 +139,7 @@
           '<td class="right mono">' + U.units(o.amount) + ' ' + sym +
           '<div style="color:var(--dim);font-size:11px" class="mono">' + U.shortAddress(o.asset) + '</div></td>' +
           '<td class="mono">' + U.time(o.createdAt) + '</td>' +
+          (hasDue ? '<td class="mono">' + dueCell(o) + '</td>' : '') +
           '<td>' + (o.createdBy ? U.addrLink(o.createdBy) : '<span style="color:var(--dim);font-size:12px">not recorded on this deployment</span>') +
           (o.category && o.category !== '0x' + '0'.repeat(64)
             ? '<div class="mono" style="color:var(--dim);font-size:11px">' + U.shortHash(o.category) + '</div>'

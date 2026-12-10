@@ -84,6 +84,28 @@
       });
     });
 
+    // v3 registers participants as entities, so the relationship is read rather than inferred from
+    // which address an obligation happens to name.
+    if ((state.participants || []).length) {
+      state.participants.forEach(function (p) {
+        roles.push({
+          kind: 'Participant',
+          label: '#' + p.participantId + ' · ' + (p.roleText || U.shortHash(p.role)),
+          address: p.account,
+          instrument: (p.roleText ? U.escapeHtml(p.roleText) : 'role <span class="mono">' + U.shortHash(p.role) + '</span>') +
+            ' · registered ' + U.time(p.createdAt) +
+            (p.terminatedAt > 0n ? ', terminated ' + U.time(p.terminatedAt) : '') +
+            (p.consentRef && p.consentRef !== '0x' + '0'.repeat(64)
+              ? '. Consent reference <span class="mono">' + U.shortHash(p.consentRef) + '</span>'
+              : '. No consent reference recorded') +
+            '. Private documents stay offchain; the chain holds the commitment.',
+          status: { text: p.status.toLowerCase(), kind: p.status === 'Active' ? 'ok' : (p.status === 'Terminated' ? 'bad' : 'neutral') },
+          read: 'ParticipantRegistry.participantOf(' + p.participantId + ')'
+        });
+      });
+      return roles;
+    }
+
     var beneficiaries = {};
     state.obligations.forEach(function (o) {
       var b = beneficiaries[o.beneficiary] = beneficiaries[o.beneficiary] || { count: 0, total: 0n, settled: 0, ids: [] };
@@ -151,6 +173,19 @@
         html += U.row('Operator', U.addrLink(a.operator));
         html += U.row('Execution key', U.addrLink(a.appointment.executionKey));
         html += U.row('Appointed at', '<span class="mono">' + U.time(a.appointment.appointedAt) + '</span>');
+        if (a.appointment.appointmentId !== null && a.appointment.appointmentId !== undefined) {
+          html += U.row('Appointment', '<span class="mono">#' + a.appointment.appointmentId + '</span>' +
+            (a.appointment.status ? ' ' + U.pill(a.appointment.status.toLowerCase(), a.appointment.status === 'Active' ? 'ok' : 'bad') : ''));
+        }
+        if (a.appointment.mandateId !== null && a.appointment.mandateId !== undefined) {
+          html += U.row('Bound mandate', '<span class="mono">#' + a.appointment.mandateId + ' v' +
+            a.appointment.mandateVersion + '</span> <span style="color:var(--dim)">— the mandate this key spends under, kept current by the registry</span>');
+        }
+        if (a.appointment.expiresAt !== null && a.appointment.expiresAt !== undefined) {
+          html += U.row('Expires', a.appointment.expiresAt === 0n
+            ? '<span style="color:var(--dim)">no expiry</span>'
+            : '<span class="mono">' + U.time(a.appointment.expiresAt) + '</span>');
+        }
         html += U.row('Company-scoped', a.appointment.companyId === 0n
           ? U.pill('not bound', 'warn')
           : U.pill('company ' + a.appointment.companyId, 'ok'));
@@ -193,6 +228,15 @@
       html += U.empty('This company has no mandate. No payment can settle.');
     }
     html += '</div></div>';
+
+    if (state.companyStatus) {
+      html += '<div class="note' + (state.companyStatus === 'Closed' ? ' bad' : (state.companyStatus === 'Suspended' ? ' warn' : '')) +
+        '"><b>Company lifecycle:</b> <span class="mono">CompanyRegistry.statusOf(' + co.companyId + ')</span> returns ' +
+        '<span class="mono">' + state.companyStatus + '</span>. Lifecycle and spending authority are separate: a ' +
+        '<b>close</b> ends the company and refuses new payments and obligations while leaving every obligation, ' +
+        'instrument and evidence record readable, and a <b>revoke</b> latches the mandate. A closed company that ' +
+        'was never revoked still cannot pay.</div>';
+    }
 
     html += '<div class="section-title">Revoke the agent’s authority</div>';
     html += '<div class="card">';

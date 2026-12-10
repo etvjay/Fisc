@@ -119,7 +119,10 @@
   function states() {
     var ST = {
       mandate: { Active: 'ok', Revoked: 'bad', Suspended: 'warn', Superseded: 'neutral', None: 'neutral' },
-      obligation: { Settled: 'ok', Approved: 'warn', Proposed: 'neutral', Cancelled: 'neutral', None: 'neutral' },
+      obligation: { Settled: 'ok', Funded: 'ok', Approved: 'warn', Proposed: 'neutral', Cancelled: 'neutral', None: 'neutral' },
+      participant: { Active: 'ok', Terminated: 'bad', Suspended: 'warn', Proposed: 'neutral', None: 'neutral' },
+      company: { Active: 'ok', Closed: 'bad', Suspended: 'warn', Created: 'neutral', None: 'neutral' },
+      appointment: { Active: 'ok', Revoked: 'bad', Expired: 'bad', Suspended: 'warn', Pending: 'neutral', None: 'neutral' },
       receipt: { success: 'ok', reverted: 'bad', unknown: 'neutral' }
     };
     return ST;
