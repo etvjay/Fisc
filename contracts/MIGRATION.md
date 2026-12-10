@@ -19,6 +19,52 @@ backwards-compatible on chain: v2 is a fresh deployment.
 | 7 | `MandateRegistry` | `Mandate` gains `uint256 autonomousLimit` and `uint256 conditionalLimit`. | Re-decode `mandateOf`; the two fields sit after `monthlyCap`. |
 | 8 | `ObligationManager` | `Obligation` gains `address createdBy` and `bytes32 category`. | Re-decode `obligationOf`; use `createdByOf` / `categoryOf` for the two fields on their own. |
 
+## Exact v2 signatures, for the indexer and the console
+
+Copy these verbatim. The services thread left `PaymentSettled` v2 unregistered on purpose rather than
+guess its argument order; this is the order the contract emits.
+
+```solidity
+// ExecutionModule
+event PaymentSettled(uint256 indexed companyId, uint256 indexed obligationId, bytes32 indexed requestId,
+    uint256 mandateId, uint256 mandateVersion, uint256 agentId, address recipient, address asset,
+    uint256 amount, uint8 authorityClass, bytes32 category, uint256 controlVersion, uint256 nonce,
+    bytes32 approvalDigest);
+
+event PaymentDenied(uint256 indexed companyId, uint256 indexed obligationId, bytes32 indexed requestId,
+    uint8 authorityClass, bytes4 reason, bytes32 approvalDigest);
+
+event PolicyVersionSet(uint256 indexed companyId, bytes32 policyVersion);
+
+// FounderGovernance — section 1 of docs/INTERFACES.md, plus one additive event
+event FounderTransferProposed(uint256 indexed companyId, address indexed from, address indexed to);
+event FounderTransferred(uint256 indexed companyId, address indexed from, address indexed to);
+event FounderTransferCancelled(uint256 indexed companyId, address indexed from, address indexed to);
+
+// EvidenceRegistry
+event EvidenceRecorded(bytes32 indexed settlementDigest, uint256 indexed companyId,
+    uint256 indexed obligationId, uint8 decision, uint8 authorityClass);
+
+// ParticipationRegistry
+event InstrumentProposed(uint256 indexed instrumentId, uint256 indexed companyId,
+    address indexed participant, InstrumentType kind, bytes32 termsHash);
+event InstrumentAccepted(uint256 indexed instrumentId, uint256 indexed companyId, address indexed participant);
+event InstrumentActivated(uint256 indexed instrumentId, uint256 indexed companyId);
+event InstrumentSuspended(uint256 indexed instrumentId, uint256 indexed companyId);
+event InstrumentResumed(uint256 indexed instrumentId, uint256 indexed companyId);
+event InstrumentTerminated(uint256 indexed instrumentId, uint256 indexed companyId, uint256 accruedAmount);
+event InstrumentAccrued(uint256 indexed instrumentId, uint256 amount, uint256 accruedAmount);
+
+// MandateRegistry — additions only; every v1 event keeps its signature
+event RecipientCapSet(uint256 indexed mandateId, address indexed recipient, uint256 cap);
+event CategoryCapSet(uint256 indexed mandateId, bytes32 indexed category, uint256 cap);
+event AssetCapSet(uint256 indexed mandateId, address indexed asset, uint256 cap);
+// SpendConsumed and MandateIssued changed shape; both are listed as breaking above.
+```
+
+`authorityClass` is `0 = None` only for a mandate that does not exist, `1 = Autonomous`, `2 = Conditional`,
+`3 = Human`. An `Evidence.decision` of `1` is allowed and `2` is denied.
+
 ## Additive — new surface, nothing existing removed
 
 | # | Contract | Added |

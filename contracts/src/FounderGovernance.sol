@@ -26,9 +26,10 @@ contract FounderGovernance is ICompanyGovernance {
     error NomineeIsFounder();
 
     event FounderTransferProposed(uint256 indexed companyId, address indexed from, address indexed to);
-    event FounderTransferAccepted(
-        uint256 indexed companyId, address indexed from, address indexed to, uint256 controlVersion
-    );
+    /// @dev Named and shaped exactly as docs/INTERFACES.md section 1 specifies, because the
+    ///      indexer thread registers this signature. The epoch the rotation landed at is readable
+    ///      from `ControlVersionBumped` in the same transaction, so it is not duplicated here.
+    event FounderTransferred(uint256 indexed companyId, address indexed from, address indexed to);
     event FounderTransferCancelled(uint256 indexed companyId, address indexed from, address indexed to);
 
     CompanyRegistry public immutable registry;
@@ -91,8 +92,8 @@ contract FounderGovernance is ICompanyGovernance {
         _founder[companyId] = nominee;
         _pending[companyId] = address(0);
 
-        uint256 controlVersion = registry.bumpControlVersion(companyId);
-        emit FounderTransferAccepted(companyId, previous, nominee, controlVersion);
+        registry.bumpControlVersion(companyId);
+        emit FounderTransferred(companyId, previous, nominee);
     }
 
     // --------------------------------------------------------------------- views
