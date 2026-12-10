@@ -106,10 +106,14 @@ export const V3_EVENTS = parseAbi([
   'event AppointmentRevoked(uint256 indexed appointmentId, uint256 indexed companyId, uint256 indexed agentId, uint256 controlVersion)',
   'event AppointmentSuspended(uint256 indexed appointmentId, uint256 indexed companyId, uint256 indexed agentId, uint256 controlVersion)',
   'event AppointmentResumed(uint256 indexed appointmentId, uint256 indexed companyId, uint256 indexed agentId, uint256 controlVersion)',
-  'event AppointmentMandateUpdated(uint256 indexed appointmentId, uint256 mandateId, uint256 mandateVersion)',
+  'event AppointmentMandateUpdated(uint256 indexed appointmentId, uint256 indexed mandateId, uint256 mandateVersion)',
   'event EvidenceRecorded(bytes32 indexed settlementDigest, uint256 indexed companyId, uint256 indexed obligationId, address actor, uint8 decision, uint8 authorityClass)',
   'event CompanyStatusChanged(uint256 indexed companyId, uint8 status)',
   'event RecipientAllowedSet(uint256 indexed mandateId, address indexed recipient, bool allowed)',
+  // Wiring, not business events: the deploy set emits them once, and leaving them undecoded
+  // would report them as unrecognised logs forever.
+  'event AppointmentsSet(address indexed appointments)',
+  'event MandateRegistrySet(address indexed mandateRegistry)',
 ]);
 
 /**
@@ -179,7 +183,8 @@ const V3_LAYOUT: readonly [string, readonly string[]][] = [
   ],
   ['EvidenceRegistry', ['EvidenceRecorded']],
   ['CompanyRegistry', ['CompanyStatusChanged']],
-  ['MandateRegistry', ['RecipientAllowedSet']],
+  ['MandateRegistry', ['RecipientAllowedSet', 'AppointmentsSet']],
+  ['AppointmentRegistry', ['MandateRegistrySet']],
 ];
 
 const V2_LAYOUT: readonly [string, readonly string[]][] = [

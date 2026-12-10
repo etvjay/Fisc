@@ -11,6 +11,7 @@
   function blockingReason(o, state) {
     var co = state.company;
     var m = state.mandate;
+    var sym = co.asset.symbol;
     if (o.status === 'Settled') return null;
     if (o.status === 'Cancelled') return 'cancelled — will not settle';
     if (co.halted) {
@@ -20,15 +21,16 @@
     if (!m) return 'refused: no mandate is issued for this company';
     if (m.status !== 'Active') return 'refused: mandate ' + m.mandateId + ' is ' + m.status.toLowerCase();
     if (o.amount > m.perTxCap) {
-      return 'refused: ' + U.units(o.amount) + ' exceeds the ' + U.units(m.perTxCap) + ' per-transaction cap ' +
-        '(PerTxCapExceeded(' + o.amount + ', ' + m.perTxCap + '))';
+      return 'refused: ' + U.units(o.amount) + ' ' + sym + ' exceeds the ' + U.units(m.perTxCap) + ' ' + sym +
+        ' per-transaction cap (PerTxCapExceeded(' + o.amount + ', ' + m.perTxCap + ') — base units)';
     }
     if (o.amount > co.balance) {
-      return 'refused: treasury holds ' + U.units(co.balance) + ', less than ' + U.units(o.amount) + ' requested';
+      return 'refused: treasury holds ' + U.units(co.balance) + ' ' + sym + ', less than the ' + U.units(o.amount) +
+        ' ' + sym + ' requested';
     }
     if (state.headroom && o.amount > state.headroom.dailyRemaining) {
-      return 'refused: ' + U.units(o.amount) + ' exceeds the ' + U.units(state.headroom.dailyRemaining) +
-        ' remaining today (DailyCapExceeded)';
+      return 'refused: ' + U.units(o.amount) + ' ' + sym + ' exceeds the ' + U.units(state.headroom.dailyRemaining) +
+        ' ' + sym + ' remaining today (DailyCapExceeded)';
     }
     if (o.status === 'Approved' || o.status === 'Funded') {
       if (o.preview && o.preview.ok === false && o.preview.reason) {
@@ -78,8 +80,9 @@
       return U.pill(o.authorityClass.toLowerCase(), o.authorityClass === 'Autonomous' ? 'warn' : 'info') + payee + gate;
     }
     if (o.authorityReason) {
-      return '<span class="mono" style="color:var(--bad);font-size:12px">refused: ' + U.escapeHtml(o.authorityReason.name) +
-        '(' + o.authorityReason.args.map(function (x) { return typeof x === 'bigint' ? x.toString() : x; }).join(', ') + ')</span>';
+      return '<span class="mono" style="color:var(--warn);font-size:12px">refused: ' + U.escapeHtml(o.authorityReason.name) +
+        '(' + o.authorityReason.args.map(function (x) { return typeof x === 'bigint' ? x.toString() : x; }).join(', ') +
+        ')</span> <span style="color:var(--dim);font-size:11.5px">(base units, as the contract emitted them)</span>';
     }
     if (o.authoritySupported === false) {
       return '<span style="color:var(--dim);font-size:12px">this deployment has no authority classes</span>';
@@ -148,7 +151,7 @@
           '<td>' + U.pill(o.status, U.states().obligation[o.status]) + '</td>' +
           '<td>' + settledFx + '</td>' +
           '<td>' + classCell(o) + '</td>' +
-          '<td style="color:' + (reason && reason.indexOf('refused') === 0 ? 'var(--bad)' : 'var(--muted)') +
+          '<td style="color:' + (reason && reason.indexOf('refused') === 0 ? 'var(--warn)' : 'var(--muted)') +
           ';font-size:12px">' + (reason || '<span style="color:var(--ok)">settled</span>') + '</td>' +
           '</tr>';
       });

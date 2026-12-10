@@ -16,8 +16,12 @@
     });
   }
 
+  /* An unauthenticated or out-of-scope answer is a state the console shows, not a crash: the chain
+   * reads below are unaffected and the provenance line says why the API was not used. */
   function fetchJson(url) {
     var get = fetch(url, { headers: { accept: 'application/json' } }).then(function (r) {
+      if (r.status === 401) throw new Error('HTTP 401 — the API wants a key, and the console holds none');
+      if (r.status === 403) throw new Error('HTTP 403 — the key is not permitted for this company');
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.json();
     });
@@ -46,7 +50,10 @@
         return { ok: false, reason: 'API says treasury ' + company.treasury + ', chain says ' + state.company.treasury };
       }
 
-      var out = { ok: true, url: root, company: company, reasons: [] };
+      /* `access` describes how the API authenticated this read (authenticated, keyId, role,
+       * companyScope, redacted). The console needs none of it to render, and fails on none of it; it is
+       * carried so the provenance line can name the role the answer came under. */
+      var out = { ok: true, url: root, company: company, reasons: [], access: company.access || null };
 
       /* Timestamps: the API's `at` is the indexed block's time. It is attached to a chain event only
        * when the (transaction, logIndex) pair matches the event the chain returned. */

@@ -1,0 +1,296 @@
+#!/usr/bin/env node
+/**
+ * The console's render check.
+ *
+ * Loads every deployment the console serves (`?deployment=v1|v2|v3`) in headless Chromium,
+ * visits all six screens for the live company and for the exhibit company, and fails on any of:
+ *
+ *   1. a console error or an uncaught exception;
+ *   2. the literal text "NaN" or "undefined" anywhere in a rendered screen;
+ *   3. a bare six-or-more-digit integer next to a token symbol — tUSD8 is a 6-decimal asset, so
+ *      `100000 tUSD8` is 0.1 tUSD8 printed 1,000,000 times too large. The one exception is an
+ *      onchain revert argument, which is base units by definition and must say so on the same line.
+ *
+ * No dependency: it speaks the DevTools protocol over the WebSocket Node already ships, and drives
+ * a Chromium already on the machine. The static server is in this file too, so the check is one
+ * command. `node web/tools/render-check.mjs` from the repository root.
+ *
+ *   --only=v3        restrict to one deployment
+ *   --timeout=240000 per-page budget, milliseconds (this RPC takes ~60s for a full state load)
+ *   --shots=<dir>    write a full-page screenshot per screen
+ *   --dump=<dir>     write each screen's rendered text, for reading what it actually said
+ */
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { readFile, mkdir, writeFile, mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { extname, join, normalize, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const WEB_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const SCREENS = ['overview', 'people', 'treasury', 'obligations', 'approvals', 'activity'];
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+};
+
+const args = new Map(
+  process.argv.slice(2).map((a) => {
+    const [k, v] = a.replace(/^--/, '').split('=');
+    return [k, v ?? 'true'];
+  }),
+);
+const only = args.get('only');
+const budget = Number(args.get('timeout') ?? 240_000);
+const shotDir = args.get('shots');
+const dumpDir = args.get('dump');
+
+function serve() {
+  const server = createServer(async (req, res) => {
+    const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname));
+    const file = join(WEB_ROOT, path === '/' ? 'index.html' : path);
+    if (!file.startsWith(WEB_ROOT)) { res.writeHead(403).end(); return; }
+    try {
+      const body = await readFile(file);
+      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' });
+      res.end(body);
+    } catch {
+      res.writeHead(404).end('not found');
+    }
+  });
+  return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok(server)));
+}
+
+function launchBrowser(port) {
+  const profile = join(tmpdir(), 'fisc-render-check-profile');
+  const child = spawn('chromium', [
+    '--headless=new',
+    `--remote-debugging-port=${port}`,
+    `--user-data-dir=${profile}`,
+    '--no-sandbox',
+    '--disable-gpu',
+    '--disable-dev-shm-usage',
+    '--hide-scrollbars',
+    '--window-size=1440,1200',
+    'about:blank',
+  ], { stdio: ['ignore', 'ignore', 'pipe'] });
+  return child;
+}
+
+async function debuggingUrl(port) {
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    try {
+      const r = await fetch(`http://127.0.0.1:${port}/json/version`);
+      if (r.ok) return (await r.json()).webSocketDebuggerUrl;
+    } catch { /* not listening yet */ }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error('chromium did not open a debugging port');
+}
+
+class Session {
+  constructor(ws) {
+    this.ws = ws;
+    this.next = 1;
+    this.pending = new Map();
+    this.listeners = [];
+    ws.addEventListener('message', (event) => {
+      const msg = JSON.parse(event.data);
+      if (msg.id !== undefined) {
+        const p = this.pending.get(msg.id);
+        if (!p) return;
+        this.pending.delete(msg.id);
+        if (msg.error) p.reject(new Error(`${msg.error.message} (${JSON.stringify(msg.error.data ?? '')})`));
+        else p.resolve(msg.result);
+        return;
+      }
+      for (const fn of this.listeners) fn(msg);
+    });
+  }
+
+  send(method, params = {}, sessionId) {
+    const id = this.next++;
+    const payload = { id, method, params };
+    if (sessionId) payload.sessionId = sessionId;
+    this.ws.send(JSON.stringify(payload));
+    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
+  }
+
+  on(fn) { this.listeners.push(fn); }
+}
+
+async function openTarget(session, url) {
+  const { targetId } = await session.send('Target.createTarget', { url: 'about:blank' });
+  const { sessionId } = await session.send('Target.attachToTarget', { targetId, flatten: true });
+  const call = (method, params) => session.send(method, params, sessionId);
+  for (const domain of ['Page', 'Runtime', 'Log']) await call(`${domain}.enable`, {});
+  return { targetId, call, close: () => call('Target.closeTarget', { targetId }) };
+}
+
+const evaluate = async (call, expression, awaitPromise = true) => {
+  const r = await call('Runtime.evaluate', { expression, awaitPromise, returnByValue: true });
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? 'evaluate failed');
+  return r.result.value;
+};
+
+async function waitFor(call, expression, ms, what) {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    try {
+      if (await evaluate(call, expression)) return;
+    } catch { /* page still navigating */ }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+/** A rendered screen plus where it came from. */
+async function readScreen(call) {
+  return evaluate(call, `(() => ({
+    screen: document.getElementById('screen').innerText,
+    banners: document.getElementById('banners').innerText,
+    chain: document.getElementById('chainstate').textContent,
+    headline: document.getElementById('headline').textContent,
+    nav: document.querySelector('#nav a.active') && document.querySelector('#nav a.active').dataset.screen
+  }))()`);
+}
+
+async function main() {
+  const server = await serve();
+  const base = `http://127.0.0.1:${server.address().port}/`;
+  const port = 9333 + Math.floor(Math.random() * 400);
+  const browser = launchBrowser(port);
+
+  const failures = [];
+  const seen = [];
+  let session;
+  try {
+    const url = await debuggingUrl(port);
+    const ws = new WebSocket(url);
+    await new Promise((ok, no) => {
+      ws.addEventListener('open', ok, { once: true });
+      ws.addEventListener('error', () => no(new Error('debugging websocket failed')), { once: true });
+    });
+    session = new Session(ws);
+
+    const deployments = ['v1', 'v2', 'v3'].filter((d) => !only || d === only);
+    for (const deployment of deployments) {
+      const visited = new Set();
+      for (const query of ['', '&company=1', '&company=2']) {
+        const target = await openTarget(session, base);
+        const consoleErrors = [];
+        session.on((msg) => {
+          if (msg.sessionId !== target.call.sessionId && msg.method !== undefined) return;
+          if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') {
+            consoleErrors.push(msg.params.args.map((a) => a.value ?? a.description ?? a.type).join(' '));
+          }
+          if (msg.method === 'Runtime.exceptionThrown') {
+            const d = msg.params.exceptionDetails;
+            consoleErrors.push(`uncaught: ${d.exception?.description ?? d.text}`);
+          }
+          if (msg.method === 'Log.entryAdded' && msg.params.entry.level === 'error') {
+            consoleErrors.push(`${msg.params.entry.source}: ${msg.params.entry.text}`);
+          }
+        });
+
+        await target.call('Page.navigate', { url: `${base}?deployment=${deployment}${query}` });
+        await waitFor(target.call,
+          `/chain read at block|chain read failed|bad company parameter|no-addresses/.test(document.getElementById('chainstate').textContent)`,
+          budget, `${deployment}${query} to read chain state`);
+        await waitFor(target.call,
+          `document.getElementById('screen').getAttribute('aria-busy') === 'false' &&
+           !/Reading chain state/.test(document.getElementById('screen').innerText)`,
+          budget, `${deployment}${query} to finish rendering`);
+
+        const companyId = await evaluate(target.call, `window.FiscApp && window.FiscApp.companyId`);
+        const banners = await evaluate(target.call, `document.getElementById('banners').innerText`);
+        // The exhibit is a state the console must announce: a revoked company that renders like a live
+        // one would be a worse error than one that renders nothing.
+        const exhibit = /Revoked exhibit — company (\d+)/.exec(banners);
+        if (query === '&company=1' && !exhibit) {
+          failures.push(`${deployment} c${companyId}: company 1 opened without the revocation exhibit banner`);
+        }
+        if (!query && exhibit) {
+          failures.push(`${deployment} c${companyId}: the default company rendered as the revoked exhibit`);
+        }
+        if (visited.has(String(companyId))) { await target.close(); continue; }
+        visited.add(String(companyId));
+
+        for (const screen of SCREENS) {
+          await evaluate(target.call, `location.hash = '#/${screen}'`);
+          await waitFor(target.call, `document.getElementById('screen').getAttribute('aria-busy') === 'false' &&
+            document.querySelector('#nav a.active') && document.querySelector('#nav a.active').dataset.screen === '${screen}'`,
+          15_000, `${deployment} ${screen}`);
+          // The approvals screen reads each recorded attempt from chain after the first paint, so its
+          // skeleton is not a finished screen: wait for it to be replaced before judging the text.
+          await waitFor(target.call, `!/Reading recorded attempts|resolving the inner gate/.test(document.getElementById('screen').innerText)`,
+            budget, `${deployment} c${companyId} approvals attempts`);
+          await new Promise((r) => setTimeout(r, 150));
+          const text = await readScreen(target.call);
+
+          if (shotDir) {
+            await mkdir(shotDir, { recursive: true });
+            const shot = await target.call('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
+            await writeFile(join(shotDir, `${deployment}-c${companyId}-${screen}.png`), Buffer.from(shot.data, 'base64'));
+          }
+
+          const body = `${text.banners}\n${text.screen}`;
+          seen.push({ deployment, companyId, screen, text: body });
+          if (dumpDir) {
+            await mkdir(dumpDir, { recursive: true });
+            await writeFile(join(dumpDir, `${deployment}-c${companyId}-${screen}.txt`), body);
+          }
+
+          if (/NaN/.test(body)) failures.push(`${deployment} c${companyId}/${screen}: renders "NaN"`);
+          if (/undefined/.test(body)) failures.push(`${deployment} c${companyId}/${screen}: renders "undefined"`);
+          for (const line of body.split('\n')) {
+            if (!/tUSD8/.test(line)) continue;
+            if (/base units/.test(line)) continue;
+            const bare = [];
+            for (const m of line.matchAll(/(?<![\w.…])\d{6,}(?![\w.…])/g)) {
+              const before = line.slice(0, m.index);
+              // A block height, an id, or the tail of a truncated hash is not a token amount.
+              if (/block\s*$/.test(before)) continue;
+              if (/[…]\s*$/.test(before)) continue;
+              bare.push(m[0]);
+            }
+            if (bare.length) {
+              failures.push(`${deployment} c${companyId}/${screen}: bare integer ${bare.join(', ')} beside tUSD8 — "${line.trim()}"`);
+            }
+          }
+        }
+        if (consoleErrors.length) {
+          failures.push(`${deployment} c${companyId}: console errors — ${consoleErrors.join(' | ')}`);
+        }
+        await target.close();
+      }
+    }
+  } finally {
+    try { session?.ws.close(); } catch { /* already closed */ }
+    browser.kill('SIGKILL');
+    server.close();
+  }
+
+  for (const s of seen) {
+    const amounts = [...new Set((s.text.match(/-?[\d,]+(\.\d+)?\s*tUSD8/g) ?? []).map((m) => m.replace(/\s+/g, ' ')))];
+    const headline = s.text.split('\n').find((l) => l.trim()) ?? '';
+    console.log(`${s.deployment} c${s.companyId} ${s.screen.padEnd(11)} ${headline.slice(0, 44).padEnd(46)} ${amounts.join(' · ')}`);
+  }
+  if (shotDir) console.log(`screenshots in ${shotDir}`);
+  if (failures.length) {
+    console.error(`\nFAIL — ${failures.length} render problem(s)`);
+    for (const f of failures) console.error(`  ✗ ${f}`);
+    process.exitCode = 1;
+  } else {
+    console.log(`\nPASS — ${seen.length} screens rendered across ${[...new Set(seen.map((s) => s.deployment))].join(', ')} with no console error and no bare base-unit figure`);
+  }
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

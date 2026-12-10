@@ -31,7 +31,7 @@ import { EvidenceStore } from './evidence/service.ts';
  *   pnpm key revoke  — revoke one key by id
  *
  * Configuration (environment):
- *   FISC_DEPLOYMENT        path to deployments/<network>.json   (default deployments/aevum-testnet.json)
+ *   FISC_DEPLOYMENT        path to deployments/<network>.json   (default deployments/aevum-testnet-v3.json)
  *   FISC_DB                SQLite file                          (default .data/fisc.sqlite)
  *   FISC_RPC               override the deployment's RPC URL
  *   FISC_PORT              API port                             (default 8788)
@@ -280,10 +280,17 @@ function keyFileFrom(value: string | undefined): string {
  */
 function resolveDeployment(override: string | undefined): string {
   if (override) return override;
-  for (const candidate of ['deployments/aevum-testnet-v2.json', '../deployments/aevum-testnet-v2.json', 'deployments/aevum-testnet.json', '../deployments/aevum-testnet.json']) {
+  for (const candidate of [
+    'deployments/aevum-testnet-v3.json',
+    '../deployments/aevum-testnet-v3.json',
+    'deployments/aevum-testnet-v2.json',
+    '../deployments/aevum-testnet-v2.json',
+    'deployments/aevum-testnet.json',
+    '../deployments/aevum-testnet.json',
+  ]) {
     if (existsSync(candidate)) return candidate;
   }
-  return 'deployments/aevum-testnet.json';
+  return 'deployments/aevum-testnet-v3.json';
 }
 
 try {

@@ -4,10 +4,10 @@
  * read from the chain at load time. The candidate attempt hashes are pointers only — the console
  * reads each one back from the chain and shows what it finds, including "not found".
  *
- * Three deployments are listed because three exist or are being deployed: v1 is the recorded exhibit
- * (a real settlement, a real refusal), v2 is the governed deployment, v3 closes the SPEC's domain model
- * and is `null` until its addresses are recorded. `?deployment=v2` and `?deployment=v3` select; the
- * default is v1. A deployment with no addresses reads nothing and says so rather than guessing.
+ * Three deployments are listed because three are live on chain: v1 is the first recorded exhibit,
+ * v2 the governed deployment, and v3 the set that closes the SPEC's domain model. `?deployment=v2`
+ * and `?deployment=v3` select; the default is v1. A deployment with no addresses reads nothing and
+ * says so rather than guessing.
  */
 (function () {
   'use strict';
@@ -65,13 +65,37 @@
     },
     v3: {
       label: 'v3 · participants, obligations with due dates, recipient allowlists',
-      // Filled in from deployments/aevum-testnet-v3.json the moment it exists. Until then the console
-      // has no address to read and refuses to invent one: the screens show why they are empty.
-      deployBlock: null,
-      defaultCompany: 1,
+      // Read from deployments/aevum-testnet-v3.json. The deploy block is the block that carries the
+      // whole set: all 18 deployer nonces 56..73 mined there, and every module plus both companies'
+      // treasuries and execution modules first have code at that height.
+      deployBlock: 5361888,
+      // Company 1's mandate is revoked and the company is halted: that is the revocation exhibit.
+      // Company 2's mandate is active with 0.25 tUSD8, so it is the live company the console opens on.
+      defaultCompany: 2,
       exhibitCompany: 1,
-      contracts: null,
-      candidateAttempts: []
+      contracts: {
+        CompanyFactory: '0x483Cc84E16c6F242eA248eABe367AEA249E80f7B',
+        CompanyRegistry: '0xdfBcC5d088f7345A3903744943D2221071Db763E',
+        CompanyNFT: '0x1165EB2bEbDCD072a52d54d375bF31338123Aa2f',
+        FounderGovernance: '0x967ed2b29bD874ca790Ca3d17bA5721DE68B726b',
+        AgentIdentity: '0x54FBe2Dc52e49BF946F0b57ca921130a144687ef',
+        AppointmentRegistry: '0xC3690A1c1Cc00b657015aAEa7fDDFE9Fd84ad57b',
+        MandateRegistry: '0x6e54eE3c0C9Cb080c0A3b338bE0055Fa7368a95a',
+        ObligationManager: '0x9f5f6e3cc4367003cD3ac73BcF80aEf3726E3A60',
+        ParticipantRegistry: '0x68F30e9cF41002fFbCb8a59B52e03521A7A349DC',
+        ParticipationRegistry: '0x75FB8ce5D7Aec4e38C01a638952a757b86498330',
+        EvidenceRegistry: '0xAc893d3E3bCa9469821fCA56F2d9FC69dE2302B8'
+      },
+      // A refusal emits no event, so its transaction can only be found by hash. These are the three
+      // the v3 scenario produced; each is re-read from the chain before the console says anything.
+      candidateAttempts: [
+        // company 1, 0.3 tUSD8 over the per-transaction cap, agent-signed (WrongSigner at the gate)
+        '0x1651f489de991f5162ceb62fdffa42c5b97c12f5015c83e126b43d8ced3aafbf',
+        // company 1, 0.05 tUSD8 after the mandate was revoked
+        '0x837d8e321f1177c40a0985ce9c3d1f118932b417d5a014e47cedd811047831ac',
+        // company 2, 0.3 tUSD8 over the per-transaction cap
+        '0x46f50a2ab589f142340b43352b0f65174a94becb8f30a973e72345f0045db0c5'
+      ]
     }
   };
 

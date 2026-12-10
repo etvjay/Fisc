@@ -108,9 +108,12 @@
       time(state.chainTime);
     if (extra) html += ' · ' + extra;
     if (state.api) {
+      var role = state.api.access && state.api.access.role
+        ? ' as ' + escapeHtml(String(state.api.access.role))
+        : '';
       html += ' · ' + (state.api.ok
         ? 'Company API agreed with chain on controlVersion, treasury and ' + state.api.activity.matched +
-          ' event timestamps'
+          ' event timestamps' + role
         : 'no Company API used: reading chain directly (' + escapeHtml(state.api.reason) + ')');
     }
     return '<div class="provenance">' + html + '</div>';
