@@ -28,11 +28,33 @@ export interface OnchainEvidence {
   readonly decision: number;
   readonly authorityClass: number;
   readonly recordedAt: number;
+  /** v3 and later only. Absent on a v2 record, which does not store them. */
+  readonly controlVersion?: number;
+  readonly actor?: Address;
+  readonly storageRef?: Hex;
+  /** Post-v3 only (EIP-1271 / rotation work): the rule set and agent build in force. */
+  readonly governanceVersion?: number;
+  readonly agentImplementationVersion?: Hex;
+  /** Which record layout the answer was in: the v2 nine words, the v3 twelve, or the wider one. */
+  readonly layout: 'v1' | 'v3' | 'v3-versioned';
   /** False when the zero record was returned: no evidence has been recorded for this digest. */
   readonly exists: boolean;
 }
 
-const EVIDENCE_TUPLE = [
+/**
+ * The `Evidence` record is positional, and its shape changed twice:
+ *
+ *   v2  9 words  — digest, company, obligation, request, contextHash, policyVersion, decision, class, recordedAt
+ *   v3 12 words  — `controlVersion` after company, `actor` after request, `storageRef` after policyVersion
+ *   v3+ 14 words — `governanceVersion` and `agentImplementationVersion` appended
+ *
+ * Decoding a wider record with a narrower tuple does not fail loudly in every client; it either throws
+ * (which a reader that treats "no answer" as "no record" would hide) or, worse, reads the wrong words.
+ * So the width is read from the answer and the matching tuple is used. The two fields the service
+ * needs — `contextHash` and `policyVersion` — move between shapes, which is exactly why this cannot be
+ * positional by constant index.
+ */
+const EVIDENCE_TUPLE_V2 = [
   {
     type: 'tuple',
     components: [
@@ -45,6 +67,48 @@ const EVIDENCE_TUPLE = [
       { name: 'decision', type: 'uint8' },
       { name: 'authorityClass', type: 'uint8' },
       { name: 'recordedAt', type: 'uint64' },
+    ],
+  },
+] as const;
+
+const EVIDENCE_TUPLE_V3 = [
+  {
+    type: 'tuple',
+    components: [
+      { name: 'settlementDigest', type: 'bytes32' },
+      { name: 'companyId', type: 'uint256' },
+      { name: 'controlVersion', type: 'uint256' },
+      { name: 'obligationId', type: 'uint256' },
+      { name: 'requestId', type: 'bytes32' },
+      { name: 'actor', type: 'address' },
+      { name: 'contextHash', type: 'bytes32' },
+      { name: 'policyVersion', type: 'bytes32' },
+      { name: 'storageRef', type: 'bytes32' },
+      { name: 'decision', type: 'uint8' },
+      { name: 'authorityClass', type: 'uint8' },
+      { name: 'recordedAt', type: 'uint64' },
+    ],
+  },
+] as const;
+
+const EVIDENCE_TUPLE_V3_VERSIONED = [
+  {
+    type: 'tuple',
+    components: [
+      { name: 'settlementDigest', type: 'bytes32' },
+      { name: 'companyId', type: 'uint256' },
+      { name: 'controlVersion', type: 'uint256' },
+      { name: 'obligationId', type: 'uint256' },
+      { name: 'requestId', type: 'bytes32' },
+      { name: 'actor', type: 'address' },
+      { name: 'contextHash', type: 'bytes32' },
+      { name: 'policyVersion', type: 'bytes32' },
+      { name: 'storageRef', type: 'bytes32' },
+      { name: 'decision', type: 'uint8' },
+      { name: 'authorityClass', type: 'uint8' },
+      { name: 'recordedAt', type: 'uint64' },
+      { name: 'governanceVersion', type: 'uint64' },
+      { name: 'agentImplementationVersion', type: 'bytes32' },
     ],
   },
 ] as const;
@@ -64,9 +128,59 @@ export async function readEvidence(
     return null;
   }
   if (!raw || raw === '0x') return null;
+  return decodeEvidence(raw);
+}
+
+export function decodeEvidence(raw: Hex): OnchainEvidence | null {
+  if (!raw || raw === '0x') return null;
+
+  const words = (raw.length - 2) / 64;
+  const shape =
+    words >= 14 ? 'versioned' : words >= 12 ? 'v3' : words === 9 ? 'v2' : null;
+  if (!shape) return null;
 
   try {
-    const [record] = decodeAbiParameters(EVIDENCE_TUPLE, raw);
+    if (shape === 'versioned') {
+      const [record] = decodeAbiParameters(EVIDENCE_TUPLE_V3_VERSIONED, raw);
+      return {
+        settlementDigest: record.settlementDigest as Hex,
+        companyId: record.companyId.toString(),
+        controlVersion: Number(record.controlVersion),
+        obligationId: record.obligationId.toString(),
+        requestId: record.requestId as Hex,
+        actor: record.actor as Address,
+        contextHash: record.contextHash as Hex,
+        policyVersion: record.policyVersion as Hex,
+        storageRef: record.storageRef as Hex,
+        decision: Number(record.decision),
+        authorityClass: Number(record.authorityClass),
+        recordedAt: Number(record.recordedAt),
+        governanceVersion: Number(record.governanceVersion),
+        agentImplementationVersion: record.agentImplementationVersion as Hex,
+        layout: 'v3-versioned',
+        exists: record.settlementDigest !== `0x${'00'.repeat(32)}`,
+      };
+    }
+    if (shape === 'v3') {
+      const [record] = decodeAbiParameters(EVIDENCE_TUPLE_V3, raw);
+      return {
+        settlementDigest: record.settlementDigest as Hex,
+        companyId: record.companyId.toString(),
+        controlVersion: Number(record.controlVersion),
+        obligationId: record.obligationId.toString(),
+        requestId: record.requestId as Hex,
+        actor: record.actor as Address,
+        contextHash: record.contextHash as Hex,
+        policyVersion: record.policyVersion as Hex,
+        storageRef: record.storageRef as Hex,
+        decision: Number(record.decision),
+        authorityClass: Number(record.authorityClass),
+        recordedAt: Number(record.recordedAt),
+        layout: 'v3',
+        exists: record.settlementDigest !== `0x${'00'.repeat(32)}`,
+      };
+    }
+    const [record] = decodeAbiParameters(EVIDENCE_TUPLE_V2, raw);
     return {
       settlementDigest: record.settlementDigest as Hex,
       companyId: record.companyId.toString(),
@@ -77,6 +191,7 @@ export async function readEvidence(
       decision: Number(record.decision),
       authorityClass: Number(record.authorityClass),
       recordedAt: Number(record.recordedAt),
+      layout: 'v1',
       exists: record.settlementDigest !== `0x${'00'.repeat(32)}`,
     };
   } catch {

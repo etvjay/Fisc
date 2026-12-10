@@ -821,7 +821,9 @@
       var w = A.words(r);
       if (A.bytes32(w, 0) === '0x' + '0'.repeat(64)) return null;
       if (w.length >= 12) {
-        return {
+        // v3's record is twelve words; a later revision appends governanceVersion and
+        // agentImplementationVersion, so a wider answer keeps the same first twelve.
+        var v3 = {
           settlementDigest: A.bytes32(w, 0),
           companyId: A.uint(w, 1),
           controlVersion: A.uint(w, 2),
@@ -836,6 +838,12 @@
           recordedAt: A.uint(w, 11),
           layout: 'v3'
         };
+        if (w.length >= 14) {
+          v3.governanceVersion = A.uint(w, 12);
+          v3.agentImplementationVersion = A.bytes32(w, 13);
+          v3.layout = 'v3-versioned';
+        }
+        return v3;
       }
       return {
         settlementDigest: A.bytes32(w, 0),
