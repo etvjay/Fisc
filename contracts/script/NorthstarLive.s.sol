@@ -143,6 +143,7 @@ contract NorthstarLive is Script {
             recipient: c.contractor,
             asset: address(c.usd),
             amount: amount,
+            category: bytes32(0),
             mandateId: c.mandateId,
             mandateVersion: c.factory.mandates().mandateOf(c.mandateId).version,
             nonce: c.nonce,

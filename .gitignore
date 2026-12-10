@@ -8,3 +8,9 @@ broadcast/
 .env.local
 *.log
 .DS_Store
+
+# services runtime state
+services/.data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

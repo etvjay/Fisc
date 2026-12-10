@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {CompanyRegistry} from "./CompanyRegistry.sol";
+
+/// @title EvidenceRegistry
+/// @notice One onchain record per settlement decision, written by the company's execution module.
+/// @dev The chain already carries the settlement event. This registry adds the two commitments an
+///      auditor needs to reconstruct *why* a payment happened without the context being published:
+///      a hash of the obligation context the agent read, and a hash of the policy ruleset in force.
+///
+///      Denials are recorded too. A revert cannot write state, so a refused payment leaves its
+///      evidence through `ExecutionModule.recordDenial`, which re-derives the refusal before writing
+///      it: a caller cannot manufacture a denial for a payment that would have succeeded.
+contract EvidenceRegistry {
+    error NotExecutionModule(uint256 companyId);
+    error AlreadyRecorded(bytes32 settlementDigest);
+    error InvalidDecision(uint8 decision);
+    error ZeroDigest();
+
+    uint8 public constant DECISION_ALLOWED = 1;
+    uint8 public constant DECISION_DENIED = 2;
+
+    struct Evidence {
+        bytes32 settlementDigest;
+        uint256 companyId;
+        uint256 obligationId;
+        bytes32 requestId;
+        bytes32 contextHash;
+        bytes32 policyVersion;
+        uint8 decision;
+        uint8 authorityClass;
+        uint64 recordedAt;
+    }
+
+    CompanyRegistry public immutable registry;
+
+    mapping(bytes32 settlementDigest => Evidence) private _evidence;
+    mapping(uint256 companyId => bytes32[] digests) private _byCompany;
+    uint256 public recordCount;
+
+    event EvidenceRecorded(
+        bytes32 indexed settlementDigest,
+        uint256 indexed companyId,
+        uint256 indexed obligationId,
+        uint8 decision,
+        uint8 authorityClass
+    );
+
+    constructor(CompanyRegistry registry_) {
+        registry = registry_;
+    }
+
+    /// @notice Record the evidence for one settlement decision. ExecutionModule only.
+    function record(Evidence calldata e) external {
+        if (e.companyId == 0) revert NotExecutionModule(e.companyId);
+        if (msg.sender != registry.executionModuleOf(e.companyId)) revert NotExecutionModule(e.companyId);
+        if (e.settlementDigest == bytes32(0)) revert ZeroDigest();
+        if (e.decision != DECISION_ALLOWED && e.decision != DECISION_DENIED) revert InvalidDecision(e.decision);
+        if (_evidence[e.settlementDigest].settlementDigest != bytes32(0)) revert AlreadyRecorded(e.settlementDigest);
+
+        _evidence[e.settlementDigest] = Evidence({
+            settlementDigest: e.settlementDigest,
+            companyId: e.companyId,
+            obligationId: e.obligationId,
+            requestId: e.requestId,
+            contextHash: e.contextHash,
+            policyVersion: e.policyVersion,
+            decision: e.decision,
+            authorityClass: e.authorityClass,
+            recordedAt: uint64(block.timestamp)
+        });
+        _byCompany[e.companyId].push(e.settlementDigest);
+        recordCount += 1;
+
+        emit EvidenceRecorded(e.settlementDigest, e.companyId, e.obligationId, e.decision, e.authorityClass);
+    }
+
+    // --------------------------------------------------------------------- views
+
+    function evidenceOf(bytes32 settlementDigest) external view returns (Evidence memory) {
+        return _evidence[settlementDigest];
+    }
+
+    /// @notice Every settlement digest recorded for a company, in order.
+    function evidenceOfCompany(uint256 companyId) external view returns (bytes32[] memory) {
+        return _byCompany[companyId];
+    }
+
+    function isRecorded(bytes32 settlementDigest) external view returns (bool) {
+        return _evidence[settlementDigest].settlementDigest != bytes32(0);
+    }
+}

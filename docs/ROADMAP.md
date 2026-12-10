@@ -33,15 +33,15 @@ In the order the design brief puts them. Each line names why it is not here.
 
 | Capability | What the design says | Why it is not built |
 |---|---|---|
-| **Governance topologies** | Founder, multisig, board, role-based and threshold governance behind one replaceable interface | This slice is single-founder with an EOA controller. The module boundary exists so a governance contract can replace it; none is written. |
+| **Governance topologies** | Founder, multisig, board, role-based and threshold governance behind one replaceable interface | **Partly built.** `FounderGovernance` implements `ICompanyGovernance` and the registry resolves every controller through it, so a multisig, board or threshold topology can be substituted without a caller changing. Those topologies themselves are not written — only the founder one is. |
 | **EIP-1271 controller** | A contract (a Safe, a DAO) holds the company | `ExecutionModule` recovers signatures with `ECDSA.recover` only. A small change — recover through the interface when `controller.code.length > 0` — and the one cut that blocks real corporate adoption. |
-| **Controller rotation** | A lost governance key should not brick a treasury | `controllerOf` is fixed at creation. `AgentIdentity` rotates its operator; the company controller does not rotate yet. |
-| **Participation instruments** | Typed equity references, profit participation, revenue participation, compensation, each with terms, acceptance, accrual, amendment, termination | Compensation is implied by obligations; nothing else exists. Equity is deliberately outside this slice: a sellable company NFT is a securities question. |
+| **Controller rotation** | A lost governance key should not brick a treasury | **Built.** Two-step rotation: the founder proposes, the nominee accepts, and acceptance bumps `controlVersion`, so approvals signed by the old founder go stale (SPEC 8, test 16). |
+| **Participation instruments** | Typed equity references, profit participation, revenue participation, compensation, each with terms, acceptance, accrual, amendment, termination | **Partly built.** `ParticipationRegistry` stores all four kinds with a full lifecycle, and termination preserves accrued entitlement. No distribution engine computes a profit or revenue share, and equity is deliberately outside this slice: a sellable company NFT is a securities question. |
 | **Acquisitions and change of control** | Propose → due diligence → approval → consideration → obligation reconciliation → control transfer → authority rotation | `controlVersion` bumps correctly on authority change, but there is no acquisition workflow, no due-diligence permissioning, no consideration handling. |
 | **Partial settlement** | `settledAmount` between zero and total, with dispute states | `ObligationManager` is full-payment only. The field shape anticipates partial settlement; the state machine does not. |
 | **Recurring obligations and budgets** | Payroll runs, subscriptions, budget categories and thresholds | One obligation, one payment. Nothing recurring. |
 | **Indexer and reconciliation** | Projections, retries, reorg handling, finality thresholds | No indexer, no database. Chain state is read directly. `PaymentSettled` carries every correlated id so one can be added without touching a contract. |
-| **Evidence registry** | Onchain commitments for request, policy version, approval, settlement, reconciliation | The settlement event is the evidence. No separate registry, and no offchain evidence service beyond the runtime's local hash-chained trail. |
+| **Evidence registry** | Onchain commitments for request, policy version, approval, settlement, reconciliation | **Built for settlement and denial.** `EvidenceRegistry` records one commitment per decision, including refusals the module re-derived. Reconciliation commitments are not written. |
 | **Scoped read access** | Auditors, investors and workers see a slice, not the whole company | Everything onchain is public. There is no permissioned read layer, and worker identity is a bare address. |
 | **SDK, API, MCP** | Typed interfaces for external agents to read and submit requests | The runtime has a small local HTTP surface. No published SDK and no agent tooling. |
 | **Multi-asset mandates** | A mandate spanning assets | One asset per mandate. Spend counters are already per `(company, asset)`; the mandate record is not. |
@@ -51,8 +51,11 @@ In the order the design brief puts them. Each line names why it is not here.
 ## The next three, in order
 
 1. **EIP-1271 controller support.** The one cut that makes the design usable by a real company, and it
-   is a small, localised change to `ExecutionModule`.
-2. **Controller rotation with a timelock.** Today a lost key bricks the treasury.
+   is a small, localised change to `ExecutionModule`. v2 resolves the controller through governance
+   but still recovers EOAs only.
+2. **A timelock on founder rotation.** Rotation works in two steps, but a nominee can accept at once.
+   A company that wants notice before its authority changes needs a delay, and the delay belongs in
+   the governance module, not in the caller.
 3. **An indexer reading `PaymentSettled`.** The event already carries every id; the absence of a
    projection layer is the main thing that keeps this a demo rather than a product.
 

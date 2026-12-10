@@ -1,0 +1,17 @@
+{
+  "name": "@fisc/services",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Fisc financial indexer, Company API and evidence service. Projections are a cache; chain state is authoritative.",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "index": "node --experimental-strip-types src/cli.ts index",
+    "serve": "node --experimental-strip-types src/cli.ts serve",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test test/*.test.ts",
+    "verify": "pnpm typecheck && pnpm test"
+  },
+  "dependencies": { "viem": "^2.21.0" },
+  "devDependencies": { "@types/node": "^22.10.0", "typescript": "^5.7.0" }
+}

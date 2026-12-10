@@ -106,6 +106,7 @@ contract Refusals is Script {
             recipient: c.contractor,
             asset: c.token,
             amount: c.amount,
+            category: bytes32(0),
             mandateId: mandateId,
             mandateVersion: c.factory.mandates().mandateOf(mandateId).version,
             nonce: c.nonce,

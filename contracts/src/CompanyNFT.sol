@@ -14,18 +14,30 @@ import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 contract CompanyNFT is ERC721 {
     error CompanyNFTTransferDisabled();
     error NotFactory();
+    error NotDeployer();
+    error FactoryAlreadyBound();
 
-    address public immutable factory;
+    address public immutable deployer;
+    address public factory;
     uint256 private _nextTokenId = 1;
     mapping(uint256 tokenId => string name) private _companyNames;
 
     constructor() ERC721("Programmable Company", "PCO") {
-        factory = msg.sender;
+        deployer = msg.sender;
+    }
+
+    /// @notice Bind the only address that may mint. Once, by the deployer.
+    /// @dev Modules are deployed before the factory so the factory's initcode stays under
+    ///      EIP-3860's limit, so the factory address is not known when they are constructed.
+    function bindFactory(address factory_) external {
+        if (msg.sender != deployer) revert NotDeployer();
+        if (factory != address(0)) revert FactoryAlreadyBound();
+        factory = factory_;
     }
 
     /// @notice Mint the next identity token to `to` and return its id. Factory only.
     function mint(address to, string calldata name_) external returns (uint256 tokenId) {
-        if (msg.sender != factory) revert NotFactory();
+        if (factory == address(0) || msg.sender != factory) revert NotFactory();
         tokenId = _nextTokenId++;
         _companyNames[tokenId] = name_;
         _mint(to, tokenId);

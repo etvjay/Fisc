@@ -10,6 +10,11 @@ import {AppointmentRegistry} from "./AppointmentRegistry.sol";
 ///      non-terminal state. Settlement is terminal and one-shot: `markSettled` is callable only by
 ///      the company's ExecutionModule and only from Approved, so a second settlement attempt on the
 ///      same obligation — or on the same requestId — always reverts.
+///
+///      v2 records two things v1 did not (SPEC 4.9, 4.10): `createdBy`, the address that proposed
+///      the obligation, and `category`, the budget bucket it draws on. The Human authority class
+///      compares `createdBy` to the controller, so an agent cannot originate an exceptional payment
+///      even if it later obtains a controller signature for one.
 contract ObligationManager {
     error UnknownCompany(uint256 companyId);
     error NotController(uint256 companyId);
@@ -22,6 +27,7 @@ contract ObligationManager {
     error RequestIdTaken(bytes32 requestId);
     error RequestIdMismatch();
     error SettlementTermMismatch();
+    error CategoryMismatch(bytes32 expected, bytes32 actual);
     error NotExecutionModule(uint256 companyId);
 
     enum Status {
@@ -39,6 +45,8 @@ contract ObligationManager {
         address asset;
         uint256 amount;
         bytes32 requestId;
+        bytes32 category;
+        address createdBy;
         Status status;
         uint64 createdAt;
         uint64 settledAt;
@@ -75,11 +83,24 @@ contract ObligationManager {
         appointments = appointments_;
     }
 
-    /// @notice Propose a new obligation. Callable by the controller or an appointed agent.
+    /// @notice Propose a new obligation in the default category. Callable by the controller or an
+    ///         appointed agent.
     function propose(uint256 companyId, bytes32 requestId, address recipient, address asset, uint256 amount)
         external
         returns (uint256 obligationId)
     {
+        return propose(companyId, requestId, recipient, asset, amount, bytes32(0));
+    }
+
+    /// @notice Propose a new obligation in `category`. Callable by the controller or an appointed agent.
+    function propose(
+        uint256 companyId,
+        bytes32 requestId,
+        address recipient,
+        address asset,
+        uint256 amount,
+        bytes32 category
+    ) public returns (uint256 obligationId) {
         if (recipient == address(0)) revert ZeroRecipient();
         if (amount == 0) revert ZeroAmount();
         if (msg.sender != registry.controllerOf(companyId) && appointments.agentOfKey(companyId, msg.sender) == 0) {
@@ -95,6 +116,8 @@ contract ObligationManager {
             asset: asset,
             amount: amount,
             requestId: requestId,
+            category: category,
+            createdBy: msg.sender,
             status: Status.Proposed,
             createdAt: uint64(block.timestamp),
             settledAt: 0
@@ -145,6 +168,16 @@ contract ObligationManager {
 
     function obligationIdOfRequest(uint256 companyId, bytes32 requestId) external view returns (uint256) {
         return _obligationOfRequest[companyId][requestId];
+    }
+
+    /// @notice Who proposed this obligation. The Human authority class compares it to the controller.
+    function createdByOf(uint256 obligationId) external view returns (address) {
+        return _require(obligationId).createdBy;
+    }
+
+    /// @notice The budget category this obligation draws on.
+    function categoryOf(uint256 obligationId) external view returns (bytes32) {
+        return _require(obligationId).category;
     }
 
     /// @notice Verify that `obligationId` is an approved obligation matching the given terms exactly.

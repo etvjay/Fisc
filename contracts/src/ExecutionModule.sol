@@ -10,6 +10,7 @@ import {CompanyTreasury} from "./CompanyTreasury.sol";
 import {AppointmentRegistry} from "./AppointmentRegistry.sol";
 import {MandateRegistry} from "./MandateRegistry.sol";
 import {ObligationManager} from "./ObligationManager.sol";
+import {EvidenceRegistry} from "./EvidenceRegistry.sol";
 import {PaymentApprovalLib} from "./libraries/PaymentApprovalLib.sol";
 
 /// @title ExecutionModule
@@ -17,26 +18,44 @@ import {PaymentApprovalLib} from "./libraries/PaymentApprovalLib.sol";
 /// @dev Deployed one per company by the factory. A payment executes only when ALL of the following
 ///      hold, checked in a fixed order so the caller always gets the most specific denial:
 ///        1. the caller is the execution key the controller appointed for this company
-///        2. the approval is signed by the company controller over this module's EIP-712 domain
-///        3. the approval is not expired and its nonce is unused
-///        4. the approval was issued at the company's current control epoch
-///        5. the mandate is live, valid at `block.timestamp`, and has cap headroom
-///        6. the obligation exists, is Approved, and matches the approved terms exactly
-///      The nonce is consumed and caps are charged before the transfer, and the obligation is
-///      marked settled after it; any revert unwinds all of it, so a partial settlement is
-///      impossible.
+///        2. the company is not paused
+///        3. the approval is not expired and was issued at the current control epoch
+///        4. the mandate is live and classifies the amount
+///        5. the required signer for that class signed it
+///        6. the nonce is unused and the obligation matches the approved terms exactly
+///        7. every cap has headroom
+///
+///      The authority class decides *who must authorise*, which is the whole point of v2:
+///        - Autonomous: the signature must recover to `msg.sender`, the appointed execution key, so
+///          the agent authorises its own small payment. Additionally, the recipient must already
+///          have been paid by this company at least once, so a hijacked agent can only repeat a
+///          payee the company has already approved — never invent one.
+///        - Conditional: the signature must recover to the company controller.
+///        - Human: as Conditional, and the obligation must have been proposed by the controller, so
+///          an agent cannot bring an exceptional payment into existence even holding a signature.
+///
+///      The nonce is consumed and caps are charged before the transfer, and the obligation is marked
+///      settled after it; any revert unwinds all of it, so a partial settlement is impossible and a
+///      refused payment never consumes spend.
 contract ExecutionModule is EIP712, ReentrancyGuard {
     using PaymentApprovalLib for PaymentApprovalLib.PaymentApproval;
 
     error NotAppointedExecutionKey(uint256 companyId, address caller);
     error CompanyMismatch(uint256 expected, uint256 actual);
     error TreasuryMismatch(address expected, address actual);
+    error CompanyPaused(uint256 companyId);
     error ApprovalExpired(uint256 deadline, uint256 nowTs);
     error ApprovalNotYetValid();
     error NonceAlreadyUsed(address signer, uint256 nonce);
     error StaleControlVersion(uint256 signed, uint256 current);
     error InvalidApprovalSignature();
     error WrongSigner();
+    error RecipientNotEstablished(address recipient);
+    error ObligationNotControllerOriginated(uint256 obligationId, address createdBy);
+    error CategoryMismatch(bytes32 approved, bytes32 obligationCategory);
+    error MandateRefused(bytes4 reason);
+    error DenialWouldSucceed();
+    error NotController(uint256 companyId);
 
     event PaymentSettled(
         uint256 indexed companyId,
@@ -48,10 +67,21 @@ contract ExecutionModule is EIP712, ReentrancyGuard {
         address recipient,
         address asset,
         uint256 amount,
+        uint8 authorityClass,
+        bytes32 category,
         uint256 controlVersion,
         uint256 nonce,
         bytes32 approvalDigest
     );
+    event PaymentDenied(
+        uint256 indexed companyId,
+        uint256 indexed obligationId,
+        bytes32 indexed requestId,
+        uint8 authorityClass,
+        bytes4 reason,
+        bytes32 approvalDigest
+    );
+    event PolicyVersionSet(uint256 indexed companyId, bytes32 policyVersion);
 
     bytes32 public constant PAYMENT_APPROVAL_TYPEHASH = PaymentApprovalLib.PAYMENT_APPROVAL_TYPEHASH;
 
@@ -60,15 +90,36 @@ contract ExecutionModule is EIP712, ReentrancyGuard {
     AppointmentRegistry public immutable appointments;
     MandateRegistry public immutable mandates;
     ObligationManager public immutable obligations;
+    EvidenceRegistry public immutable evidence;
     uint256 public immutable companyId;
 
+    /// @notice How many times this company has settled a payment to a recipient. The autonomous
+    ///         band requires at least one, which is what stops an agent paying a stranger alone.
+    mapping(address recipient => uint256 count) public paidCount;
+
     mapping(address signer => mapping(uint256 nonce => bool used)) public nonceUsed;
+
+    /// @notice Hash of the policy ruleset in force for this company, committed into every record.
+    bytes32 public policyVersion;
+
+    /// @notice Decision codes written into the EvidenceRegistry. Mirrors its constants.
+    uint8 internal constant DECISION_ALLOWED = 1;
+    uint8 internal constant DECISION_DENIED = 2;
+
+    struct Gate {
+        uint256 agentId;
+        uint256 controlVersion;
+        address signer;
+        MandateRegistry.AuthorityClass authorityClass;
+        bytes32 digest;
+    }
 
     constructor(
         CompanyRegistry registry_,
         AppointmentRegistry appointments_,
         MandateRegistry mandates_,
         ObligationManager obligations_,
+        EvidenceRegistry evidence_,
         uint256 companyId_
     ) EIP712("ProgrammableCompanyOS", "1") {
         registry = registry_;
@@ -78,81 +129,136 @@ contract ExecutionModule is EIP712, ReentrancyGuard {
         appointments = appointments_;
         mandates = mandates_;
         obligations = obligations_;
+        evidence = evidence_;
         companyId = companyId_;
     }
 
-    /// @notice Settle one approved obligation under a controller-signed payment approval.
-    /// @param approval The EIP-712 payload the controller signed.
-    /// @param signature The controller's signature over the approval.
+    /// @notice Settle one approved obligation. The mandate decides which signer is required.
     /// @return settlementDigest The digest that was verified, emitted for audit correlation.
     function executePayment(PaymentApprovalLib.PaymentApproval calldata approval, bytes calldata signature)
         external
         nonReentrant
         returns (bytes32 settlementDigest)
     {
-        if (approval.companyId != companyId) revert CompanyMismatch(companyId, approval.companyId);
-        if (approval.treasury != address(treasury)) revert TreasuryMismatch(address(treasury), approval.treasury);
+        Gate memory gate = _validate(approval, signature, msg.sender);
 
-        uint256 agentId = appointments.agentOfKey(companyId, msg.sender);
-        if (agentId == 0) revert NotAppointedExecutionKey(companyId, msg.sender);
-
-        if (block.timestamp > approval.deadline) revert ApprovalExpired(approval.deadline, block.timestamp);
-
-        uint256 currentControlVersion = registry.controlVersion(companyId);
-        if (approval.controlVersion != currentControlVersion) {
-            revert StaleControlVersion(approval.controlVersion, currentControlVersion);
-        }
-
-        bytes32 digest = _hashTypedDataV4(PaymentApprovalLib.hash(approval));
-        address signer = ECDSA.recover(digest, signature);
-        address controller = registry.controllerOf(companyId);
-        if (signer != controller) revert WrongSigner();
-
-        if (nonceUsed[signer][approval.nonce]) revert NonceAlreadyUsed(signer, approval.nonce);
-
-        // Charges per-tx / daily / monthly caps and the UTC-window counters atomically.
+        // Charges per-tx / daily / monthly / recipient / category caps atomically. Reverts with a
+        // typed reason, which `checkPayment` mirrors as a selector.
         mandates.consume(
-            companyId, approval.mandateId, approval.mandateVersion, approval.asset, approval.amount, block.timestamp
+            MandateRegistry.Spend({
+                companyId: companyId,
+                mandateId: approval.mandateId,
+                expectedVersion: approval.mandateVersion,
+                asset: approval.asset,
+                amount: approval.amount,
+                recipient: approval.recipient,
+                category: approval.category,
+                timestamp: block.timestamp
+            })
         );
 
         obligations.requireSettleable(
             approval.obligationId, companyId, approval.requestId, approval.recipient, approval.asset, approval.amount
         );
 
-        nonceUsed[signer][approval.nonce] = true;
+        nonceUsed[gate.signer][approval.nonce] = true;
 
         treasury.execute(approval.asset, approval.recipient, approval.amount);
         obligations.markSettled(approval.obligationId);
+        paidCount[approval.recipient] += 1;
 
-        _emitSettled(approval, agentId, digest, currentControlVersion);
+        _recordEvidence(approval, gate, DECISION_ALLOWED);
+        _emitSettled(approval, gate);
 
-        return digest;
+        return gate.digest;
     }
 
-    /// @dev Split out of `executePayment` to keep the hot path within stack limits.
-    function _emitSettled(
+    /// @notice Re-derive and record a refusal onchain. Neither a revert nor a log can carry it, so
+    ///         the agent asks the module for a record; the module re-checks first.
+    /// @dev Reverts with `DenialWouldSucceed` if the payment would actually settle. That is what
+    ///      makes a denial record evidence rather than a claim: the module will not attest to a
+    ///      refusal it cannot reproduce.
+    function recordDenial(
         PaymentApprovalLib.PaymentApproval calldata approval,
-        uint256 agentId,
-        bytes32 digest,
-        uint256 controlVersion
-    ) private {
-        emit PaymentSettled(
-            companyId,
-            approval.obligationId,
-            approval.requestId,
-            approval.mandateId,
-            approval.mandateVersion,
-            agentId,
-            approval.recipient,
-            approval.asset,
-            approval.amount,
-            controlVersion,
-            approval.nonce,
-            digest
+        bytes calldata signature
+    ) external nonReentrant returns (bytes4 reason) {
+        if (approval.companyId != companyId) revert CompanyMismatch(companyId, approval.companyId);
+        // Only the company's own agent may ask for a refusal to be recorded. The module re-derives
+        // the refusal below, so this gate is about attribution, not about trust in the claim.
+        if (appointments.agentOfKey(companyId, msg.sender) == 0) {
+            revert NotAppointedExecutionKey(companyId, msg.sender);
+        }
+
+        (bool wouldSettle,) =
+            address(this).staticcall(abi.encodeCall(this.checkPayment, (approval, signature, msg.sender)));
+        if (wouldSettle) revert DenialWouldSucceed();
+
+        reason = _refusalOf(approval, signature, msg.sender);
+        MandateRegistry.AuthorityClass claimed = _classOrHuman(approval);
+        bytes32 digest = _hashTypedDataV4(PaymentApprovalLib.hash(approval));
+
+        if (evidence.isRecorded(digest)) {
+            // A denial that was later retried and settled is already represented by its settlement
+            // record; rewriting it would make the trail lie about the order of events.
+            emit PaymentDenied(companyId, approval.obligationId, approval.requestId, uint8(claimed), reason, digest);
+            return reason;
+        }
+
+        evidence.record(
+            EvidenceRegistry.Evidence({
+                settlementDigest: digest,
+                companyId: companyId,
+                obligationId: approval.obligationId,
+                requestId: approval.requestId,
+                contextHash: _contextHash(approval),
+                policyVersion: policyVersion,
+                decision: DECISION_DENIED,
+                authorityClass: uint8(claimed),
+                recordedAt: 0
+            })
         );
+
+        emit PaymentDenied(companyId, approval.obligationId, approval.requestId, uint8(claimed), reason, digest);
     }
 
-    /// @notice The digest a controller must sign for this module. Client-side helper.
+    /// @notice Every gate `executePayment` applies, as a view. Reverts with the same reason.
+    /// @param submitter The address that would call `executePayment`. Passed explicitly because a
+    ///        static self-call reports the module as `msg.sender`, which would make every replay of
+    ///        this check fail at the appointment gate and turn it into a rubber stamp.
+    function checkPayment(
+        PaymentApprovalLib.PaymentApproval calldata approval,
+        bytes calldata signature,
+        address submitter
+    ) external view {
+        Gate memory gate = _validate(approval, signature, submitter);
+        (bool ok, bytes4 code) = mandates.previewConsume(
+            MandateRegistry.Spend({
+                companyId: companyId,
+                mandateId: approval.mandateId,
+                expectedVersion: approval.mandateVersion,
+                asset: approval.asset,
+                amount: approval.amount,
+                recipient: approval.recipient,
+                category: approval.category,
+                timestamp: block.timestamp
+            })
+        );
+        if (!ok) revert MandateRefused(code);
+
+        obligations.requireSettleable(
+            approval.obligationId, companyId, approval.requestId, approval.recipient, approval.asset, approval.amount
+        );
+        if (nonceUsed[gate.signer][approval.nonce]) revert NonceAlreadyUsed(gate.signer, approval.nonce);
+    }
+
+    /// @notice Set the hash of the policy ruleset in force. Controller only.
+    function setPolicyVersion(bytes32 policyVersion_) external {
+        if (msg.sender != registry.controllerOf(companyId)) revert NotController(companyId);
+        policyVersion = policyVersion_;
+        emit PolicyVersionSet(companyId, policyVersion_);
+    }
+
+    /// @notice The digest that must be signed for this module. Client-side helper.
     function approvalDigest(PaymentApprovalLib.PaymentApproval calldata approval) external view returns (bytes32) {
         return _hashTypedDataV4(PaymentApprovalLib.hash(approval));
     }
@@ -160,5 +266,142 @@ contract ExecutionModule is EIP712, ReentrancyGuard {
     /// @notice The EIP-712 domain separator, exposed so offchain signers never reconstruct it.
     function domainSeparator() external view returns (bytes32) {
         return _domainSeparatorV4();
+    }
+
+    // --------------------------------------------------------------------- internal
+
+    /// @dev The identity and authority gates. Everything here is view, so `checkPayment` and
+    ///      `recordDenial` can reuse it unchanged.
+    function _validate(
+        PaymentApprovalLib.PaymentApproval calldata approval,
+        bytes calldata signature,
+        address submitter
+    ) private view returns (Gate memory gate) {
+        if (approval.companyId != companyId) revert CompanyMismatch(companyId, approval.companyId);
+        if (approval.treasury != address(treasury)) revert TreasuryMismatch(address(treasury), approval.treasury);
+
+        gate.agentId = appointments.agentOfKey(companyId, submitter);
+        if (gate.agentId == 0) revert NotAppointedExecutionKey(companyId, submitter);
+
+        if (registry.isPaused(companyId)) revert CompanyPaused(companyId);
+        if (block.timestamp > approval.deadline) revert ApprovalExpired(approval.deadline, block.timestamp);
+
+        gate.controlVersion = registry.controlVersion(companyId);
+        if (approval.controlVersion != gate.controlVersion) {
+            revert StaleControlVersion(approval.controlVersion, gate.controlVersion);
+        }
+
+        gate.authorityClass = mandates.authorityClass(approval.mandateId, approval.amount, block.timestamp);
+        gate.digest = _hashTypedDataV4(PaymentApprovalLib.hash(approval));
+        gate.signer = ECDSA.recover(gate.digest, signature);
+
+        if (gate.authorityClass == MandateRegistry.AuthorityClass.Autonomous) {
+            // The agent signs for itself, and only to a payee the company has already paid.
+            if (gate.signer != submitter) revert WrongSigner();
+            if (paidCount[approval.recipient] == 0) revert RecipientNotEstablished(approval.recipient);
+        } else {
+            address controller = registry.controllerOf(companyId);
+            if (gate.signer != controller) revert WrongSigner();
+            if (gate.authorityClass == MandateRegistry.AuthorityClass.Human) {
+                if (obligations.createdByOf(approval.obligationId) != controller) {
+                    revert ObligationNotControllerOriginated(
+                        approval.obligationId, obligations.createdByOf(approval.obligationId)
+                    );
+                }
+            }
+        }
+
+        if (nonceUsed[gate.signer][approval.nonce]) revert NonceAlreadyUsed(gate.signer, approval.nonce);
+
+        bytes32 obligationCategory = obligations.categoryOf(approval.obligationId);
+        if (approval.category != obligationCategory) revert CategoryMismatch(approval.category, obligationCategory);
+    }
+
+    function _refusalOf(
+        PaymentApprovalLib.PaymentApproval calldata approval,
+        bytes calldata signature,
+        address submitter
+    ) private view returns (bytes4) {
+        (bool ok, bytes memory data) =
+            address(this).staticcall(abi.encodeCall(this.checkPayment, (approval, signature, submitter)));
+        if (!ok && data.length >= 4) {
+            bytes4 selector;
+            assembly {
+                selector := mload(add(data, 0x20))
+            }
+            return selector;
+        }
+        return ok ? DenialWouldSucceed.selector : InvalidApprovalSignature.selector;
+    }
+
+    function _classOrHuman(PaymentApprovalLib.PaymentApproval calldata approval)
+        private
+        view
+        returns (MandateRegistry.AuthorityClass claimed)
+    {
+        try mandates.authorityClass(approval.mandateId, approval.amount, block.timestamp) returns (
+            MandateRegistry.AuthorityClass actual
+        ) {
+            return actual;
+        } catch {
+            // A dead mandate cannot classify anything; the most restrictive class is the honest
+            // label for a refusal recorded against it.
+            return MandateRegistry.AuthorityClass.Human;
+        }
+    }
+
+    /// @dev A commitment to the context the module actually verified: the terms of the obligation
+    ///      and the category it draws on. Cheap to recompute, impossible to dispute.
+    function _contextHash(PaymentApprovalLib.PaymentApproval calldata approval) private pure returns (bytes32) {
+        return keccak256(
+            abi.encode(
+                approval.obligationId,
+                approval.requestId,
+                approval.recipient,
+                approval.asset,
+                approval.amount,
+                approval.category
+            )
+        );
+    }
+
+    /// @dev Split out of `executePayment` to keep the hot path within stack limits.
+    function _emitSettled(PaymentApprovalLib.PaymentApproval calldata approval, Gate memory gate) private {
+        emit PaymentSettled(
+            companyId,
+            approval.obligationId,
+            approval.requestId,
+            approval.mandateId,
+            approval.mandateVersion,
+            gate.agentId,
+            approval.recipient,
+            approval.asset,
+            approval.amount,
+            uint8(gate.authorityClass),
+            approval.category,
+            gate.controlVersion,
+            approval.nonce,
+            gate.digest
+        );
+    }
+
+    function _recordEvidence(
+        PaymentApprovalLib.PaymentApproval calldata approval,
+        Gate memory gate,
+        uint8 decision
+    ) private {
+        evidence.record(
+            EvidenceRegistry.Evidence({
+                settlementDigest: gate.digest,
+                companyId: companyId,
+                obligationId: approval.obligationId,
+                requestId: approval.requestId,
+                contextHash: _contextHash(approval),
+                policyVersion: policyVersion,
+                decision: decision,
+                authorityClass: uint8(gate.authorityClass),
+                recordedAt: 0
+            })
+        );
     }
 }

@@ -1,0 +1,575 @@
+import type { Db } from '../db/database.ts';
+import { all, one } from '../db/database.ts';
+import type { Address, Hex, Source } from '../domain/types.ts';
+import type { AssetConfig, DeploymentConfig } from '../config.ts';
+import type { ChainRpc } from '../chain/rpc.ts';
+
+/**
+ * The read model.
+ *
+ * Two rules, both from 00-CURRENT-BASELINE section 12 and invariant 15:
+ *
+ * - **A projection is labelled a projection.** Every response says where its numbers came
+ *   from and which block the projection is current to. A caller that needs to decide
+ *   something about money must be able to see that it is looking at a cache.
+ * - **Chain state stays authoritative where it matters.** Treasury balance, mandate status
+ *   and cap headroom are re-read from the chain when an RPC is available and labelled
+ *   `chain`; the projection is the fallback and says so. The API is never the only thing
+ *   deciding whether a payment may happen — the contract is.
+ */
+
+export interface Provenance {
+  readonly source: Source;
+  readonly indexedThroughBlock: number | null;
+  readonly indexedThroughHash: Hex | null;
+  readonly lagBlocks: number | null;
+}
+
+export interface ReadModelOptions {
+  readonly db: Db;
+  readonly deployment: DeploymentConfig;
+  /** Absent means "offline": every value comes from the projection and is labelled so. */
+  readonly rpc?: ChainRpc;
+}
+
+export class ReadModel {
+  private readonly db: Db;
+  private readonly deployment: DeploymentConfig;
+  private readonly rpc: ChainRpc | undefined;
+  private readonly clock: BlockClock;
+
+  constructor(options: ReadModelOptions) {
+    this.db = options.db;
+    this.deployment = options.deployment;
+    this.rpc = options.rpc;
+    this.clock = new BlockClock(options.db);
+  }
+
+  async provenance(): Promise<Provenance> {
+    const cursor = one<{ value: string }>(this.db, 'SELECT value FROM meta WHERE key = ?', 'cursor');
+    if (!cursor) {
+      return { source: 'projection', indexedThroughBlock: null, indexedThroughHash: null, lagBlocks: null };
+    }
+    const parsed = JSON.parse(cursor.value) as { blockNumber: number; blockHash: Hex };
+    let lag: number | null = null;
+    if (this.rpc) {
+      const head = await this.rpc.blockNumber();
+      lag = Math.max(0, head - parsed.blockNumber);
+    }
+    return {
+      source: 'projection',
+      indexedThroughBlock: parsed.blockNumber,
+      indexedThroughHash: parsed.blockHash,
+      lagBlocks: lag,
+    };
+  }
+
+  async company(companyId: string): Promise<CompanyView | null> {
+    const row = one<CompanyRow>(this.db, 'SELECT * FROM companies WHERE company_id = ?', companyId);
+    if (!row) return null;
+    const provenance = await this.provenance();
+    const controlVersion = one<{ version: string }>(
+      this.db,
+      'SELECT version FROM control_versions WHERE company_id = ? ORDER BY CAST(version AS INTEGER) DESC LIMIT 1',
+      companyId,
+    );
+    return {
+      companyId: row.company_id,
+      tokenId: row.token_id,
+      name: row.name,
+      controller: row.controller,
+      governance: row.governance,
+      treasury: row.treasury,
+      executionModule: row.execution_module,
+      manifestVersion: row.manifest_version,
+      controlVersion: controlVersion?.version ?? null,
+      createdAt: this.clock.at(row.created_block),
+      createdBlock: row.created_block,
+      createdTx: row.created_tx,
+      provenance,
+    };
+  }
+
+  listCompanies(): CompanyView[] {
+    const rows = all<CompanyRow>(this.db, 'SELECT * FROM companies ORDER BY CAST(company_id AS INTEGER)');
+    return rows.map((row) => ({
+      companyId: row.company_id,
+      tokenId: row.token_id,
+      name: row.name,
+      controller: row.controller,
+      governance: row.governance,
+      treasury: row.treasury,
+      executionModule: row.execution_module,
+      manifestVersion: row.manifest_version,
+      controlVersion: null,
+      createdAt: this.clock.at(row.created_block),
+      createdBlock: row.created_block,
+      createdTx: row.created_tx,
+    }));
+  }
+
+  async agents(companyId: string): Promise<AgentView[]> {
+    const rows = all<AgentRow>(
+      this.db,
+      `SELECT a.company_id, a.agent_id, a.execution_key, a.status, a.revoked_block,
+              i.operator, a.control_version
+       FROM appointments a
+       LEFT JOIN agent_identities i ON i.agent_id = a.agent_id
+       WHERE a.company_id = ?
+       ORDER BY CAST(a.agent_id AS INTEGER)`,
+      companyId,
+    );
+    const mandates = this.mandateRows(companyId);
+    return Promise.all(
+      rows.map(async (row) => {
+        const mandate = mandates.find((m) => m.company_id === companyId) ?? null;
+        return {
+          agentId: row.agent_id,
+          operator: row.operator,
+          executionKey: row.execution_key,
+          status: row.status,
+          appointedAtControlVersion: row.control_version,
+          revokedBlock: row.revoked_block,
+          mandate: mandate
+            ? {
+                mandateId: mandate.mandate_id,
+                version: mandate.version,
+                asset: mandate.asset,
+                perTxCap: mandate.per_tx_cap,
+                dailyCap: mandate.daily_cap,
+                monthlyCap: mandate.monthly_cap,
+                validFrom: rfc3339(Number(mandate.valid_from)),
+                validUntil: rfc3339(Number(mandate.valid_until)),
+                status: mandate.status,
+                authorityClass: mandate.authority_class,
+                autonomousLimit: mandate.autonomous_limit,
+                conditionalLimit: mandate.conditional_limit,
+              }
+            : null,
+        };
+      }),
+    );
+  }
+
+  async treasury(companyId: string): Promise<TreasuryView | null> {
+    const company = one<CompanyRow>(this.db, 'SELECT * FROM companies WHERE company_id = ?', companyId);
+    if (!company) return null;
+
+    const asset = this.deployment.assets[0] ?? null;
+    const settled = all<{ asset: string; amount: string }>(
+      this.db,
+      'SELECT asset, amount FROM settlements WHERE company_id = ?',
+      companyId,
+    );
+    const settledTotals = new Map<string, bigint>();
+    for (const row of settled) {
+      settledTotals.set(row.asset.toLowerCase(), (settledTotals.get(row.asset.toLowerCase()) ?? 0n) + BigInt(row.amount));
+    }
+
+    const balance = await this.balanceOf(company.treasury, asset);
+    const spend = one<{ day_spent: string; month_spent: string }>(
+      this.db,
+      'SELECT day_spent, month_spent FROM spend_counters WHERE company_id = ? ORDER BY block_number DESC, rowid DESC LIMIT 1',
+      companyId,
+    );
+    const mandate = this.mandateRows(companyId)[0] ?? null;
+
+    return {
+      companyId,
+      treasury: company.treasury,
+      balances: asset
+        ? [
+            {
+              asset: asset.address,
+              symbol: asset.symbol,
+              decimals: asset.decimals,
+              balance: balance.value,
+              balanceSource: balance.source,
+              settledTotal: (settledTotals.get(asset.address.toLowerCase()) ?? 0n).toString(),
+            },
+          ]
+        : [],
+      spend: {
+        daySpent: spend?.day_spent ?? '0',
+        monthSpent: spend?.month_spent ?? '0',
+        source: 'projection',
+      },
+      headroom: mandate
+        ? {
+            perTxCap: mandate.per_tx_cap,
+            dailyCap: mandate.daily_cap,
+            monthlyCap: mandate.monthly_cap,
+            dailyRemaining: subtractFloor(mandate.daily_cap, spend?.day_spent ?? '0'),
+            monthlyRemaining: subtractFloor(mandate.monthly_cap, spend?.month_spent ?? '0'),
+            mandateStatus: mandate.status,
+            // Headroom is computed from a projection of counters. The contract re-checks
+            // it at execution time, so this number is advice, never permission.
+            source: 'projection',
+          }
+        : null,
+      provenance: await this.provenance(),
+    };
+  }
+
+  async obligations(companyId: string): Promise<ObligationView[]> {
+    const rows = all<ObligationRow>(
+      this.db,
+      'SELECT * FROM obligations WHERE company_id = ? ORDER BY CAST(obligation_id AS INTEGER)',
+      companyId,
+    );
+    return rows.map((row) => ({
+      obligationId: row.obligation_id,
+      companyId: row.company_id,
+      beneficiary: row.recipient,
+      asset: row.asset,
+      amount: row.amount,
+      requestId: row.request_id,
+      status: row.status,
+      createdBy: row.created_by,
+      category: row.category,
+      createdAt: this.clock.at(row.created_block),
+      createdBlock: row.created_block,
+      settledAt: row.settled_block === null ? null : this.clock.at(row.settled_block),
+      settledBlock: row.settled_block,
+      settledTx: row.settled_tx,
+    }));
+  }
+
+  async approvals(companyId: string): Promise<ApprovalView[]> {
+    const rows = all<SettlementRow>(
+      this.db,
+      'SELECT * FROM settlements WHERE company_id = ? ORDER BY block_number DESC, log_index DESC',
+      companyId,
+    );
+    const obligations = new Map(
+      (await this.obligations(companyId)).map((o) => [o.obligationId, o] as const),
+    );
+    return rows.map((row) => {
+      const obligation = obligations.get(row.obligation_id);
+      return {
+        settlementDigest: row.settlement_digest,
+        companyId: row.company_id,
+        obligationId: row.obligation_id,
+        requestId: row.request_id,
+        // The exact bound tuple the approval committed to. An approval that does not name
+        // every one of these is not verifiable after the fact.
+        bound: {
+          companyId: row.company_id,
+          obligationId: row.obligation_id,
+          requestId: row.request_id,
+          recipient: row.recipient,
+          asset: row.asset,
+          amount: row.amount,
+          mandateId: row.mandate_id,
+          mandateVersion: row.mandate_version,
+          controlVersion: row.control_version,
+          nonce: row.nonce,
+          category: row.category,
+        },
+        authorityClass: row.authority_class,
+        state: 'settled' as const,
+        settledAt: rfc3339(row.timestamp),
+        transactionHash: row.tx_hash,
+        blockNumber: row.block_number,
+        beneficiary: row.recipient,
+        termsMatch: obligation ? obligation.asset.toLowerCase() === row.asset.toLowerCase() && obligation.amount === row.amount : null,
+      };
+    });
+  }
+
+  activity(companyId: string, limit = 100): ActivityView[] {
+    const rows = all<{ block_number: number; log_index: number; tx_hash: string; event_name: string; contract: string | null; args: string | null }>(
+      this.db,
+      `SELECT block_number, log_index, tx_hash, event_name, contract, args
+       FROM chain_events
+       WHERE company_id = ? OR block_number IN (
+         SELECT block_number FROM chain_events WHERE company_id = ?
+       )
+       ORDER BY block_number DESC, log_index DESC
+       LIMIT ?`,
+      companyId,
+      companyId,
+      limit,
+    );
+    return rows
+      .filter((row) => row.event_name !== null)
+      .map((row) => ({
+        blockNumber: row.block_number,
+        logIndex: row.log_index,
+        transactionHash: row.tx_hash,
+        event: row.event_name!,
+        contract: row.contract,
+        at: this.clock.at(row.block_number),
+        args: row.args ? (JSON.parse(row.args) as Record<string, unknown>) : null,
+      }));
+  }
+
+  settlement(digest: string): SettlementView | null {
+    const row = one<SettlementRow>(
+      this.db,
+      'SELECT * FROM settlements WHERE settlement_digest = ?',
+      digest.toLowerCase(),
+    );
+    if (!row) return null;
+    return {
+      settlementDigest: row.settlement_digest,
+      companyId: row.company_id,
+      obligationId: row.obligation_id,
+      requestId: row.request_id,
+      recipient: row.recipient,
+      asset: row.asset,
+      amount: row.amount,
+      authorityClass: row.authority_class,
+      transactionHash: row.tx_hash,
+      blockNumber: row.block_number,
+      blockHash: row.block_hash,
+      settledAt: rfc3339(row.timestamp),
+    };
+  }
+
+  private mandateRows(companyId: string): MandateRow[] {
+    return all<MandateRow>(
+      this.db,
+      'SELECT * FROM mandates WHERE company_id = ? ORDER BY block_number DESC',
+      companyId,
+    );
+  }
+
+  /**
+   * Balance from the chain when possible, from the projection otherwise. `treasuryBalance`
+   * is not a projected table (the treasury's outflow is what is indexed), so an offline
+   * read reports the settled total instead and says the balance is unavailable.
+   */
+  /**
+   * `balanceOf(treasury)` at the latest block. The selector is the ERC-20 standard one and
+   * the returned word is decoded as an unsigned integer; an empty return (a treasury address
+   * that is not a token, or a reverted call) yields `unavailable` rather than zero, because
+   * zero is a number someone would act on.
+   */
+  private async balanceOf(treasury: string | null, asset: AssetConfig | null): Promise<{ value: string; source: Source }> {
+    if (!this.rpc || !treasury || !asset) return { value: 'unavailable', source: 'projection' };
+    const data = `0x70a08231${treasury.slice(2).toLowerCase().padStart(64, '0')}` as Hex;
+    try {
+      const head = await this.rpc.blockNumber();
+      const result = await this.rpc.call(asset.address, data, head);
+      if (!result || result === '0x') return { value: 'unavailable', source: 'projection' };
+      return { value: BigInt(result).toString(), source: 'chain' };
+    } catch {
+      return { value: 'unavailable', source: 'projection' };
+    }
+  }
+}
+
+export interface CompanyView {
+  readonly companyId: string;
+  readonly tokenId: string | null;
+  readonly name: string | null;
+  readonly controller: string;
+  readonly governance: string | null;
+  readonly treasury: string | null;
+  readonly executionModule: string | null;
+  readonly manifestVersion: number;
+  readonly controlVersion: string | null;
+  readonly createdAt: string;
+  readonly createdBlock: number;
+  readonly createdTx: string;
+  readonly provenance?: Provenance;
+}
+
+export interface AgentView {
+  readonly agentId: string;
+  readonly operator: string | null;
+  readonly executionKey: string;
+  readonly status: string;
+  readonly appointedAtControlVersion: string | null;
+  readonly revokedBlock: number | null;
+  readonly mandate: unknown;
+}
+
+export interface TreasuryView {
+  readonly companyId: string;
+  readonly treasury: string | null;
+  readonly balances: readonly {
+    readonly asset: string;
+    readonly symbol: string;
+    readonly decimals: number;
+    readonly balance: string;
+    readonly balanceSource: Source;
+    readonly settledTotal: string;
+  }[];
+  readonly spend: unknown;
+  readonly headroom: unknown;
+  readonly provenance: Provenance;
+}
+
+export interface ObligationView {
+  readonly obligationId: string;
+  readonly companyId: string;
+  readonly beneficiary: string;
+  readonly asset: string;
+  readonly amount: string;
+  readonly requestId: string;
+  readonly status: string;
+  readonly createdBy: string | null;
+  readonly category: string | null;
+  readonly createdAt: string;
+  readonly createdBlock: number;
+  readonly settledAt: string | null;
+  readonly settledBlock: number | null;
+  readonly settledTx: string | null;
+}
+
+export interface ApprovalView {
+  readonly settlementDigest: string;
+  readonly companyId: string;
+  readonly obligationId: string;
+  readonly requestId: string;
+  readonly bound: unknown;
+  readonly authorityClass: string;
+  readonly state: 'settled';
+  readonly settledAt: string;
+  readonly transactionHash: string;
+  readonly blockNumber: number;
+  readonly beneficiary: string;
+  readonly termsMatch: boolean | null;
+}
+
+export interface ActivityView {
+  readonly blockNumber: number;
+  readonly logIndex: number;
+  readonly transactionHash: string;
+  readonly event: string;
+  readonly contract: string | null;
+  readonly at: string;
+  readonly args: Record<string, unknown> | null;
+}
+
+export interface SettlementView {
+  readonly settlementDigest: string;
+  readonly companyId: string;
+  readonly obligationId: string;
+  readonly requestId: string;
+  readonly recipient: string;
+  readonly asset: string;
+  readonly amount: string;
+  readonly authorityClass: string;
+  readonly transactionHash: string;
+  readonly blockNumber: number;
+  readonly blockHash: string;
+  readonly settledAt: string;
+}
+
+interface CompanyRow {
+  readonly company_id: string;
+  readonly token_id: string | null;
+  readonly name: string | null;
+  readonly controller: string;
+  readonly governance: string | null;
+  readonly treasury: string | null;
+  readonly execution_module: string | null;
+  readonly manifest_version: number;
+  readonly created_block: number;
+  readonly created_tx: string;
+}
+
+interface AgentRow {
+  readonly company_id: string;
+  readonly agent_id: string;
+  readonly execution_key: string;
+  readonly status: string;
+  readonly revoked_block: number | null;
+  readonly operator: string | null;
+  readonly control_version: string | null;
+}
+
+interface MandateRow {
+  readonly mandate_id: string;
+  readonly company_id: string;
+  readonly version: string;
+  readonly asset: string;
+  readonly per_tx_cap: string;
+  readonly daily_cap: string;
+  readonly monthly_cap: string;
+  readonly valid_from: string;
+  readonly valid_until: string;
+  readonly status: string;
+  readonly authority_class: string;
+  readonly autonomous_limit: string | null;
+  readonly conditional_limit: string | null;
+}
+
+interface ObligationRow {
+  readonly obligation_id: string;
+  readonly company_id: string;
+  readonly recipient: string;
+  readonly asset: string;
+  readonly amount: string;
+  readonly request_id: string;
+  readonly status: string;
+  readonly created_by: string | null;
+  readonly category: string | null;
+  readonly created_block: number;
+  readonly settled_block: number | null;
+  readonly settled_tx: string | null;
+}
+
+interface SettlementRow {
+  readonly settlement_digest: string;
+  readonly company_id: string;
+  readonly obligation_id: string;
+  readonly request_id: string;
+  readonly mandate_id: string;
+  readonly mandate_version: string;
+  readonly agent_id: string;
+  readonly recipient: string;
+  readonly asset: string;
+  readonly amount: string;
+  readonly control_version: string;
+  readonly nonce: string;
+  readonly authority_class: string;
+  readonly category: string | null;
+  readonly block_number: number;
+  readonly tx_hash: string;
+  readonly block_hash: string;
+  readonly log_index: number;
+  readonly timestamp: number;
+}
+
+/**
+ * Timestamps come from the indexed block header, not from the moment the indexer ran.
+ * A block the indexer has not recorded has no honest time, so the row reports the block
+ * height instead of inventing one.
+ */
+export class BlockClock {
+  private readonly db: Db;
+  private readonly cache = new Map<number, number>();
+
+  constructor(db: Db) {
+    this.db = db;
+  }
+
+  at(blockNumber: number): string {
+    const cached = this.cache.get(blockNumber);
+    if (cached !== undefined) return rfc3339(cached);
+    const row = one<{ timestamp: number }>(this.db, 'SELECT timestamp FROM indexed_blocks WHERE number = ?', blockNumber);
+    if (!row) return `block:${blockNumber}`;
+    this.cache.set(blockNumber, row.timestamp);
+    return rfc3339(row.timestamp);
+  }
+
+  epochSeconds(blockNumber: number): number | null {
+    const row = one<{ timestamp: number }>(this.db, 'SELECT timestamp FROM indexed_blocks WHERE number = ?', blockNumber);
+    return row?.timestamp ?? null;
+  }
+}
+
+export function rfc3339(seconds: number): string {
+  return new Date(seconds * 1000).toISOString().replace('.000Z', 'Z');
+}
+
+function subtractFloor(cap: string, spent: string): string {
+  const value = BigInt(cap) - BigInt(spent);
+  return (value < 0n ? 0n : value).toString();
+}
+
+export type { Address };

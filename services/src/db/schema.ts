@@ -1,0 +1,205 @@
+/**
+ * The projection schema.
+ *
+ * Two separate things live here and the difference matters:
+ *
+ * - `chain_events` is a faithful copy of what the chain said: one row per log, keyed by
+ *   `(block_number, log_index)`, carrying the block hash so a reorg can be spotted rather
+ *   than smoothed over. Nothing here is derived.
+ * - The `company_*` / `agent_*` / `mandate_*` / `obligation_*` / `settlement_*` tables are
+ *   projections: a fold over `chain_events`. They are a cache. `/health` and every API
+ *   response label them as such, because 00-CURRENT-BASELINE invariant 15 says indexer
+ *   state must never be able to create false settlement finality.
+ *
+ * Every projected row keeps `block_number`/`block_hash`/`tx_hash` so a reorg can delete
+ * exactly the rows it invalidated and no others.
+ */
+
+export const SCHEMA_VERSION = 1;
+
+export const DDL = `
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS meta (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+-- One row per processed block, kept for the reorg window. A reorg is detected by
+-- comparing a stored hash against the chain's hash for the same height.
+CREATE TABLE IF NOT EXISTS indexed_blocks (
+  number      INTEGER PRIMARY KEY,
+  hash        TEXT NOT NULL,
+  parent_hash TEXT NOT NULL,
+  timestamp   INTEGER NOT NULL,
+  processed_at TEXT NOT NULL
+);
+
+-- Raw logs. event_name is NULL when the topic0 matched nothing in the ABI table;
+-- those rows are kept so an unknown event is visible rather than silently dropped.
+CREATE TABLE IF NOT EXISTS chain_events (
+  block_number INTEGER NOT NULL,
+  log_index    INTEGER NOT NULL,
+  block_hash   TEXT NOT NULL,
+  tx_hash      TEXT NOT NULL,
+  tx_index     INTEGER NOT NULL,
+  address      TEXT NOT NULL,
+  contract     TEXT,
+  topic0       TEXT NOT NULL,
+  event_name   TEXT,
+  company_id   TEXT,
+  args         TEXT,
+  removed      INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (block_number, log_index)
+);
+CREATE INDEX IF NOT EXISTS chain_events_topic  ON chain_events(topic0);
+CREATE INDEX IF NOT EXISTS chain_events_company ON chain_events(company_id, block_number);
+
+CREATE TABLE IF NOT EXISTS companies (
+  company_id       TEXT PRIMARY KEY,
+  token_id         TEXT,
+  name             TEXT,
+  controller       TEXT NOT NULL,
+  governance       TEXT,
+  treasury         TEXT,
+  execution_module TEXT,
+  manifest_version INTEGER NOT NULL DEFAULT 1,
+  created_block    INTEGER NOT NULL,
+  created_tx       TEXT NOT NULL,
+  block_hash       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS companies_controller ON companies(controller);
+
+-- One row per control-version change. controlVersion is an epoch, not a counter to quote:
+-- it moves on every appointment, mandate issue, revocation and founder rotation.
+CREATE TABLE IF NOT EXISTS control_versions (
+  company_id   TEXT NOT NULL,
+  version      TEXT NOT NULL,
+  by           TEXT,
+  block_number INTEGER NOT NULL,
+  tx_hash      TEXT NOT NULL,
+  block_hash   TEXT NOT NULL,
+  PRIMARY KEY (company_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS agent_identities (
+  agent_id     TEXT PRIMARY KEY,
+  operator     TEXT NOT NULL,
+  block_number INTEGER NOT NULL,
+  tx_hash      TEXT NOT NULL,
+  block_hash   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS appointments (
+  company_id     TEXT NOT NULL,
+  agent_id       TEXT NOT NULL,
+  execution_key  TEXT NOT NULL,
+  status         TEXT NOT NULL,
+  control_version TEXT,
+  block_number   INTEGER NOT NULL,
+  tx_hash        TEXT NOT NULL,
+  block_hash     TEXT NOT NULL,
+  revoked_block  INTEGER,
+  revoked_tx     TEXT,
+  PRIMARY KEY (company_id, agent_id)
+);
+CREATE INDEX IF NOT EXISTS appointments_key ON appointments(execution_key);
+
+CREATE TABLE IF NOT EXISTS mandates (
+  mandate_id       TEXT PRIMARY KEY,
+  company_id       TEXT NOT NULL,
+  version          TEXT NOT NULL,
+  asset            TEXT NOT NULL,
+  per_tx_cap       TEXT NOT NULL,
+  daily_cap        TEXT NOT NULL,
+  monthly_cap      TEXT NOT NULL,
+  valid_from       TEXT NOT NULL,
+  valid_until      TEXT NOT NULL,
+  status           TEXT NOT NULL,
+  authority_class  TEXT NOT NULL DEFAULT 'none',
+  autonomous_limit TEXT,
+  conditional_limit TEXT,
+  issued_control_version TEXT,
+  superseded_by    TEXT,
+  block_number     INTEGER NOT NULL,
+  tx_hash          TEXT NOT NULL,
+  block_hash       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS mandates_company ON mandates(company_id, block_number);
+
+CREATE TABLE IF NOT EXISTS obligations (
+  obligation_id TEXT PRIMARY KEY,
+  company_id    TEXT NOT NULL,
+  recipient     TEXT NOT NULL,
+  asset         TEXT NOT NULL,
+  amount        TEXT NOT NULL,
+  request_id    TEXT NOT NULL,
+  status        TEXT NOT NULL,
+  created_by    TEXT,
+  category      TEXT,
+  created_block INTEGER NOT NULL,
+  created_tx    TEXT NOT NULL,
+  block_hash    TEXT NOT NULL,
+  settled_block INTEGER,
+  settled_tx    TEXT
+);
+CREATE INDEX IF NOT EXISTS obligations_company ON obligations(company_id, created_block);
+CREATE INDEX IF NOT EXISTS obligations_request ON obligations(company_id, request_id);
+
+-- One row per PaymentSettled. settlement_digest is the EIP-712 digest the module
+-- verified — the key the evidence service is keyed by.
+CREATE TABLE IF NOT EXISTS settlements (
+  settlement_digest TEXT PRIMARY KEY,
+  company_id        TEXT NOT NULL,
+  obligation_id     TEXT NOT NULL,
+  request_id        TEXT NOT NULL,
+  mandate_id        TEXT NOT NULL,
+  mandate_version   TEXT NOT NULL,
+  agent_id          TEXT NOT NULL,
+  recipient         TEXT NOT NULL,
+  asset             TEXT NOT NULL,
+  amount            TEXT NOT NULL,
+  control_version   TEXT NOT NULL,
+  nonce             TEXT NOT NULL,
+  authority_class   TEXT NOT NULL DEFAULT 'human',
+  category          TEXT,
+  block_number      INTEGER NOT NULL,
+  tx_hash           TEXT NOT NULL,
+  block_hash        TEXT NOT NULL,
+  log_index         INTEGER NOT NULL,
+  timestamp         INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS settlements_company ON settlements(company_id, block_number);
+
+-- Spend counters, mirrored from SpendConsumed so the API can show headroom. The contract
+-- remains the only thing that decides whether a payment fits; this is display state.
+CREATE TABLE IF NOT EXISTS spend_counters (
+  company_id   TEXT NOT NULL,
+  asset        TEXT NOT NULL,
+  day_spent    TEXT NOT NULL,
+  month_spent  TEXT NOT NULL,
+  amount       TEXT NOT NULL,
+  block_number INTEGER NOT NULL,
+  tx_hash      TEXT NOT NULL,
+  block_hash   TEXT NOT NULL,
+  PRIMARY KEY (company_id, asset, block_number, tx_hash)
+);
+
+-- Offchain evidence context, stored by the evidence service and keyed by settlement digest.
+-- The onchain Evidence record is the authority for the commitment; this is the document
+-- that must hash to it, and the service refuses to serve a mismatch.
+CREATE TABLE IF NOT EXISTS evidence_contexts (
+  settlement_digest TEXT PRIMARY KEY,
+  context_hash      TEXT NOT NULL,
+  context           TEXT NOT NULL,
+  policy_version    TEXT,
+  source            TEXT NOT NULL,
+  stored_at         TEXT NOT NULL
+);
+`;
+
+export const STATEMENTS = {
+  getMeta: 'SELECT value FROM meta WHERE key = ?',
+  setMeta: 'INSERT INTO meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+} as const;
