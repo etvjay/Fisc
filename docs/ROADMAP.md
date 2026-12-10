@@ -58,6 +58,13 @@ In the order the design brief puts them. Each line names why it is not here.
 | **Fee-on-transfer and blacklist safe accounting** | Correct settlement against tokens that move less than asked | Untested. A fee-on-transfer token would deliver less than the obligation while the counter charges the full amount. |
 | **An independent audit** | Before anyone points this at money that matters | Not done. Tests and an internal review are not an audit. |
 
+## The v3 pass did not ship
+
+A v3 build closing the SPEC domain-model gaps is on `main` and green at 160 tests, but it is not
+deployed: the set costs more gas than this project can obtain on this chain. The eight clauses it would
+have closed remain open, listed in [`V3-ATTEMPT.md`](V3-ATTEMPT.md). The modules described below as built
+and tested are v2's, which is what runs.
+
 ## Known defects, found by testing rather than by users
 
 | Defect | Effect | Fix |
