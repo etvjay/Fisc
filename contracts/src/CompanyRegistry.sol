@@ -44,6 +44,7 @@ contract CompanyRegistry is ICompanyRegistry {
     mapping(uint256 companyId => uint256 version) private _controlVersion;
     mapping(uint256 companyId => bool paused) private _paused;
     mapping(uint256 companyId => CompanyStatus) private _status;
+    mapping(uint256 companyId => uint64 version) private _governanceVersion;
     mapping(uint256 companyId => ICompanyRegistry.ModuleManifest manifest) private _manifestOf;
     mapping(address mutator => bool allowed) public isControlMutator;
 
@@ -55,6 +56,7 @@ contract CompanyRegistry is ICompanyRegistry {
         address executionModule
     );
     event ControlVersionBumped(uint256 indexed companyId, uint256 newVersion, address indexed by);
+    event GovernanceVersionBumped(uint256 indexed companyId, uint64 version, address indexed by);
     event ManifestAttached(uint256 indexed companyId, uint256 manifestVersion, address treasury, address executionModule);
     event ControlMutatorSet(address indexed mutator, bool allowed);
     event GovernanceSet(address indexed governance);
@@ -104,6 +106,7 @@ contract CompanyRegistry is ICompanyRegistry {
         _tokenIdOf[companyId] = tokenId;
         _controllerOf[companyId] = controller;
         _controlVersion[companyId] = 1;
+        _governanceVersion[companyId] = 1;
         _status[companyId] = CompanyStatus.Created;
 
         emit CompanyRegistered(companyId, tokenId, controller, address(0), address(0));
@@ -139,6 +142,18 @@ contract CompanyRegistry is ICompanyRegistry {
     function bumpControlVersion(uint256 companyId) external returns (uint256 newVersion) {
         if (!isControlMutator[msg.sender]) revert NotAuthorizedMutator();
         return _bump(companyId);
+    }
+
+    /// @notice Advance the governance-rule-set version of a company. Only registered mutators.
+    /// @dev Separate from the control epoch on purpose. The epoch is "who may spend", and a change to
+    ///      it must stale every signed approval. This is "what the rules are" — a rotation delay, a
+    ///      controller topology — and a rule change does not move authority, so bumping the epoch
+    ///      here would invalidate approvals for a reason that does not affect them.
+    function bumpGovernanceVersion(uint256 companyId) external returns (uint64 newVersion) {
+        if (!isControlMutator[msg.sender]) revert NotAuthorizedMutator();
+        if (_tokenIdOf[companyId] == 0) revert UnknownCompany(companyId);
+        newVersion = ++_governanceVersion[companyId];
+        emit GovernanceVersionBumped(companyId, newVersion, msg.sender);
     }
 
     /// @notice Stop all settlement for a company. Controller only. FR-07 step 1.
@@ -245,6 +260,12 @@ contract CompanyRegistry is ICompanyRegistry {
 
     function controlVersion(uint256 companyId) external view returns (uint256) {
         return _controlVersion[companyId];
+    }
+
+    /// @notice The governance rule-set version in force for a company. Starts at 1 and moves when the
+    ///         rules change: a rotation delay, or a change of controller topology.
+    function governanceVersion(uint256 companyId) external view returns (uint64) {
+        return _governanceVersion[companyId];
     }
 
     function isPaused(uint256 companyId) external view returns (bool) {

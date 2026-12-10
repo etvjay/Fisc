@@ -6,14 +6,25 @@ import {ICompanyGovernance} from "./interfaces/ICompanyGovernance.sol";
 
 /// @title FounderGovernance
 /// @notice Single-founder topology of ICompanyGovernance for this slice.
-/// @dev Two-step founder rotation. The founder proposes a nominee; nothing moves until the nominee
-///      accepts. Acceptance is the only transition that changes authority, and it advances the
-///      company's control epoch, so every approval signed by the previous founder is stale the
-///      moment the rotation lands. That is what closes v1's "a lost controller key bricks the
-///      treasury" gap without introducing a window in which two addresses both govern.
+/// @dev Founder rotation is three gates, not two: the founder proposes, the proposal must mature for
+///      `proposeDelay` seconds, and only then may the nominee accept. A mature proposal also expires
+///      after `proposalWindow`, so an acceptance cannot be produced from a proposal signed in a
+///      different world — a founder who has changed their mind, a nominee whose authority was
+///      arranged months ago.
+///
+///      Acceptance is the only transition that changes authority, and it advances the company's
+///      control epoch, so every approval signed by the previous founder is stale the moment the
+///      rotation lands. That is what closes v1's "a lost controller key bricks the treasury" gap
+///      without introducing a window in which two addresses both govern.
 ///
 ///      A proposal deliberately does not bump the epoch. An intent that moved authority would be a
 ///      one-step transfer wearing a two-step name.
+///
+///      The delay is a governance rule, so changing it bumps the registry's governance version and
+///      never the control epoch: the rule changed, authority did not. Each proposal snapshots the
+///      delay and window that were in force when it was made, so shortening the delay afterwards
+///      cannot shorten a live proposal — otherwise the founder could mint an instant transfer by
+///      proposing at the long delay and cutting it before the nominee accepted.
 contract FounderGovernance is ICompanyGovernance {
     error NotFounder(uint256 companyId, address caller);
     error NotPendingFounder(uint256 companyId);
@@ -24,6 +35,36 @@ contract FounderGovernance is ICompanyGovernance {
     error NotDeployer();
     error FactoryAlreadyBound();
     error NomineeIsFounder();
+    error RotationNotYetDue(uint256 companyId, uint256 readyAt);
+    error RotationExpired(uint256 companyId, uint256 expiredAt);
+    error InvalidTimelock(uint256 proposeDelay, uint256 proposalWindow);
+
+    /// @dev A rotation is a control transition; two days is long enough for a founder to notice a
+    ///      proposal they did not make and withdraw it, short enough to be usable during a handover.
+    uint64 public constant DEFAULT_PROPOSE_DELAY = 2 days;
+    /// @dev A week. Long enough that a legitimate handover does not have to be orchestrated to the
+    ///      minute, short enough that a stale nominee cannot accept last quarter's proposal.
+    uint64 public constant DEFAULT_PROPOSAL_WINDOW = 7 days;
+
+    struct Timelock {
+        uint64 proposeDelay;
+        uint64 proposalWindow;
+    }
+
+    struct Proposal {
+        address nominee;
+        uint64 proposedAt;
+        uint64 readyAt;
+        uint64 expiresAt;
+    }
+
+    CompanyRegistry public immutable registry;
+    address public immutable deployer;
+    address public factory;
+
+    mapping(uint256 companyId => address founder) private _founder;
+    mapping(uint256 companyId => Timelock timelock) private _timelock;
+    mapping(uint256 companyId => Proposal proposal) private _proposal;
 
     event FounderTransferProposed(uint256 indexed companyId, address indexed from, address indexed to);
     /// @dev Named and shaped exactly as docs/INTERFACES.md section 1 specifies, because the
@@ -31,13 +72,9 @@ contract FounderGovernance is ICompanyGovernance {
     ///      from `ControlVersionBumped` in the same transaction, so it is not duplicated here.
     event FounderTransferred(uint256 indexed companyId, address indexed from, address indexed to);
     event FounderTransferCancelled(uint256 indexed companyId, address indexed from, address indexed to);
-
-    CompanyRegistry public immutable registry;
-    address public immutable deployer;
-    address public factory;
-
-    mapping(uint256 companyId => address founder) private _founder;
-    mapping(uint256 companyId => address nominee) private _pending;
+    event RotationTimelockSet(
+        uint256 indexed companyId, uint64 proposeDelay, uint64 proposalWindow, uint64 governanceVersion
+    );
 
     constructor(CompanyRegistry registry_) {
         registry = registry_;
@@ -51,12 +88,27 @@ contract FounderGovernance is ICompanyGovernance {
         factory = factory_;
     }
 
-    /// @notice Bind a company's founder. Called once by the factory at creation.
+    /// @notice Bind a company's founder and its default rotation timelock. Called once by the factory.
     function initialize(uint256 companyId, address founder) external {
         if (factory == address(0) || msg.sender != factory) revert NotFactory();
         if (_founder[companyId] != address(0)) revert FounderAlreadySet(companyId);
         if (founder == address(0)) revert ZeroAddress();
         _founder[companyId] = founder;
+        _timelock[companyId] = Timelock({proposeDelay: DEFAULT_PROPOSE_DELAY, proposalWindow: DEFAULT_PROPOSAL_WINDOW});
+    }
+
+    /// @notice Change the rotation timelock for a company. Founder only.
+    /// @dev Binding the new delay here would be a governance change that a nominee's proposal could
+    ///      exploit, so each proposal snapshots its own window at `proposeFounder` time instead.
+    ///      `proposalWindow` must be at least `proposeDelay`, or no proposal could ever mature.
+    function setRotationTimelock(uint256 companyId, uint64 proposeDelay, uint64 proposalWindow) external {
+        address current = _requireFounder(companyId);
+        if (msg.sender != current) revert NotFounder(companyId, msg.sender);
+        if (proposalWindow < proposeDelay) revert InvalidTimelock(proposeDelay, proposalWindow);
+
+        _timelock[companyId] = Timelock({proposeDelay: proposeDelay, proposalWindow: proposalWindow});
+        uint64 version = registry.bumpGovernanceVersion(companyId);
+        emit RotationTimelockSet(companyId, proposeDelay, proposalWindow, version);
     }
 
     /// @notice Propose a founder rotation. Founder only.
@@ -66,7 +118,14 @@ contract FounderGovernance is ICompanyGovernance {
         if (msg.sender != current) revert NotFounder(companyId, msg.sender);
         if (next == current) revert NomineeIsFounder();
 
-        _pending[companyId] = next;
+        Timelock memory lock = _timelock[companyId];
+        uint64 readyAt = uint64(block.timestamp) + lock.proposeDelay;
+        _proposal[companyId] = Proposal({
+            nominee: next,
+            proposedAt: uint64(block.timestamp),
+            readyAt: readyAt,
+            expiresAt: readyAt + lock.proposalWindow
+        });
         emit FounderTransferProposed(companyId, current, next);
     }
 
@@ -74,26 +133,30 @@ contract FounderGovernance is ICompanyGovernance {
     function cancelFounderTransfer(uint256 companyId) external {
         address current = _requireFounder(companyId);
         if (msg.sender != current) revert NotFounder(companyId, msg.sender);
-        address nominee = _pending[companyId];
+        address nominee = _proposal[companyId].nominee;
         if (nominee == address(0)) revert NotPendingFounder(companyId);
 
-        _pending[companyId] = address(0);
+        delete _proposal[companyId];
         emit FounderTransferCancelled(companyId, current, nominee);
     }
 
-    /// @notice Accept a pending rotation. Nominee only. Where authority actually moves.
+    /// @notice Accept a pending rotation, once it has matured and before it expires. Nominee only.
     /// @dev The epoch bump is not decoration: it is the reason an approval signed under the old
-    ///      founder cannot be replayed after control changes hands (SPEC 8, test 16).
+    ///      founder cannot be replayed after control changes hands (SPEC 8, test 16). The governance
+    ///      version moves too, because the controller topology is part of the rule set.
     function acceptFounder(uint256 companyId) external {
-        address nominee = _pending[companyId];
-        if (nominee == address(0) || msg.sender != nominee) revert NotPendingFounder(companyId);
+        Proposal memory p = _proposal[companyId];
+        if (p.nominee == address(0) || msg.sender != p.nominee) revert NotPendingFounder(companyId);
+        if (block.timestamp < p.readyAt) revert RotationNotYetDue(companyId, p.readyAt);
+        if (block.timestamp > p.expiresAt) revert RotationExpired(companyId, p.expiresAt);
 
         address previous = _requireFounder(companyId);
-        _founder[companyId] = nominee;
-        _pending[companyId] = address(0);
+        _founder[companyId] = p.nominee;
+        delete _proposal[companyId];
 
+        registry.bumpGovernanceVersion(companyId);
         registry.bumpControlVersion(companyId);
-        emit FounderTransferred(companyId, previous, nominee);
+        emit FounderTransferred(companyId, previous, p.nominee);
     }
 
     // --------------------------------------------------------------------- views
@@ -107,7 +170,18 @@ contract FounderGovernance is ICompanyGovernance {
     }
 
     function pendingFounderOf(uint256 companyId) external view returns (address) {
-        return _pending[companyId];
+        return _proposal[companyId].nominee;
+    }
+
+    /// @notice The live proposal with the window it was created under, whether or not it has matured
+    ///         or expired. A nominee reads `readyAt`/`expiresAt` from here rather than guessing.
+    function pendingTransferOf(uint256 companyId) external view returns (Proposal memory) {
+        return _proposal[companyId];
+    }
+
+    /// @notice The rotation timelock in force. New proposals use these; live ones keep their own.
+    function timelockOf(uint256 companyId) external view returns (Timelock memory) {
+        return _timelock[companyId];
     }
 
     // --------------------------------------------------------------------- internal

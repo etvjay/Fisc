@@ -31,6 +31,8 @@ contract GovernanceTest is BaseV2 {
 
         vm.prank(controllerA);
         governance.proposeFounder(companyA, controllerB);
+        // The proposal matures for the founder's rotation delay before the nominee may accept.
+        vm.warp(block.timestamp + governance.DEFAULT_PROPOSE_DELAY());
         vm.prank(controllerB);
         governance.acceptFounder(companyA);
 
@@ -120,6 +122,7 @@ contract GovernanceTest is BaseV2 {
     function test_new_founder_governs_every_module() public {
         vm.prank(controllerA);
         governance.proposeFounder(companyA, controllerB);
+        vm.warp(block.timestamp + governance.DEFAULT_PROPOSE_DELAY());
         vm.prank(controllerB);
         governance.acceptFounder(companyA);
 

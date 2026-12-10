@@ -81,7 +81,9 @@ contract EvidenceTest is BaseV2 {
             storageRef: bytes32(0),
             decision: 1,
             authorityClass: 0,
-            recordedAt: 0
+            recordedAt: 0,
+            governanceVersion: 1,
+            agentImplementationVersion: bytes32(0)
         });
 
         vm.prank(attacker);
@@ -114,7 +116,9 @@ contract EvidenceTest is BaseV2 {
             storageRef: bytes32(0),
             decision: 1,
             authorityClass: 2,
-            recordedAt: 0
+            recordedAt: 0,
+            governanceVersion: 1,
+            agentImplementationVersion: bytes32(0)
         });
 
         vm.prank(address(moduleA));
