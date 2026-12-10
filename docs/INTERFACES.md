@@ -110,6 +110,11 @@ function executePayment(
 ) external nonReentrant returns (bytes32 settlementDigest);
 ```
 
+The Human class is strengthened beyond "the controller signs": a payment above `conditionalLimit` also
+requires that the **obligation was proposed by the controller**, so an agent cannot originate a large
+payment at all. The AI may not bring its own exceptional transaction into existence
+(00-CURRENT-BASELINE 6.4). This needs the obligation's proposer on record — see section 4a.
+
 The autonomous path is deliberately narrow. A payment qualifies as autonomous only when **both**:
 
 1. `amount <= mandate.autonomousLimit`, and
@@ -141,6 +146,23 @@ struct PaymentApproval {
 ```
 
 `PaymentSettled` gains `uint8 authorityClass` and `bytes32 category`.
+
+## 3a. `ObligationManager` (changed)
+
+SPEC.md section 4.9 requires `createdBy` on an obligation and SPEC.md section 4.10 requires a category
+so category caps mean something. v1 records neither.
+
+```solidity
+struct Obligation {
+    // ... existing: obligationId, companyId, beneficiary, asset, amount, termsHash,
+    //               status, dueDate, settledAt
+    address createdBy;      // who proposed it; the Human authority class compares this to the controller
+    bytes32 category;       // e.g. keccak256("compensation"), used by category caps
+}
+```
+
+`propose` records `msg.sender` as `createdBy`. `executePayment` passes the obligation's `category` into
+`consume` and requires the approval's `category` to equal it.
 
 ## 4. `ParticipationRegistry` (new, P1)
 
