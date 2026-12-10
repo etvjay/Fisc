@@ -92,8 +92,30 @@ function setCategoryCap(uint256 mandateId, bytes32 category, uint256 cap) extern
 A cap of `0` means "no specific cap"; the per-tx and window caps still apply. New errors:
 `RecipientCapExceeded(recipient, projected, cap)`, `CategoryCapExceeded(category, projected, cap)`.
 
-`consume` takes a `bytes32 category` argument so the execution module can pass the obligation's
-category through.
+`consume` takes one struct rather than positional arguments, so the call stays readable as the gate
+grows. As built:
+
+```solidity
+struct Spend {
+    uint256 companyId;
+    uint256 mandateId;
+    uint256 expectedVersion;
+    address asset;
+    uint256 amount;
+    address recipient;
+    bytes32 category;
+    uint256 timestamp;
+}
+
+/// Charges the caps and returns the authority class the payment was admitted under.
+function consume(Spend calldata s) external returns (AuthorityClass);
+```
+
+**Scoping, as built and deliberately asymmetric.** The *caps* are mandate-scoped, because a mandate's
+terms are what the company agreed to. The *spend counters* are company-scoped per asset, because a
+mandate revision must not reset a running total — keying the counter by mandate id would let a revise
+clear a recipient's accrued spend and route around the cap. That is a cap bypass, and
+`test_limit*` covers it.
 
 ## 3. `ExecutionModule` (changed)
 
@@ -163,6 +185,76 @@ struct Obligation {
 
 `propose` records `msg.sender` as `createdBy`. `executePayment` passes the obligation's `category` into
 `consume` and requires the approval's `category` to equal it.
+
+
+### 3a-ii. Exact event signatures (authoritative)
+
+These are read from `contracts/src/` at the commit that implemented them, and the topic hashes are
+computed from those signatures rather than transcribed. **Correction of record:** an earlier version of
+this section published a `PaymentSettled` with `category` before `authorityClass` and `approvalDigest`
+last. The contracts emit the order below, so this section was wrong and the implementation is right;
+the topics here are the true ones.
+
+```solidity
+event PaymentSettled(
+    uint256 indexed companyId,
+    uint256 indexed obligationId,
+    bytes32 indexed requestId,
+    uint256 mandateId,
+    uint256 mandateVersion,
+    uint256 agentId,
+    address recipient,
+    address asset,
+    uint256 amount,
+    uint8 authorityClass,
+    bytes32 category,
+    uint256 controlVersion,
+    uint256 nonce,
+    bytes32 approvalDigest
+);
+// topic0 0xb70b3d85403e6c826a338df0ca4f210fec1243e7a391b1056008d8ab497bfd96
+
+event PaymentDenied(
+    uint256 indexed companyId,
+    uint256 indexed obligationId,
+    bytes32 indexed requestId,
+    uint8 authorityClass,
+    bytes4 reason,
+    bytes32 approvalDigest
+);
+// topic0 0x22b2a4038e7f8a91f5f6edc3442218ef01b5a1eda6b2b3c606e941c0eafbd987
+
+event EvidenceRecorded(
+    bytes32 indexed settlementDigest,
+    uint256 indexed companyId,
+    uint256 indexed obligationId,
+    uint8 decision,
+    uint8 authorityClass
+);
+// topic0 0x3f1e5f368a194925c97dfefa5ba21ad5e4c025c921ddb188542d41c5bb3e26ca
+
+event FounderTransferProposed(uint256 indexed companyId, address indexed from, address indexed to);
+// topic0 0x2aa542cdf6882d89c2baf89ddd871e5ee77b30d4684d255eabc391e970510dba
+event FounderTransferred(uint256 indexed companyId, address indexed from, address indexed to);
+// topic0 0x164bdebad3f8239f2092a69f6b39fd3bc59b24a3ad7b94534fab4f421efe1456
+event FounderTransferCancelled(uint256 indexed companyId, address indexed from, address indexed to);
+// topic0 0xc6b8d08affe3c409463c674c2f857f793efacf7fad700272968a962d38916303
+```
+
+`EvidenceRecorded` carries only the ids, the decision and the class. The context commitment itself
+(`contextHash`, `policyVersion`, `requestId`, `recordedAt`) is readable with
+`evidenceOf(settlementDigest)` and is not in the log, so an indexer that needs it must make that call
+once per settlement rather than expect it in the event.
+
+**A refusal is two transactions, not one.** The refused payment is a status-0 transaction and emits
+nothing at all. Its evidence is recorded separately: the appointed execution key calls
+`recordDenial(approval, signature)`, a transaction that succeeds, re-derives the refusal onchain, and
+reverts `DenialWouldSucceed` if the payment would actually have settled — so a denial cannot be forged.
+That call writes `PaymentDenied` and the Evidence record.
+
+Two consequences the activity view must not get wrong: a status-0 refusal can exist with **no**
+`PaymentDenied` if the agent never reports it, and a **policy denial decided off chain has nothing
+onchain at all**, because the module can only re-derive the gates it can evaluate on chain.
 
 ## 4. `ParticipationRegistry` (new, P1)
 

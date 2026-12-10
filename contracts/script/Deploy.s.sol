@@ -2,7 +2,9 @@
 pragma solidity ^0.8.24;
 
 import {Script, console2} from "forge-std/Script.sol";
+import {SystemBootstrap} from "../src/libraries/SystemBootstrap.sol";
 import {CompanyFactory} from "../src/CompanyFactory.sol";
+import {SystemBootstrap} from "../src/libraries/SystemBootstrap.sol";
 
 /// @title Deploy
 /// @notice Deploys the shared registry set plus one company. Chain values come from chain.json.
@@ -28,7 +30,7 @@ contract Deploy is Script {
         console2.log("deployer   ", controller);
 
         vm.startBroadcast(deployerKey);
-        CompanyFactory f = new CompanyFactory();
+        CompanyFactory f = SystemBootstrap.deploy();
         (uint256 id, , address t, address m) = f.createCompany("Northstar Labs", controller);
         vm.stopBroadcast();
 

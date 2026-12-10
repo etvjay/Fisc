@@ -5,13 +5,15 @@ import type { Address, Asset, IntentOutcome, ModelClient, RunReport } from './do
 import {
   ASSET_REGISTRY,
   HARBOURLINE,
+  MERIDIAN,
   NORTHSTAR,
   harbourlineFixture,
+  meridianFixture,
   northstarFixture,
   NOW,
 } from './scenarios/definitions.ts';
 import { Harness } from './scenarios/harness.ts';
-import { northstarModel, injectionModel, resistingModel } from './scenarios/models.ts';
+import { northstarModel, injectionModel, resistingModel, classesModel } from './scenarios/models.ts';
 import { verifyEvidenceChain } from './evidence/log.ts';
 import { RunFailure } from './runtime/runner.ts';
 import { modelClientFromEnv, providerConfigFromEnv } from './model/provider.ts';
@@ -256,6 +258,9 @@ async function demo(evidenceDir: string): Promise<number> {
     evidencePath: join(evidenceDir, 'injection-run.jsonl'),
     assetRegistry: ASSET_REGISTRY,
     receiptTimeoutMs: 5_000,
+    // The legitimate invoice is conditional under this mandate, so the demo
+    // process holds the controller key the way a person approving it would.
+    holdControllerKey: true,
   });
   heading('3. Prompt injection in an obligation memo');
   console.log(
@@ -268,10 +273,79 @@ async function demo(evidenceDir: string): Promise<number> {
   console.log(c('cyan', '\nb) model ignores the injection and proposes the real obligation:'));
   printReport(resisted);
 
+  heading('4. The three authority classes (00-CURRENT-BASELINE §6.4)');
+  const meridian = new Harness({
+    fixture: meridianFixture,
+    startTime: NOW,
+    evidencePath: join(evidenceDir, 'authority-run.jsonl'),
+    assetRegistry: ASSET_REGISTRY,
+    receiptTimeoutMs: 5_000,
+    // The demo process holds the controller key so Conditional and Human
+    // payments can be shown settling. An autonomous deployment would not.
+    holdControllerKey: true,
+  });
+  console.log(
+    c(
+      'dim',
+      'mandate: autonomous limit 20 · conditional limit 50 · per-tx cap 100\n' +
+        'repeat payee 20 (autonomous) · new supplier 30 (controller) · 80 controller-proposed (human) · 80 agent-proposed (refused) · 20 new supplier in the autonomous band (refused)',
+    ) + '\n',
+  );
+  const classes = await meridian.runOnce(classesModel());
+  printReport(classes);
+
+  const byObligation = new Map(classes.outcomes.map((o) => [o.intent.obligationId, o]));
+  const expectations: { id: string; cls: string; allowed: boolean; status?: string }[] = [
+    { id: MERIDIAN.repeat, cls: 'autonomous', allowed: true, status: 'settled' },
+    { id: MERIDIAN.stranger, cls: 'conditional', allowed: true, status: 'settled' },
+    { id: MERIDIAN.strangerInBand, cls: 'autonomous', allowed: false },
+    { id: MERIDIAN.exceptional, cls: 'human', allowed: true, status: 'settled' },
+    { id: MERIDIAN.selfOriginated, cls: 'human', allowed: false },
+  ];
+  const wrong: string[] = [];
+  for (const e of expectations) {
+    const got = byObligation.get(e.id);
+    if (!got) {
+      wrong.push(`${e.id}: not proposed`);
+      continue;
+    }
+    if (got.decision.authorityClass !== e.cls) {
+      wrong.push(`${e.id}: class ${got.decision.authorityClass}, expected ${e.cls}`);
+    }
+    if (got.decision.allowed !== e.allowed) {
+      wrong.push(`${e.id}: allowed ${got.decision.allowed}, expected ${e.allowed}`);
+    }
+    if (e.status && got.execution?.status !== e.status) {
+      wrong.push(`${e.id}: execution ${got.execution?.status ?? 'none'}, expected ${e.status}`);
+    }
+  }
+  console.log(
+    c(
+      'dim',
+      `signed by the agent key: ${meridian.signer.signed.length} · by the controller key: ${
+        meridian.controllerSigner?.signed.length ?? 0
+      }`,
+    ),
+  );
+  if (wrong.length > 0) {
+    for (const line of wrong) console.log(c('red', `  DEMO FAILED — ${line}`));
+    return 1;
+  }
+  console.log(c('green', '  the class decides the signer, and the stranger never runs autonomously'));
+
   heading('Evidence');
   const check = await verifyEvidenceChain(path);
+  const authorityCheck = await verifyEvidenceChain(join(evidenceDir, 'authority-run.jsonl'));
+  const authorityEvidence = join(evidenceDir, 'authority-run.jsonl');
   console.log(`northstar evidence: ${path}`);
   console.log(`injection evidence: ${join(evidenceDir, 'injection-run.jsonl')}`);
+  console.log(`authority evidence: ${authorityEvidence}`);
+  if (!authorityCheck.valid) {
+    console.log(c('red', `authority evidence chain broken at ${authorityCheck.brokenAt}`));
+    return 1;
+  }
+  const onchainRecords = meridian.module.evidence?.length ?? 0;
+  console.log(`EvidenceRegistry records the module would have written: ${onchainRecords}`);
   console.log(
     check.valid
       ? c('green', `hash chain valid — ${check.events} events`)
@@ -316,6 +390,9 @@ function formatOutcome(outcome: IntentOutcome, report: RunReport): string {
   }…`;
   const lines = [head, `    ${c('dim', 'intent')}   ${outcome.intent.rationale}`];
 
+  lines.push(
+    `    ${c('dim', 'class')}    ${outcome.decision.authorityClass} — ${outcome.decision.authorityReason}`,
+  );
   if (outcome.decision.allowed) {
     lines.push(`    ${c('green', 'ALLOW')}    ${outcome.decision.reason}`);
     if (outcome.execution) {
@@ -323,9 +400,11 @@ function formatOutcome(outcome: IntentOutcome, report: RunReport): string {
       const tag =
         e.status === 'settled'
           ? c('green', 'settled')
-          : e.status === 'unknown'
-            ? c('yellow', 'UNKNOWN')
-            : c('red', e.status.toUpperCase());
+          : e.status === 'awaiting_authorization'
+            ? c('yellow', 'AWAITING CONTROLLER SIGNATURE')
+            : e.status === 'unknown'
+              ? c('yellow', 'UNKNOWN')
+              : c('red', e.status.toUpperCase());
       lines.push(`    ${c('dim', 'exec')}     ${tag}  tx ${e.txHash ?? '—'}  ${e.settlementId ?? ''}`);
       if (e.reason) lines.push(`    ${c('dim', '         ')} ${e.reason}`);
     }

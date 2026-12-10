@@ -29,6 +29,10 @@ async function withHarness<T>(fn: (h: Harness, dir: string) => Promise<T>): Prom
       evidencePath: join(dir, 'runs.jsonl'),
       assetRegistry: ASSET_REGISTRY,
       receiptTimeoutMs: 5_000,
+      // These suites assert caps and refusals, not the signer; a process that
+      // holds the controller key represents the human approving conditional
+      // payments. The autonomous path is tested on its own in authority.test.ts.
+      holdControllerKey: true,
     });
     return await fn(h, dir);
   } finally {

@@ -2,6 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {Script, console2} from "forge-std/Script.sol";
+import {SystemBootstrap} from "../src/libraries/SystemBootstrap.sol";
 import {CompanyFactory} from "../src/CompanyFactory.sol";
 import {CompanyTreasury} from "../src/CompanyTreasury.sol";
 import {ExecutionModule} from "../src/ExecutionModule.sol";
@@ -39,7 +40,7 @@ contract Northstar is Script {
 
         vm.startBroadcast(c.controllerKey);
 
-        c.factory = new CompanyFactory();
+        c.factory = SystemBootstrap.deploy();
         address moduleAddr;
         (c.companyId,, c.treasury, moduleAddr) = c.factory.createCompany("Northstar Labs", c.controller);
         c.module = ExecutionModule(moduleAddr);
@@ -103,6 +104,7 @@ contract Northstar is Script {
             recipient: c.contractor,
             asset: address(c.usd),
             amount: amount,
+            category: bytes32(0),
             mandateId: c.mandateId,
             mandateVersion: c.factory.mandates().mandateOf(c.mandateId).version,
             nonce: c.nonce,

@@ -61,11 +61,15 @@ contract ModulesTest is BaseTest {
         registry.setManifest(
             companyA,
             ICompanyRegistry.ModuleManifest({
+                governance: attacker,
                 treasury: attacker,
                 executionModule: attacker,
                 obligationManager: attacker,
                 mandateRegistry: attacker,
-                appointmentRegistry: attacker
+                appointmentRegistry: attacker,
+                participationRegistry: attacker,
+                evidenceRegistry: attacker,
+                manifestVersion: 0
             })
         );
     }

@@ -1,0 +1,177 @@
+import { parseAbi, type AbiEvent } from 'viem';
+
+/**
+ * The events this indexer consumes. Two rules:
+ *
+ * 1. Every v1 signature here was read from `contracts/src` (the deployed source), not
+ *    recalled. `test/abi.test.ts` asserts each resulting topic0 equals the topic0 of a
+ *    log actually captured from the live chain, so a typo fails the suite rather than
+ *    silently narrowing the projection.
+ * 2. v2 signatures appear only where `docs/INTERFACES.md` states them exactly. Where the
+ *    document changes a struct without giving the new event signature, the event is
+ *    deliberately absent and the indexer records the raw log as unrecognised instead of
+ *    guessing an ABI. `unrecognized` counts are exposed by `/health`.
+ */
+
+/** v1 — `contracts/src`, deployed on Aevum testnet 44005. */
+export const V1_EVENTS = parseAbi([
+  'event CompanyCreated(uint256 indexed companyId, uint256 indexed tokenId, address indexed controller, address treasury, address executionModule, string name)',
+  'event CompanyRegistered(uint256 indexed companyId, uint256 indexed tokenId, address indexed controller, address treasury, address executionModule)',
+  'event ControlMutatorSet(address indexed mutator, bool allowed)',
+  'event ManifestAttached(uint256 indexed companyId, address treasury, address executionModule)',
+  'event ControlVersionBumped(uint256 indexed companyId, uint256 newVersion, address indexed by)',
+  'event AgentRegistered(uint256 indexed agentId, address indexed operator)',
+  'event OperatorRotated(uint256 indexed agentId, address indexed previousOperator, address indexed newOperator)',
+  'event AgentAppointed(uint256 indexed companyId, uint256 indexed agentId, address indexed executionKey, uint256 controlVersion)',
+  'event AppointmentRevoked(uint256 indexed companyId, uint256 indexed agentId, uint256 controlVersion)',
+  'event MandateIssued(uint256 indexed mandateId, uint256 indexed companyId, uint256 indexed version, address asset, uint256 perTxCap, uint256 dailyCap, uint256 monthlyCap, uint64 validFrom, uint64 validUntil, uint256 controlVersion)',
+  'event MandateRevised(uint256 indexed mandateId, uint256 indexed companyId, uint256 indexed version, uint256 supersededMandateId, uint256 controlVersion)',
+  'event MandatePaused(uint256 indexed mandateId, uint256 indexed companyId, uint256 controlVersion)',
+  'event MandateResumedEvent(uint256 indexed mandateId, uint256 indexed companyId, uint256 controlVersion)',
+  'event MandateRevokedEvent(uint256 indexed mandateId, uint256 indexed companyId, uint256 controlVersion)',
+  'event SpendConsumed(uint256 indexed companyId, address indexed asset, uint256 amount, uint256 daySpent, uint256 monthSpent)',
+  'event ObligationProposed(uint256 indexed obligationId, uint256 indexed companyId, address indexed recipient, address asset, uint256 amount, bytes32 requestId)',
+  'event ObligationApproved(uint256 indexed obligationId, uint256 indexed companyId)',
+  'event ObligationSettled(uint256 indexed obligationId, uint256 indexed companyId, bytes32 indexed requestId, address recipient, address asset, uint256 amount)',
+  'event ObligationCancelled(uint256 indexed obligationId, uint256 indexed companyId)',
+  'event PaymentExecuted(address indexed asset, address indexed recipient, uint256 amount)',
+  'event PaymentSettled(uint256 indexed companyId, uint256 indexed obligationId, bytes32 indexed requestId, uint256 mandateId, uint256 mandateVersion, uint256 agentId, address recipient, address asset, uint256 amount, uint256 controlVersion, uint256 nonce, bytes32 approvalDigest)',
+  // ERC-721 emits on mint. On this system a mint is a company coming into existence, and
+  // after that the token is soulbound, so every Transfer row is a creation record.
+  'event Transfer(address indexed from, address indexed to, uint256 indexed tokenId)',
+  'event Approval(address indexed owner, address indexed approved, uint256 indexed tokenId)',
+]);
+
+/**
+ * v2 — read from `contracts/src` at HEAD 5e104be, and every topic0 below computed with
+ * `toEventSelector` and cross-checked against the values published in the crew brief.
+ * `test/abi.test.ts` pins those four published topic0s so a later edit cannot silently drift
+ * from the number three other threads code against.
+ *
+ * Note which v1 signatures changed, because they are *not* the same event with more fields
+ * at the same selector: `PaymentSettled`, `MandateIssued`, `SpendConsumed` and
+ * `ManifestAttached` all gain arguments, so each has a distinct topic0. Both versions are
+ * registered; which one matches is decided by topic0, never by guesswork.
+ */
+export const V2_EVENTS = parseAbi([
+  // EvidenceRegistry
+  'event EvidenceRecorded(bytes32 indexed settlementDigest, uint256 indexed companyId, uint256 indexed obligationId, uint8 decision, uint8 authorityClass)',
+  // FounderGovernance
+  'event FounderTransferProposed(uint256 indexed companyId, address indexed from, address indexed to)',
+  'event FounderTransferred(uint256 indexed companyId, address indexed from, address indexed to)',
+  'event FounderTransferCancelled(uint256 indexed companyId, address indexed from, address indexed to)',
+  // ExecutionModule
+  'event PaymentSettled(uint256 indexed companyId, uint256 indexed obligationId, bytes32 indexed requestId, uint256 mandateId, uint256 mandateVersion, uint256 agentId, address recipient, address asset, uint256 amount, uint8 authorityClass, bytes32 category, uint256 controlVersion, uint256 nonce, bytes32 approvalDigest)',
+  'event PaymentDenied(uint256 indexed companyId, uint256 indexed obligationId, bytes32 indexed requestId, uint8 authorityClass, bytes4 reason, bytes32 approvalDigest)',
+  'event PolicyVersionSet(uint256 indexed companyId, bytes32 policyVersion)',
+  // MandateRegistry
+  'event MandateIssued(uint256 indexed mandateId, uint256 indexed companyId, uint256 indexed version, address asset, uint256 perTxCap, uint256 dailyCap, uint256 monthlyCap, uint256 autonomousLimit, uint256 conditionalLimit, uint64 validFrom, uint64 validUntil, uint256 controlVersion)',
+  'event RecipientCapSet(uint256 indexed mandateId, address indexed recipient, uint256 cap)',
+  'event CategoryCapSet(uint256 indexed mandateId, bytes32 indexed category, uint256 cap)',
+  'event AssetCapSet(uint256 indexed mandateId, address indexed asset, uint256 cap)',
+  'event SpendConsumed(uint256 indexed companyId, address indexed asset, uint256 amount, address indexed recipient, bytes32 category, uint8 authorityClass, uint256 daySpent, uint256 monthSpent)',
+  // CompanyRegistry
+  'event ManifestAttached(uint256 indexed companyId, uint256 manifestVersion, address treasury, address executionModule)',
+  'event GovernanceSet(address indexed governance)',
+  'event CompanyPauseSet(uint256 indexed companyId, bool paused, uint256 controlVersion)',
+  // ParticipationRegistry
+  'event InstrumentProposed(uint256 indexed instrumentId, uint256 indexed companyId, address indexed participant, uint8 kind, bytes32 termsHash)',
+  'event InstrumentAccepted(uint256 indexed instrumentId, uint256 indexed companyId, address indexed participant)',
+  'event InstrumentActivated(uint256 indexed instrumentId, uint256 indexed companyId)',
+  'event InstrumentSuspended(uint256 indexed instrumentId, uint256 indexed companyId)',
+  'event InstrumentResumed(uint256 indexed instrumentId, uint256 indexed companyId)',
+  'event InstrumentTerminated(uint256 indexed instrumentId, uint256 indexed companyId, uint256 accruedAmount)',
+  'event InstrumentAccrued(uint256 indexed instrumentId, uint256 amount, uint256 accruedAmount)',
+]);
+
+/**
+ * The topic0 values published in the crew brief, computed there from the same source.
+ * Pinned here because three other threads code against them: if this table ever produces a
+ * different number, that is a defect in this file, not a reason to have their threads change.
+ */
+export const PUBLISHED_V2_TOPICS: readonly { readonly name: string; readonly topic0: string }[] = [
+  { name: 'PaymentSettled', topic0: '0xb70b3d85403e6c826a338df0ca4f210fec1243e7a391b1056008d8ab497bfd96' },
+  { name: 'PaymentDenied', topic0: '0x22b2a4038e7f8a91f5f6edc3442218ef01b5a1eda6b2b3c606e941c0eafbd987' },
+  { name: 'EvidenceRecorded', topic0: '0x3f1e5f368a194925c97dfefa5ba21ad5e4c025c921ddb188542d41c5bb3e26ca' },
+  { name: 'FounderTransferred', topic0: '0x164bdebad3f8239f2092a69f6b39fd3bc59b24a3ad7b94534fab4f421efe1456' },
+];
+
+export interface EventDefinition {
+  readonly name: string;
+  readonly abi: AbiEvent;
+  /** Which contract emitted it. Used to reject a log whose address does not match. */
+  readonly contract: string;
+}
+
+function definitions(events: readonly AbiEvent[], contract: string, names: readonly string[]): EventDefinition[] {
+  return names.map((name) => {
+    const found = events.find((e) => e.type === 'event' && e.name === name);
+    if (!found) throw new Error(`event ${name} missing from the ABI table`);
+    return { name, abi: found, contract };
+  });
+}
+
+const V1_LAYOUT: readonly [string, readonly string[]][] = [
+  ['CompanyFactory', ['CompanyCreated']],
+  ['CompanyRegistry', ['CompanyRegistered', 'ManifestAttached', 'ControlVersionBumped', 'ControlMutatorSet']],
+  ['CompanyNFT', ['Transfer', 'Approval']],
+  ['CompanyTreasury', ['PaymentExecuted']],
+  ['ExecutionModule', ['PaymentSettled']],
+  ['AgentIdentity', ['AgentRegistered', 'OperatorRotated']],
+  ['AppointmentRegistry', ['AgentAppointed', 'AppointmentRevoked']],
+  [
+    'MandateRegistry',
+    [
+      'MandateIssued',
+      'MandateRevised',
+      'MandatePaused',
+      'MandateResumedEvent',
+      'MandateRevokedEvent',
+      'SpendConsumed',
+    ],
+  ],
+  [
+    'ObligationManager',
+    ['ObligationProposed', 'ObligationApproved', 'ObligationSettled', 'ObligationCancelled'],
+  ],
+];
+
+const V2_LAYOUT: readonly [string, readonly string[]][] = [
+  ['EvidenceRegistry', ['EvidenceRecorded']],
+  ['CompanyGovernance', ['FounderTransferProposed', 'FounderTransferred', 'FounderTransferCancelled']],
+  ['ExecutionModule', ['PaymentSettled', 'PaymentDenied', 'PolicyVersionSet']],
+  [
+    'MandateRegistry',
+    [
+      'MandateIssued',
+      'RecipientCapSet',
+      'CategoryCapSet',
+      'AssetCapSet',
+      'SpendConsumed',
+    ],
+  ],
+  ['CompanyRegistry', ['ManifestAttached', 'GovernanceSet', 'CompanyPauseSet']],
+  [
+    'ParticipationRegistry',
+    [
+      'InstrumentProposed',
+      'InstrumentAccepted',
+      'InstrumentActivated',
+      'InstrumentSuspended',
+      'InstrumentResumed',
+      'InstrumentTerminated',
+      'InstrumentAccrued',
+    ],
+  ],
+];
+
+export const V1_EVENT_DEFINITIONS: readonly EventDefinition[] = V1_LAYOUT.flatMap(([contract, names]) =>
+  definitions(V1_EVENTS, contract, names),
+);
+
+export const V2_EVENT_DEFINITIONS: readonly EventDefinition[] = V2_LAYOUT.flatMap(([contract, names]) =>
+  definitions(V2_EVENTS, contract, names),
+);
+
+/** Marker used when a log's topic0 matches nothing in the table. */
+export const UNRECOGNIZED = 'unrecognized';

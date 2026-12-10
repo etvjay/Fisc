@@ -90,6 +90,7 @@ contract AcceptanceTest is BaseTest {
             recipient: contractor,
             asset: address(usd),
             amount: 5e6,
+            category: bytes32(0),
             mandateId: mandateB,
             mandateVersion: mandates.mandateOf(mandateB).version,
             nonce: _nextNonce(),
@@ -442,9 +443,9 @@ contract AcceptanceTest is BaseTest {
     // ------------------------------------------------------------- EIP-712 shape
     function test_eip712_typehash_matches_canonical_string() public view {
         bytes32 expected = keccak256(
-            "PaymentApproval(uint256 companyId,uint256 controlVersion,address treasury,bytes32 requestId,"
-            "uint256 obligationId,address recipient,address asset,uint256 amount,uint256 mandateId,"
-            "uint256 mandateVersion,uint256 nonce,uint256 deadline)"
+            "PaymentApproval(uint256 companyId,address treasury,uint256 obligationId,bytes32 requestId,"
+            "address recipient,address asset,uint256 amount,bytes32 category,uint256 mandateId,"
+            "uint256 mandateVersion,uint256 controlVersion,uint256 nonce,uint256 deadline)"
         );
         assertEq(moduleA.PAYMENT_APPROVAL_TYPEHASH(), expected);
     }

@@ -30,6 +30,7 @@ const payment = {
   amount: 15n * 10n ** 6n,
   deadline: NOW + 900,
   controlVersion: 7n,
+  authorityClass: 'autonomous' as const,
 };
 
 const approvalContext = async () => ({ controlVersion: 7n, mandateVersion: 1n, nonce: 1n });
