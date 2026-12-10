@@ -32,7 +32,7 @@ intending it.
 | Northstar scenario, local chain | **Runs end to end.** Treasury 100 → settles 15 → 85, refuses 30 on the per-tx cap, refuses again after revocation. | [Reproduce](#reproduce) |
 | Live Aevum deployment | **Deployed, verified, and exercised.** Nine contracts on Aevum testnet 44005, every one `is_verified: true` with `solc 0.8.24`. A real 1.0 tUSD8 settlement, a real revocation, and **two real refusals** are onchain: `MandateRevoked(1)` and `PerTxCapExceeded(2000000, 1000000)`, both sent by the appointed execution key with a valid controller signature — see [the precise reading](#read-the-refusals-precisely). Two earlier hashes are withdrawn as cap evidence because they reverted at the caller check; that is explained in the same section and must not be confused with the live refusals. | [Deployed addresses](#deployed-addresses) |
 | AI CFO runtime (LLM → policy engine → executor) | **Built and tested** (139 tests, 35 suites). In `cfo-runtime/`. | Component status below |
-| Web console | **Built.** One self-contained page (`web/index.html`) that reads the live chain over JSON-RPC in the browser and runs the policy check client-side. No key, no build. | Component status below |
+| Web console | **Built.** Six screens (`web/`) — overview, people and agents, treasury, obligations, approvals, activity and evidence — reading the live chain over JSON-RPC in the browser. No key, no build, no dependencies. | Component status below |
 
 No address, transaction hash or screenshot in this document is invented. Where a claim rests on a
 test rather than a live transaction, or on nothing at all, the text says which.
@@ -45,7 +45,7 @@ The submission is three packages, all in this repository.
 |---|---|---|
 | `contracts/` | Identity, treasury, appointment, mandate, obligation, settlement | **Tested and deployed.** 89 Forge tests, 8 suites, 5 invariants; nine verified contracts on Aevum testnet 44005. |
 | `cfo-runtime/` | Context builder → LLM intent → **deterministic policy engine** → executor, plus a local HTTP server | **Runs standalone.** Verified on 2026-12-10: `pnpm verify` → **139 tests, 139 pass, 0 fail**, 35 suites; `pnpm demo` reproduces the transcript quoted below with no network, no model key and no chain access. |
-| `web/` | Single self-contained console: treasury, mandate, agent authority, obligations, run CFO, evidence | **Built and committed.** Reads the live chain over JSON-RPC in the browser; `?company=1` shows the revoked exhibit, the default shows company 2. It never holds a key and never signs. |
+| `web/` | Six-screen console: company overview, people and agents, treasury, obligations, approvals, activity and evidence | **Built and committed.** Reads the live chain over JSON-RPC in the browser; `?company=1` shows the revoked exhibit, the default shows company 2. It never holds a key and never signs. See `web/README.md`. |
 
 ---
 

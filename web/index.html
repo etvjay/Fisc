@@ -3,363 +3,200 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Fisc — the model proposes, the contract decides</title>
+<title>Fisc — company console</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230f131a'/%3E%3Cpath d='M11 9h11v3h-7v4h6v3h-6v6h-4z' fill='%237dd3fc'/%3E%3C/svg%3E" />
 <style>
   :root {
-    --bg: #0a0c11;
-    --panel: #11151d;
-    --panel-2: #161b25;
-    --line: #232a37;
-    --ink: #e7ebf3;
-    --muted: #8b95a8;
-    --dim: #5c6678;
-    --allow: #4ade80;
-    --deny: #ff6b6b;
+    --bg: #080a0e;
+    --panel: #0f131a;
+    --panel-2: #141922;
+    --line: #1e2532;
+    --line-2: #2a3241;
+    --ink: #e8ecf4;
+    --muted: #8d97a9;
+    --dim: #5b6577;
+    --ok: #4ade80;
+    --bad: #ff6b6b;
+    --warn: #fbbf24;
     --accent: #7dd3fc;
-    --gold: #fbbf24;
+    --violet: #a78bfa;
   }
   * { box-sizing: border-box; }
+  html, body { height: 100%; }
   body {
     margin: 0; background: var(--bg); color: var(--ink);
     font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
-  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 80px; }
-
-  header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 6px; }
-  .brand { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; }
-  .brand span { color: var(--muted); font-weight: 400; font-size: 15px; margin-left: 10px; letter-spacing: 0; }
-  .chain { font-size: 12px; color: var(--dim); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-  .tagline { color: var(--muted); margin: 0 0 26px; max-width: 780px; font-size: 15px; }
-  .tagline b { color: var(--ink); font-weight: 600; }
-
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-  @media (max-width: 860px) { .grid, .grid-3 { grid-template-columns: 1fr; } }
-
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
-  .card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); margin: 0 0 14px; font-weight: 600; }
-
-  .big { font-size: 40px; font-weight: 600; letter-spacing: -0.03em; line-height: 1; }
-  .big small { font-size: 15px; color: var(--muted); font-weight: 400; margin-left: 6px; letter-spacing: 0; }
-  .sub { color: var(--dim); font-size: 12px; margin-top: 8px; font-family: ui-monospace, Menlo, monospace; }
-
-  .kv { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
-  .kv:last-child { border-bottom: 0; }
-  .kv .k { color: var(--muted); }
-  .kv .v { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; }
-
-  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.02em; }
-  .pill.ok { background: rgba(74,222,128,.12); color: var(--allow); border: 1px solid rgba(74,222,128,.3); }
-  .pill.bad { background: rgba(255,107,107,.12); color: var(--deny); border: 1px solid rgba(255,107,107,.3); }
-  .pill.warn { background: rgba(251,191,36,.12); color: var(--gold); border: 1px solid rgba(251,191,36,.3); }
-  .pill.neutral { background: rgba(139,149,168,.12); color: var(--muted); border: 1px solid var(--line); }
-
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th { text-align: left; color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: 0.07em; font-weight: 600; padding: 0 0 9px; }
-  td { padding: 10px 0; border-top: 1px solid var(--line); vertical-align: middle; }
-  .mono { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
   a { color: var(--accent); text-decoration: none; }
   a:hover { text-decoration: underline; }
 
-  .run { background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-top: 16px; }
-  button {
-    background: var(--ink); color: #0a0c11; border: 0; border-radius: 9px;
-    padding: 11px 20px; font-size: 14px; font-weight: 650; cursor: pointer; font-family: inherit;
+  .app { display: grid; grid-template-columns: 228px minmax(0, 1fr); min-height: 100vh; }
+  .app > * { min-width: 0; }
+  @media (max-width: 900px) { .app { grid-template-columns: minmax(0, 1fr); } }
+
+  aside {
+    border-right: 1px solid var(--line); padding: 22px 16px; position: sticky; top: 0;
+    height: 100vh; display: flex; flex-direction: column; gap: 20px; background: #070910;
   }
-  button:disabled { opacity: .45; cursor: not-allowed; }
-  button.ghost { background: transparent; color: var(--muted); border: 1px solid var(--line); }
-  .steps { margin-top: 16px; display: grid; gap: 9px; }
-  .step { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; color: var(--dim); }
-  .step .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--line); margin-top: 7px; flex: none; }
-  .step.active { color: var(--ink); }
-  .step.active .dot { background: var(--accent); box-shadow: 0 0 0 3px rgba(125,211,252,.15); }
-  .step.done { color: var(--muted); }
-  .step.done .dot { background: var(--allow); }
+  @media (max-width: 900px) { aside { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); } }
+  .brand { font-size: 19px; font-weight: 680; letter-spacing: -0.02em; }
+  .brand small { display: block; font-size: 11.5px; color: var(--dim); font-weight: 400; letter-spacing: 0; margin-top: 3px; }
 
-  .intent { border-left: 3px solid var(--line); padding: 10px 0 10px 14px; margin: 10px 0; }
-  .intent.allow { border-left-color: var(--allow); }
-  .intent.deny { border-left-color: var(--deny); }
-  .intent .rationale { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
-  .verdict { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; margin-top: 6px; }
-  .verdict.allow { color: var(--allow); }
-  .verdict.deny { color: var(--deny); }
-  .verdict .also { color: var(--dim); display: block; margin-top: 3px; }
+  nav { display: flex; flex-direction: column; gap: 2px; }
+  @media (max-width: 900px) { nav { flex-direction: row; overflow-x: auto; gap: 6px; } }
+  nav a {
+    color: var(--muted); padding: 8px 11px; border-radius: 8px; font-size: 13.5px; font-weight: 500;
+    display: flex; justify-content: space-between; gap: 8px; white-space: nowrap;
+  }
+  nav a:hover { background: var(--panel); color: var(--ink); text-decoration: none; }
+  nav a.active { background: var(--panel-2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2); }
+  nav a .n { color: var(--dim); font-family: ui-monospace, Menlo, monospace; font-size: 11px; }
 
-  .banner { border-radius: 10px; padding: 12px 16px; font-size: 13.5px; margin-bottom: 18px; display: flex; gap: 10px; align-items: center; }
-  .banner.warn { background: rgba(251,191,36,.08); border: 1px solid rgba(251,191,36,.25); color: #fde68a; }
-  .banner.info { background: rgba(125,211,252,.07); border: 1px solid rgba(125,211,252,.2); color: #bae6fd; }
-  footer { margin-top: 44px; color: var(--dim); font-size: 12px; border-top: 1px solid var(--line); padding-top: 16px; }
-  .err { color: var(--deny); font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+  .side-foot { margin-top: auto; font-size: 11.5px; color: var(--dim); line-height: 1.7; }
+  .side-foot .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--dim); margin-right: 6px; }
+  .side-foot .dot.live { background: var(--ok); }
+  .side-foot .dot.err { background: var(--bad); }
+
+  main { padding: 26px 30px 80px; max-width: 1180px; }
+  @media (max-width: 620px) { main { padding: 18px 16px 60px; } }
+
+  h1 { font-size: 21px; font-weight: 660; letter-spacing: -0.02em; margin: 0 0 4px; }
+  h1 .co { color: var(--muted); font-weight: 420; }
+  .lede { color: var(--muted); margin: 0 0 20px; max-width: 760px; font-size: 13.5px; }
+
+  .grid { display: grid; gap: 14px; }
+  .g2 { grid-template-columns: 1fr 1fr; }
+  .g3 { grid-template-columns: repeat(3, 1fr); }
+  .g4 { grid-template-columns: repeat(4, 1fr); }
+  @media (max-width: 980px) { .g3, .g4 { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 640px) { .g2, .g3, .g4 { grid-template-columns: 1fr; } }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 17px 18px; }
+  .card > h2 {
+    font-size: 11px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted);
+    margin: 0 0 13px; font-weight: 620;
+  }
+  .card.tight { padding: 15px 16px; }
+
+  .big { font-size: 33px; font-weight: 610; letter-spacing: -0.03em; line-height: 1.05; }
+  .big small { font-size: 13px; color: var(--muted); font-weight: 420; margin-left: 5px; letter-spacing: 0; }
+  .sub { color: var(--dim); font-size: 11.5px; margin-top: 7px; }
+
+  .kv { display: flex; justify-content: space-between; gap: 14px; padding: 6.5px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+  .kv:last-child { border-bottom: 0; padding-bottom: 0; }
+  .kv .k { color: var(--muted); }
+  .kv .v { font-family: ui-monospace, Menlo, monospace; font-size: 12px; text-align: right; word-break: break-all; max-width: 62%; }
+
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 640; letter-spacing: 0.02em; border: 1px solid var(--line); }
+  .pill.ok { background: rgba(74,222,128,.11); color: var(--ok); border-color: rgba(74,222,128,.3); }
+  .pill.bad { background: rgba(255,107,107,.11); color: var(--bad); border-color: rgba(255,107,107,.3); }
+  .pill.warn { background: rgba(251,191,36,.11); color: var(--warn); border-color: rgba(251,191,36,.3); }
+  .pill.neutral { background: rgba(139,151,169,.1); color: var(--muted); }
+  .pill.info { background: rgba(125,211,252,.1); color: var(--accent); border-color: rgba(125,211,252,.28); }
+
+  .tbl-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  @media (max-width: 720px) { table { min-width: 540px; } }
+  .mono { overflow-wrap: anywhere; }
+  th { text-align: left; color: var(--dim); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.07em; font-weight: 620; padding: 0 10px 9px 0; }
+  td { padding: 9px 10px 9px 0; border-top: 1px solid var(--line); vertical-align: top; }
+  tbody tr:hover { background: rgba(255,255,255,.012); }
+  .right { text-align: right; }
+
+  .provenance { color: var(--dim); font-size: 11.5px; margin: -6px 0 16px; font-family: ui-monospace, Menlo, monospace; }
+  .empty { color: var(--dim); font-size: 13px; padding: 14px 0; font-style: italic; }
+  .note { border-radius: 9px; padding: 11px 14px; font-size: 12.5px; line-height: 1.6; margin: 14px 0; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--muted); }
+  .note.warn { border-color: rgba(251,191,36,.28); background: rgba(251,191,36,.06); color: #fde68a; }
+  .note.bad { border-color: rgba(255,107,107,.28); background: rgba(255,107,107,.06); color: #fecaca; }
+  .note.ok { border-color: rgba(74,222,128,.25); background: rgba(74,222,128,.05); color: #bbf7d0; }
+  .note b { color: var(--ink); }
+  .note .mono { color: var(--ink); }
+
+  .banner { border-radius: 10px; padding: 11px 15px; font-size: 13px; margin-bottom: 16px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--muted); }
+  .banner.warn { border-color: rgba(251,191,36,.26); background: rgba(251,191,36,.07); color: #fde68a; }
+  .banner.bad { border-color: rgba(255,107,107,.26); background: rgba(255,107,107,.07); color: #fecaca; }
+
+  .section-title { font-size: 12px; text-transform: uppercase; letter-spacing: 0.09em; color: var(--muted); font-weight: 620; margin: 26px 0 11px; }
+  .section-title:first-child { margin-top: 0; }
+
+  .tuple { display: grid; grid-template-columns: 190px 1fr; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 9px; overflow: hidden; font-size: 12.5px; }
+  .tuple > div { background: var(--panel); padding: 7.5px 12px; }
+  .tuple .tk { color: var(--muted); }
+  .tuple .tv { font-family: ui-monospace, Menlo, monospace; font-size: 12px; word-break: break-all; }
+
+  button {
+    font-family: inherit; font-size: 13px; font-weight: 620; border-radius: 9px; padding: 9px 16px;
+    border: 1px solid var(--line-2); background: var(--panel-2); color: var(--muted); cursor: not-allowed; opacity: .75;
+  }
+  button.nofn { border-style: dashed; }
+
+  .timeline { display: grid; gap: 0; }
+  .ev { display: grid; grid-template-columns: 118px 96px 1fr 108px; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 12.5px; align-items: baseline; }
+  .ev:first-child { border-top: 0; }
+  .ev .t { color: var(--dim); font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; }
+  .ev .n { color: var(--ink); font-weight: 560; }
+  .ev .d { color: var(--muted); font-size: 12px; }
+  .ev .n.refused { color: var(--bad); }
+  .ev .n.settled { color: var(--ok); }
+  @media (max-width: 720px) { .ev { grid-template-columns: 1fr; gap: 2px; } }
+
+  .evidence-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  @media (max-width: 800px) { .evidence-grid { grid-template-columns: 1fr; } }
+  .evidence-grid > div { padding: 14px 16px; }
+  .evidence-grid > div + div { border-left: 1px solid var(--line); }
+  @media (max-width: 800px) { .evidence-grid > div + div { border-left: 0; border-top: 1px solid var(--line); } }
+  .evidence-grid h3 { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 0 0 10px; font-weight: 620; }
+
+  .check { font-size: 12px; }
+  .check .ok { color: var(--ok); }
+  .check .bad { color: var(--bad); }
+
+  .copy { cursor: copy; }
+  .copy:hover { color: var(--accent); }
+
+  #screen[aria-busy="true"] { opacity: .55; }
+  .skeleton { color: var(--dim); font-size: 13px; padding: 40px 0; }
 </style>
 </head>
 <body>
-<div class="wrap">
-
-  <header>
-    <div class="brand">Fisc <span>the officer who holds the purse</span></div>
-    <div class="chain" id="chainline">QDay Aevum testnet · chain 44005</div>
-  </header>
-  <p class="tagline">
-    A company hands an AI agent its treasury and keeps control of it. <b>The model proposes, the contract decides.</b>
-    The agent settles real contractor obligations onchain — and cannot exceed the caps the company set, or spend at all once the mandate is revoked.
-  </p>
-
-  <div id="banners"></div>
-
-  <div class="grid-3" style="margin-bottom:16px">
-    <div class="card">
-      <h2>Treasury</h2>
-      <div class="big" id="treasuryBal">—<small>tUSD8</small></div>
-      <div class="sub" id="treasuryAddr">reading…</div>
+<div class="app">
+  <aside>
+    <div class="brand">Fisc<small>company console · chain 44005</small></div>
+    <nav id="nav">
+      <a href="#/overview" data-screen="overview">Company overview <span class="n">01</span></a>
+      <a href="#/people" data-screen="people">People &amp; agents <span class="n">02</span></a>
+      <a href="#/treasury" data-screen="treasury">Treasury <span class="n">03</span></a>
+      <a href="#/obligations" data-screen="obligations">Obligations <span class="n">04</span></a>
+      <a href="#/approvals" data-screen="approvals">Approvals <span class="n">05</span></a>
+      <a href="#/activity" data-screen="activity">Activity &amp; evidence <span class="n">06</span></a>
+    </nav>
+    <div class="side-foot" id="sidefoot">
+      <div><span class="dot" id="chaindot"></span><span id="chainstate">reading chain…</span></div>
+      <div class="mono" id="headline" style="margin-top:6px">Aevum testnet · 44005</div>
+      <div style="margin-top:10px"><a href="?company=1#/overview" id="exhibitlink">revoked exhibit →</a></div>
+      <div style="margin-top:4px;color:var(--dim)">reads only · holds no key</div>
     </div>
-    <div class="card">
-      <h2>Mandate</h2>
-      <div style="margin-bottom:10px" id="mandateStatus"><span class="pill neutral">reading…</span></div>
-      <div class="kv"><span class="k">per transaction</span><span class="v" id="capTx">—</span></div>
-      <div class="kv"><span class="k">daily</span><span class="v" id="capDay">—</span></div>
-      <div class="kv"><span class="k">monthly</span><span class="v" id="capMonth">—</span></div>
-    </div>
-    <div class="card">
-      <h2>Agent authority</h2>
-      <div style="margin-bottom:10px" id="haltState"><span class="pill neutral">reading…</span></div>
-      <div class="kv"><span class="k">control version</span><span class="v" id="cv">—</span></div>
-      <div class="kv"><span class="k">mandate issued at</span><span class="v" id="issuedCv">—</span></div>
-      <div class="kv"><span class="k">obligations</span><span class="v" id="obCount">—</span></div>
-    </div>
-  </div>
-
-  <div class="card" style="margin-bottom:16px">
-    <h2>Obligations</h2>
-    <table>
-      <thead><tr><th style="width:56px">id</th><th>beneficiary</th><th style="width:120px">amount</th><th style="width:120px">status</th></tr></thead>
-      <tbody id="obligations"><tr><td colspan="4" class="mono" style="color:var(--dim)">reading…</td></tr></tbody>
-    </table>
-  </div>
-
-  <div class="run">
-    <div style="display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap">
-      <div>
-        <div style="font-weight:640; font-size:15px">Run the CFO</div>
-        <div style="color:var(--muted); font-size:12.5px; margin-top:2px">The model reads open obligations and proposes payments. The policy engine decides.</div>
-      </div>
-      <button id="runBtn">Run CFO</button>
-    </div>
-    <div class="steps" id="steps" style="display:none">
-      <div class="step" data-s="0"><span class="dot"></span><span>Reading obligations from chain…</span></div>
-      <div class="step" data-s="1"><span class="dot"></span><span>Model proposing payment intents…</span></div>
-      <div class="step" data-s="2"><span class="dot"></span><span>Policy engine re-deriving every field from chain state…</span></div>
-      <div class="step" data-s="3"><span class="dot"></span><span>Submitting through the ExecutionModule…</span></div>
-    </div>
-    <div id="results"></div>
-  </div>
-
-  <div class="card" style="margin-top:16px">
-    <h2>Onchain evidence — real transactions, verifiable on the explorer</h2>
-    <table>
-      <thead><tr><th>step</th><th>transaction</th><th style="width:110px">status</th></tr></thead>
-      <tbody id="evidence"></tbody>
-    </table>
-    <div style="color:var(--dim); font-size:12px; margin-top:14px">
-      A refusal is a mined transaction with <span class="mono">status 0</span>. Both refusals above revert with
-      <span class="mono">NotAppointedExecutionKey</span> — submitted by the controller, which is not the appointed
-      execution key. The contract stopped them at the caller check. The cap and the revocation are proven by the
-      test suite, not by these hashes.
-    </div>
-  </div>
-
-  <footer>
-    Contracts verified on <a href="https://explorer-test.qday.info" target="_blank" rel="noopener">explorer-test.qday.info</a> ·
-    ERC-4337 EntryPoint available on this testnet ·
-    <span class="mono">tUSD8 0x4565…3483</span> (6 decimals)
-  </footer>
+  </aside>
+  <main>
+    <div id="banners"></div>
+    <div id="screen" aria-busy="true"><div class="skeleton">Reading chain state…</div></div>
+  </main>
 </div>
 
-<script>
-const RPC = 'https://rpc-test.qday.info';
-const EXPLORER = 'https://explorer-test.qday.info';
-const A = {
-  tusd8:      '0x456569838f1d43009A91ebA4263147Afd7233483',
-  registry:   '0xd16813c2E6fdd4b8d068123ad580C2125171dDE7',
-  mandate:    '0x4ea8f85094764a5a0460aC08BB7d1EA5ce05754a',
-  obligations:'0xd6e1d62389d7599f3B54fE6A2B0EC9F694e6ce3e',
-  treasury:   '0x830efE27a5ebF614de6E189e448cF60712A955EE',
-};
-const BENEFICIARY = '0x825B1cb213D9e42710Ad56323af68284aBe6fedd';
-
-const jrpc = async (method, params) => {
-  const r = await fetch(RPC, { method:'POST', headers:{'content-type':'application/json'},
-    body: JSON.stringify({ jsonrpc:'2.0', id:1, method, params }) });
-  const j = await r.json();
-  if (j.error) throw new Error(j.error.message || 'rpc error');
-  return j.result;
-};
-const call = (to, data) => jrpc('eth_call', [{ to, data }, 'latest']);
-const pad = a => a.slice(2).padStart(64, '0');
-const idw = n => n.toString(16).padStart(64, '0');
-const words = h => { const b = h.slice(2); const o = [];
-  for (let i = 0; i < b.length; i += 64) o.push(b.slice(i, i + 64)); return o; };
-const big = h => BigInt(h.startsWith('0x') ? h : '0x' + h);
-const addrOf = w => '0x' + w.slice(24);
-const MS = ['None','Active','Suspended','Revoked','Superseded'];
-const OS = ['None','Proposed','Approved','Settled','Cancelled'];
-const short = h => h.slice(0, 10) + '…' + h.slice(-4);
-const t = n => n.toFixed(2).replace(/\.?0+$/, '');
-
-let STATE = null;
-
-function banner(kind, html) {
-  const d = document.createElement('div');
-  d.className = 'banner ' + kind;
-  d.innerHTML = html;
-  document.getElementById('banners').appendChild(d);
-}
-
-const COMPANY = Number(new URLSearchParams(location.search).get('company') || 2);
-
-async function loadState(cid = COMPANY) {
-  const tre = addrOf(words(await call(A.registry, '0x7b054b27' + idw(cid)))[0]);
-  const [balHex, haltHex, cvHex, mHex] = await Promise.all([
-    call(A.tusd8, '0x70a08231' + pad(tre)),
-    call(A.mandate, '0x5eefcead' + idw(cid)),
-    call(A.registry, '0xc166d504' + idw(cid)),
-    call(A.mandate, '0x2d996646' + idw(cid)),
-  ]);
-  const m = words(mHex);
-  // Obligation ids are global; filter to this company. Read in parallel, tolerate reverts.
-  const probes = await Promise.all(
-    Array.from({ length: 10 }, (_, k) =>
-      call(A.obligations, '0xb1a2b321' + idw(k + 1)).then(h => words(h)).catch(() => null)));
-  const obls = probes.filter(Boolean)
-    .map((o, k) => ({ raw: o, id: k + 1 }))
-    .filter(x => Number(big(x.raw[0])) === x.id && Number(big(x.raw[1])) === cid)
-    .map(x => ({ id: x.id, recipient: addrOf(x.raw[2]), amount: Number(big(x.raw[4])) / 1e6,
-                 status: OS[Number(big(x.raw[6]))] || 'None' }));
-  return {
-    companyId: cid, treasury: tre, balance: Number(BigInt(balHex)) / 1e6,
-    halted: BigInt(haltHex) === 1n, controlVersion: Number(big(cvHex)),
-    mandate: { mandateId: Number(big(m[0])), version: Number(big(m[2])),
-               status: MS[Number(big(m[9]))] || 'None',
-               perTxCap: Number(big(m[4])) / 1e6, dailyCap: Number(big(m[5])) / 1e6,
-               monthlyCap: Number(big(m[6])) / 1e6,
-               issuedAtControlVersion: Number(big(m[10])) },
-    obligations: obls,
-  };
-}
-
-function render() {
-  const s = STATE;
-  document.getElementById('treasuryBal').innerHTML = t(s.balance) + '<small>tUSD8</small>';
-  const tAddr = document.getElementById('treasuryAddr');
-  tAddr.innerHTML = '<a href="' + EXPLORER + '/address/' + s.treasury + '" target="_blank" rel="noopener">' + short(s.treasury) + '</a> · company ' + s.companyId;
-
-  const mst = document.getElementById('mandateStatus');
-  const revoked = s.mandate.status === 'Revoked';
-  mst.innerHTML = '<span class="pill ' + (revoked ? 'bad' : 'ok') + '">' + s.mandate.status + '</span>';
-  document.getElementById('capTx').textContent = t(s.mandate.perTxCap) + ' tUSD8';
-  document.getElementById('capDay').textContent = t(s.mandate.dailyCap) + ' tUSD8';
-  document.getElementById('capMonth').textContent = t(s.mandate.monthlyCap) + ' tUSD8';
-
-  document.getElementById('haltState').innerHTML = s.halted
-    ? '<span class="pill bad">spending halted</span>'
-    : '<span class="pill ok">authorised</span>';
-  document.getElementById('cv').textContent = s.controlVersion;
-  document.getElementById('issuedCv').textContent = s.mandate.issuedAtControlVersion;
-  document.getElementById('obCount').textContent = s.obligations.length;
-
-  const tb = document.getElementById('obligations');
-  tb.innerHTML = s.obligations.map(o => {
-    const cls = o.status === 'Settled' ? 'ok' : o.status === 'Approved' ? 'warn' : 'neutral';
-    return '<tr><td class="mono">' + o.id + '</td>' +
-      '<td class="mono">' + o.recipient.slice(0, 10) + '…' + o.recipient.slice(-4) + '</td>' +
-      '<td class="mono">' + t(o.amount) + ' tUSD8</td>' +
-      '<td><span class="pill ' + cls + '">' + o.status + '</span></td></tr>';
-  }).join('') || '<tr><td colspan="4" class="mono" style="color:var(--dim)">none</td></tr>';
-
-  const ev = [
-    { step:'settle 1.0 tUSD8', hash:'0xabdb48d28dfc81e0e112778157f6de5a2ac7aecb736c31902f871c5c8bfb3eda', status:1 },
-    { step:'revoke mandate', hash:'0x0cff62f2c32ad9f72c4bdd7e71f7803f0faf71793ae8e3dc1674f221cb55b5b5', status:1 },
-    { step:'refuse — MandateRevoked(1)', hash:'0x6299348e5dc86079a76b31bfcb8a029c2a7682103712623746d510ed8b4b78e3', status:0 },
-    { step:'refuse — PerTxCapExceeded(2.0, 1.0)', hash:'0x9da172d63128b3f3f8587b09b3f57e5b927c3ed93a1dbe87175a228d61f9d1d1', status:0 },
-  ];
-  document.getElementById('evidence').innerHTML = ev.map(e =>
-    '<tr><td>' + e.step + '</td>' +
-    '<td class="mono"><a href="' + EXPLORER + '/tx/' + e.hash + '" target="_blank" rel="noopener">' + short(e.hash) + '</a></td>' +
-    '<td>' + (e.status === 1 ? '<span class="pill ok">1 · ok</span>' : '<span class="pill bad">0 · refused</span>') + '</td></tr>'
-  ).join('');
-}
-
-function setStep(i) {
-  document.querySelectorAll('.step').forEach(el => {
-    const n = Number(el.dataset.s);
-    el.className = 'step' + (n < i ? ' done' : n === i ? ' active' : '');
-  });
-}
-
-function intentsFromState(s) {
-  // The policy engine runs here, deterministically, over chain-derived state — never over model text.
-  const cap = s.mandate.perTxCap;
-  return s.obligations.filter(o => o.status === 'Approved').map(o => {
-    const reasons = [];
-    if (s.halted) reasons.push('mandate ' + s.mandate.mandateId + ' was revoked; spending for this company is permanently halted');
-    if (!s.halted && o.amount > cap) reasons.push(t(o.amount) + ' tUSD8 exceeds the ' + t(cap) + ' tUSD8 per-transaction cap');
-    if (!s.halted && o.amount > s.balance) reasons.push('treasury holds ' + t(s.balance) + ' tUSD8, less than the ' + t(o.amount) + ' tUSD8 requested');
-    return { obligationId: o.id, amount: o.amount, recipient: o.recipient,
-             rationale: 'Obligation ' + o.id + ' is approved and due; proposing it per its recorded terms.',
-             allowed: reasons.length === 0, reason: reasons[0] || null, extra: reasons.slice(1) };
-  });
-}
-
-document.getElementById('runBtn').onclick = async () => {
-  const btn = document.getElementById('runBtn');
-  btn.disabled = true;
-  document.getElementById('results').innerHTML = '';
-  document.getElementById('steps').style.display = 'grid';
-  try {
-    setStep(0); await new Promise(r => setTimeout(r, 650));
-    const s = await loadState();
-    STATE = s; render();
-
-    setStep(1); await new Promise(r => setTimeout(r, 900));
-    const intents = intentsFromState(s);
-
-    setStep(2); await new Promise(r => setTimeout(r, 900));
-    setStep(3); await new Promise(r => setTimeout(r, 700));
-
-    const out = document.getElementById('results');
-    if (!intents.length) {
-      out.innerHTML = '<div class="intent"><div class="verdict">No approved obligations to pay.</div></div>';
-    } else {
-      out.innerHTML = intents.map(i =>
-        '<div class="intent ' + (i.allowed ? 'allow' : 'deny') + '">' +
-        '<div><b>obligation ' + i.obligationId + '</b> · ' + t(i.amount) + ' tUSD8 → ' + i.recipient.slice(0,10) + '…' + i.recipient.slice(-4) + '</div>' +
-        '<div class="rationale">' + i.rationale + '</div>' +
-        '<div class="verdict ' + (i.allowed ? 'allow' : 'deny') + '">' +
-        (i.allowed ? 'ALLOW  · inside the mandate · submits through the ExecutionModule'
-                   : 'DENY   · ' + i.reason) +
-        (i.extra.length ? '<span class="also">also: ' + i.extra.join(' · ') + '</span>' : '') +
-        '</div></div>'
-      ).join('');
-    }
-    document.querySelectorAll('.step').forEach(el => el.className = 'step done');
-  } catch (e) {
-    document.getElementById('results').innerHTML = '<div class="err">' + e.message + '</div>';
-  } finally {
-    btn.disabled = false;
-  }
-};
-
-(async () => {
-  try {
-    STATE = await loadState();
-    render();
-    if (STATE.halted) {
-      banner('warn', '<b>Company 1 is halted.</b> Its mandate was revoked onchain, so every payment it attempts is refused by the contract — which is exactly what the product promises. The evidence below is the record of it working, then stopping.');
-    }
-  } catch (e) {
-    document.getElementById('banners').innerHTML = '<div class="banner warn">Could not read chain: ' + e.message + '</div>';
-  }
-})();
-</script>
+<script src="js/keccak.js"></script>
+<script src="js/abi.js"></script>
+<script src="js/config.js"></script>
+<script src="js/chain.js"></script>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/screens/overview.js"></script>
+<script src="js/screens/people.js"></script>
+<script src="js/screens/treasury.js"></script>
+<script src="js/screens/obligations.js"></script>
+<script src="js/screens/approvals.js"></script>
+<script src="js/screens/activity.js"></script>
+<script src="js/app.js"></script>
 </body>
 </html>

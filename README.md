@@ -14,7 +14,7 @@ only what survives both gates.
 
 **Chain:** QDay Aevum testnet, `44005`
 **Settling in:** `tUSD8`, 6 decimals, [`0x4565…3483`](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483)
-**Console:** [`web/index.html`](web/index.html) — reads the live chain in your browser, no build, no key
+**Console:** [`web/`](web/index.html) — six screens reading the live chain in your browser, no build, no key
 **Video:** [`docs/fisc-demo.mp4`](docs/fisc-demo.mp4) — 19 s, the live console against Aevum testnet
 **Full write-up:** [`docs/README.md`](docs/README.md)
 
@@ -442,7 +442,9 @@ cfo-runtime/               TypeScript — context → LLM intents → policy eng
     server/                a local HTTP surface for the console
   test/                    139 tests: policy, injection, daily caps, fencing, replay, adapter, server
 web/
-  index.html               the whole console: one self-contained page, reads Aevum in-browser
+  index.html               the console shell: sidebar, six routes, both themes of chrome
+  js/                      keccak, ABI coder, config, chain reads, API adapter, formatting
+  js/screens/              one file per MVP screen
 ```
 
 ## Run it
