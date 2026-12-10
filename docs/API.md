@@ -6,6 +6,11 @@ Eight endpoints and `/health`, per `docs/INTERFACES.md` section 8. Read-only exc
 `POST /companies/:id/run`, which does not decide anything: it forwards to the CFO runtime, which
 proposes; the policy engine and the contract decide.
 
+This HTTP API is for the console and for operators. An external agent should not be given it: its
+typed counterpart is the **[SDK and MCP surface](SDK.md)**, which reads chain state directly, exposes
+exactly one write (propose an obligation), and has no settlement tool at all. That document also
+specifies the participation distribution calculation and its rounding rule.
+
 **Chain state is authoritative. Every cached number says so.** A response that comes from the
 indexer is labelled `"source": "projection"` and carries the block it is current to, so a caller can
 tell a cache from a fact. A caller must never treat this API as the thing that permits a payment: the

@@ -1,0 +1,63 @@
+{
+  "companyId": "2",
+  "period": {
+    "from": "1764547200",
+    "to": "1767225599"
+  },
+  "instruments": [
+    {
+      "instrumentId": "1",
+      "participant": "0x08EFc6E91FB293E557FF8D244e3b07AF0fA91c3F",
+      "kind": "compensation",
+      "status": "active",
+      "effectiveFrom": "1700000000",
+      "effectiveUntil": "1900000000",
+      "termsHash": "0x0000000000000000000000000000000000000000000000000000000000000001"
+    },
+    {
+      "instrumentId": "2",
+      "participant": "0xA7e2a4303BcA63eb1eD4098Ee2B1F0953b252051",
+      "kind": "revenue",
+      "status": "active",
+      "effectiveFrom": "1700000000",
+      "effectiveUntil": "1900000000",
+      "termsHash": "0x0000000000000000000000000000000000000000000000000000000000000002"
+    },
+    {
+      "instrumentId": "3",
+      "participant": "0x1165EB2bEbDCD072a52d54d375bF31338123Aa2f",
+      "kind": "profit",
+      "status": "active",
+      "effectiveFrom": "1700000000",
+      "effectiveUntil": "1900000000",
+      "termsHash": "0x0000000000000000000000000000000000000000000000000000000000000003"
+    },
+    {
+      "instrumentId": "4",
+      "participant": "0x54FBe2Dc52e49BF946F0b57ca921130a144687ef",
+      "kind": "equity",
+      "status": "active",
+      "effectiveFrom": "1700000000",
+      "effectiveUntil": "1900000000",
+      "termsHash": "0x0000000000000000000000000000000000000000000000000000000000000004"
+    },
+    {
+      "instrumentId": "5",
+      "participant": "0x68F30e9cF41002fFbCb8a59B52e03521A7A349DC",
+      "kind": "equity",
+      "status": "active",
+      "effectiveFrom": "1700000000",
+      "effectiveUntil": "1900000000",
+      "termsHash": "0x0000000000000000000000000000000000000000000000000000000000000005"
+    },
+    {
+      "instrumentId": "6",
+      "participant": "0x75FB8ce5D7Aec4e38C01a638952a757b86498330",
+      "kind": "equity",
+      "status": "active",
+      "effectiveFrom": "1700000000",
+      "effectiveUntil": "1900000000",
+      "termsHash": "0x0000000000000000000000000000000000000000000000000000000000000006"
+    }
+  ]
+}
