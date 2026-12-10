@@ -17,8 +17,9 @@ tell a cache from a fact. A caller must never treat this API as the thing that p
 `ExecutionModule` re-checks the appointment, mandate, caps, nonce and signature at settlement time.
 
 Every example below was captured from the live server against QDay Aevum testnet (chain `44005`) at
-block 5355684. Amounts are integer base units of `tUSD8`, **6 decimals**; `1 000 000` is `1.0 tUSD8`.
-Timestamps are RFC 3339 UTC.
+block 5355684. Amounts are integer base units of `tUSD8`, **6 decimals**, so `1 000 000` base units is
+`1.0 tUSD8`; every amount this API returns is base units and is never rounded. Timestamps are RFC 3339
+UTC.
 
 ## Run it
 
@@ -298,7 +299,8 @@ Balance, asset, decimals, settled total, spend counters and cap headroom for the
 
 `balance` is re-read from the chain with `balanceOf` at the latest block and labelled
 `"balanceSource": "chain"`. Verified independently: a direct `eth_call` of
-`balanceOf(0x08EFc6E9…)` on the tUSD8 contract returns `0x3d0900` = 4 000 000, matching the response.
+`balanceOf(0x08EFc6E9…)` on the tUSD8 contract returns `0x3d0900` = 4 000 000 base units, or 4.0 tUSD8,
+matching the response.
 When no RPC is configured the field reads `"unavailable"` and `balanceSource` is `"projection"` — it
 does not print zero, because zero is a number someone would act on.
 
@@ -512,9 +514,10 @@ A recorded denial, with an inner gate resolved:
 }
 ```
 
-That example is a real denial on the live v2 chain: obligation 4 for 300000 against mandate 1's
-250000 per-tx cap. The recorded reason is the `MandateRefused` wrapper; the inner gate is
-`per-tx-cap-exceeded`, recovered by replaying the mandate check **at the denial's own block**.
+That example is a real denial on the live v2 chain: obligation 4 for 0.3 tUSD8 against mandate 1's
+0.25 tUSD8 per-tx cap (the recorded amounts are base units, `300000` and `250000`). The recorded
+reason is the `MandateRefused` wrapper; the inner gate is `per-tx-cap-exceeded`, recovered by
+replaying the mandate check **at the denial's own block**.
 
 **Why there are two reasons.** `recordDenial` stores the *outermost* selector from the reverted
 check. When the mandate is what refused, that is the `MandateRefused(bytes4)` wrapper — the real code

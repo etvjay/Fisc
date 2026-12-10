@@ -77,7 +77,7 @@ broadcast log can report a failure for a transaction that mines minutes later.
 
 | Defect | Effect | Fix |
 |---|---|---|
-| A payee the company has never paid cannot be paid an amount **inside** the autonomous band | The class says the agent signs alone; the payee rule says only an established payee may be paid that way, so neither key succeeds and the payment reverts whichever signature it carries. A company with a 100 band cannot pay a new contractor 50 at all. Pinned by `test_a_new_payee_cannot_be_paid_inside_the_autonomous_band`. | Demote to Conditional when the class is Autonomous and the payee is unknown, instead of reverting. The security property is unchanged — an agent alone still cannot pay a stranger. Needs a redeploy, so it is deferred rather than dropped. |
+| A payee the company has never paid cannot be paid an amount **inside** the autonomous band | The class says the agent signs alone; the payee rule says only an established payee may be paid that way, so neither key succeeds and the payment reverts whichever signature it carries. A company with a 100 tUSD8 band cannot pay a new contractor 50 tUSD8 at all. Pinned by `test_a_new_payee_cannot_be_paid_inside_the_autonomous_band`. | Demote to Conditional when the class is Autonomous and the payee is unknown, instead of reverting. The security property is unchanged — an agent alone still cannot pay a stranger. Needs a redeploy, so it is deferred rather than dropped. |
 | `recordDenial` reports the outer `MandateRefused(bytes4)` | The denial's recorded reason is a wrapper selector, not the gate that fired. | Call `previewConsume` for the inner reason; the console and the API must do that rather than render the wrapper. |
 
 ## The next three, in order

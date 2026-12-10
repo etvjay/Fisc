@@ -63,6 +63,23 @@ company can withdraw the agent's authority with one transaction.
 | **Northstar Labs** | Company 1 on the live chain. The revoked exhibit: mandate revoked, company halted, 4.0 tUSD8 permanently immovable. | `companyId = 1` |
 | **Northstar Ops** | Company 2 on the live chain. The live demo: mandate active, treasury 4.0 tUSD8, obligation 3 approved and deliberately unpaid. | `companyId = 2` |
 
+## Amounts and decimals
+
+**`tUSD8` has 6 decimals**, so **1 tUSD8 = 1,000,000 base units** and 1 base unit = 0.000001 tUSD8.
+Every figure in these documents is quoted in whole tUSD8 with the symbol — `0.15 tUSD8`, `100 tUSD8`,
+a 0.25 tUSD8 cap — unless the sentence says **base units**, in which case it is the raw integer the
+contract and the token's `transfer` work in.
+
+| From | To | Rule | Example |
+|---|---|---|---|
+| tUSD8 | base units | multiply by 1,000,000 | `0.15 tUSD8` → `150000` |
+| base units | tUSD8 | divide by 1,000,000 | `4000000` → `4.0 tUSD8` |
+
+Base units appear in exactly three places, and each one labels them: JSON returned by the API and
+written by the indexer, `deployments/*.json`, and the arguments inside a custom error — because a
+revert prints the integer it was handed. `PerTxCapExceeded(300000, 250000)` is therefore 0.3 tUSD8
+against a 0.25 tUSD8 cap, and the raw pair is quoted beside the decimal wherever it is evidence.
+
 ## Words this project does not use
 
 - "Trustless". The controller is trusted, the signer is trusted, the chain is trusted. What the design

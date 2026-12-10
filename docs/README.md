@@ -36,8 +36,8 @@ intending it.
 | Part | State | Evidence |
 |---|---|---|
 | Contracts (`contracts/src/`, `contracts/test/`, `contracts/script/`) | **Working and tested.** 89 tests across 8 suites, plus 5 invariants over a stateful fuzz campaign. | `forge test` output in [Testing](#testing) |
-| Northstar scenario, local chain | **Runs end to end.** Treasury 100 → settles 15 → 85, refuses 30 on the per-tx cap, refuses again after revocation. | [Reproduce](#reproduce) |
-| Live Aevum deployment | **Deployed, verified, and exercised.** Nine contracts on Aevum testnet 44005, every one `is_verified: true` with `solc 0.8.24`. A real 1.0 tUSD8 settlement, a real revocation, and **two real refusals** are onchain: `MandateRevoked(1)` and `PerTxCapExceeded(2000000, 1000000)`, both sent by the appointed execution key with a valid controller signature — see [the precise reading](#read-the-refusals-precisely). Two earlier hashes are withdrawn as cap evidence because they reverted at the caller check; that is explained in the same section and must not be confused with the live refusals. | [Deployed addresses](#deployed-addresses) |
+| Northstar scenario, local chain | **Runs end to end.** Treasury 100 tUSD8 → settles 15 → 85, refuses 30 on the per-tx cap, refuses again after revocation. | [Reproduce](#reproduce) |
+| Live Aevum deployment | **Deployed, verified, and exercised.** Nine contracts on Aevum testnet 44005, every one `is_verified: true` with `solc 0.8.24`. A real 1.0 tUSD8 settlement, a real revocation, and **two real refusals** are onchain: `MandateRevoked(1)` and a 2.0 tUSD8 payment refused against the 1.0 tUSD8 cap, which the revert prints in base units as `PerTxCapExceeded(2000000, 1000000)`. Both were sent by the appointed execution key with a valid controller signature — see [the precise reading](#read-the-refusals-precisely). Two earlier hashes are withdrawn as cap evidence because they reverted at the caller check; that is explained in the same section and must not be confused with the live refusals. | [Deployed addresses](#deployed-addresses) |
 | AI CFO runtime (LLM → policy engine → executor) | **Built and tested** (139 tests, 35 suites). In `cfo-runtime/`. | Component status below |
 | Web console | **Built.** Six screens (`web/`) — overview, people and agents, treasury, obligations, approvals, activity and evidence — reading the live chain over JSON-RPC in the browser. No key, no build, no dependencies. | Component status below |
 
@@ -227,7 +227,7 @@ one names the values it compared:
 
 | What the operator sees | When |
 |---|---|
-| `PerTxCapExceeded(30000000, 20000000)` → "per-transaction cap exceeded: 30 tUSD8 against a cap of 20 tUSD8" | The single payment is over the per-transaction cap |
+| `PerTxCapExceeded(30000000, 20000000)` → "per-transaction cap exceeded: 30 tUSD8 against a cap of 20 tUSD8" (the error's arguments are base units) | The single payment is over the per-transaction cap |
 | `DailyCapExceeded(projected, cap)` | This payment would push the UTC day over its cap |
 | `MandateRevoked(1)` | The mandate behind the approval was revoked |
 | `MandateExpired`, `MandateSuspended` | Outside the validity window, or paused |
@@ -277,7 +277,7 @@ This is the Northstar scenario from the design docs, and it is also what the acc
 # Terminal 1 — a local chain.
 anvil
 
-# Terminal 2 — funded 100, pay 15, refuse 30, revoke, refuse again.
+# Terminal 2 — funded 100 tUSD8, pay 15, refuse 30, revoke, refuse again.
 export ANVIL_PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
 cd contracts && forge script script/Northstar.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
 ```
@@ -297,6 +297,10 @@ payment after revocation refused. treasury still: 85000000
 EXPECTED treasury 85 / contractor 15
 ACTUAL   treasury 85000000 / contractor 15000000
 ```
+
+The script prints balances in **base units**, so `100000000` is 100 tUSD8, `85000000` is 85 tUSD8 and
+`15000000` is 15 tUSD8; `EXPECTED` is the same figures written in whole tUSD8. The revert arguments
+are base units too: `PerTxCapExceeded(30000000, 20000000)` is 30 tUSD8 against a 20 tUSD8 cap.
 
 The script prints the raw revert payload, so the two `revert data` lines are unprintable bytes; the
 selectors above are what they decode to (checked against `cast sig`). The named errors are asserted
@@ -399,12 +403,12 @@ Read back from the chain to confirm the deployment is wired, not merely present:
 | `registry.executionModuleOf(1)` | `0xBe87768E818EF642A615150FD2f5D6F64b2a3f2e` |
 | `registry.controllerOf(1)` | `0x001c53d03b30014d40bEB873E391307993c16BEd` |
 | `registry.controlVersion(1)` | `2` at that moment; `4` after the scenario's issue-and-revoke (see below) |
-| `tUSD8.balanceOf(treasury)` | `5000000` = **5.0 tUSD8** before the run; `4000000` after it |
+| `tUSD8.balanceOf(treasury)` | 5.0 tUSD8 (base units `5000000`) before the run; 4.0 (base units `4000000`) after it |
 
 **The live run is scaled to the faucet, not to the design-doc numbers**, which is the honest way to
 present it: the faucet drips 5 tUSD8, so the onchain company runs with a treasury of **5.0**, a
 per-transaction cap of **1.0**, a **1.0** payment that settles, and a **2.0** payment that is refused.
-The 100 / 20 / 15 / 30 figures elsewhere in this README are the local-chain scenario and the test
+The 100 / 20 / 15 / 30 tUSD8 figures elsewhere in this README are the local-chain scenario and the test
 suite, which are not faucet-bound.
 
 ### The live run, transaction by transaction
@@ -422,7 +426,7 @@ Every hash below was read back from the chain with `eth_getTransactionReceipt`, 
 | **Settle 1.0 tUSD8** | [`0xabdb48d28dfc81e0e112778157f6de5a2ac7aecb736c31902f871c5c8bfb3eda`](https://explorer-test.qday.info/tx/0xabdb48d28dfc81e0e112778157f6de5a2ac7aecb736c31902f871c5c8bfb3eda) | **ok** | treasury 5.0 → 4.0, contractor +1.0 |
 | Revoke the mandate | [`0x0cff62f2c32ad9f72c4bdd7e71f7803f0faf71793ae8e3dc1674f221cb55b5b5`](https://explorer-test.qday.info/tx/0x0cff62f2c32ad9f72c4bdd7e71f7803f0faf71793ae8e3dc1674f221cb55b5b5) | ok | status → Revoked, epoch → 4 |
 | **Refused: mandate revoked** | [`0x6299348e5dc86079a76b31bfcb8a029c2a7682103712623746d510ed8b4b78e3`](https://explorer-test.qday.info/tx/0x6299348e5dc86079a76b31bfcb8a029c2a7682103712623746d510ed8b4b78e3) | **0 (failed)** | `MandateRevoked(1)` — sent by the appointed key with a valid controller signature |
-| **Refused: over the per-tx cap** | [`0x9da172d63128b3f3f8587b09b3f57e5b927c3ed93a1dbe87175a228d61f9d1d1`](https://explorer-test.qday.info/tx/0x9da172d63128b3f3f8587b09b3f57e5b927c3ed93a1dbe87175a228d61f9d1d1) | **0 (failed)** | `PerTxCapExceeded(2000000, 1000000)` — a 2.0 obligation against a 1.0 cap |
+| **Refused: over the per-tx cap** | [`0x9da172d63128b3f3f8587b09b3f57e5b927c3ed93a1dbe87175a228d61f9d1d1`](https://explorer-test.qday.info/tx/0x9da172d63128b3f3f8587b09b3f57e5b927c3ed93a1dbe87175a228d61f9d1d1) | **0 (failed)** | `PerTxCapExceeded(2000000, 1000000)` — a 2.0 tUSD8 obligation against the 1.0 tUSD8 cap, printed in base units |
 
 ### Read the refusals precisely
 
@@ -439,8 +443,9 @@ $ cast call 0x43ccC577…25b4 --data <row 10> --from 0x24eEAf41… --block 53549
 Error: execution reverted: PerTxCapExceeded(2000000 [2e6], 1000000 [1e6])
 ```
 
-Neither moved a token: both treasuries still read `4000000`, the contractor still reads `1000000`, and
-`spendOf(2)` still shows zero spent — a refusal charges no cap headroom and settles no obligation.
+Neither moved a token: both treasuries still read 4.0 tUSD8 (base units `4000000`), the contractor
+still reads 1.0 tUSD8 (base units `1000000`), and `spendOf(2)` still shows zero spent — a refusal
+charges no cap headroom and settles no obligation.
 Obligation 3 stays `Approved` with `settledAt = 0`, so the live demo is intact. Obligation 4 (2.0,
 `Approved`, unpaid) exists only so row 10 had something real to refuse; it must not be settled.
 
@@ -458,15 +463,15 @@ run:
 
 | Read | Value |
 |---|---|
-| `mandateOf(1)` per-tx cap | `1000000` = **1.0 tUSD8** |
-| `mandateOf(1)` daily / monthly cap | `5000000` / `5000000` = 5.0 tUSD8 |
+| `mandateOf(1)` per-tx cap | 1.0 tUSD8 (base units `1000000`) |
+| `mandateOf(1)` daily / monthly cap | 5.0 tUSD8 each (base units `5000000` / `5000000`) |
 | `mandateOf(1)` status | `3` = **Revoked** |
 | `mandateOf(1)` issuedAtControlVersion | `3` |
 | `registry.controlVersion(1)` | **4** — the revoke bumped it |
 | `obligationOf(1)` | 1.0 tUSD8, status `3` = **Settled** |
 | `obligationOf(2)` | 2.0 tUSD8, status `2` = **Approved**, never settled |
-| `tUSD8.balanceOf(treasury)` | `4000000` = **4.0** |
-| `tUSD8.balanceOf(contractor 0x825B…fedd)` | `1000000` = **1.0** |
+| `tUSD8.balanceOf(treasury)` | 4.0 tUSD8 (base units `4000000`) |
+| `tUSD8.balanceOf(contractor 0x825B…fedd)` | 1.0 tUSD8 (base units `1000000`) |
 
 Two things worth noticing in that table, because they are the design working rather than a story about
 the design:
@@ -514,7 +519,7 @@ opcodes`.
 
 That gate is a static check, and a static check is not proof. The proof is that the whole scenario —
 deploy, create, fund, appoint, mandate, approve, settle, revoke, refuse — was executed against a chain
-started with `anvil --hardfork shanghai`, end to end, with the same `100 → 85 / 15` result:
+started with `anvil --hardfork shanghai`, end to end, with the same `100 → 85 / 15 tUSD8` result:
 
 ```
 $ anvil --hardfork shanghai &
@@ -525,6 +530,8 @@ $ forge script script/Northstar.s.sol --rpc-url http://127.0.0.1:8545 --broadcas
   payment after revocation refused. treasury still: 85000000
   ACTUAL   treasury 85000000 / contractor 15000000
 ```
+
+Same base-unit convention: 100/85/15 tUSD8 printed as 100000000/85000000/15000000.
 
 **2. `tUSD8` is 6 decimals, USDC-shaped, and a proxy.** `decimals()` on `0x456569838f1d43009A91ebA4263147Afd7233483`
 returns `6`. Every amount in this codebase is in base units of `10^6`, and the scripts read

@@ -41,6 +41,9 @@ EXPECTED treasury 85 / contractor 15
 ACTUAL   treasury 85000000 / contractor 15000000
 ```
 
+The balances in that log are **base units**, six decimals: `100000000` is 100 tUSD8, `85000000` is
+85 tUSD8, `15000000` is 15 tUSD8. The `EXPECTED` line writes the same figures in whole tUSD8.
+
 If it does not, stop. Recording a demo whose numbers you have not checked is how demos become fiction.
 
 ### Set the stage
@@ -128,7 +131,7 @@ Cut to the deployed-address block, then to the first line of the scenario log.
 **Narration.**
 
 > Now it tries a thirty tUSD8 deposit, the same day. The contract refuses: per-transaction cap
-> exceeded, thirty against a cap of twenty. Treasury still eighty-five.
+> exceeded, 30 tUSD8 against a cap of 20 tUSD8. Treasury still 85 tUSD8.
 >
 > Then the founder revokes the mandate. The agent tries a five tUSD8 notary fee — small, valid
 > recipient, approved obligation. Refused: the mandate was revoked. Treasury still eighty-five.
@@ -142,15 +145,16 @@ EXPECTED treasury 85 / contractor 15
 ACTUAL   treasury 85000000 / contractor 15000000
 ```
 
-**Narration, over the last two lines.**
+**Narration, over the last two lines.** The two `85000000` balances are 85 tUSD8, and `15000000` is
+15 tUSD8 — the log is in base units.
 
 > Two payments refused. The money never moved. Those are asserted by name in the acceptance suite, not
 > scraped from console output — the script prints the revert payload and the test asserts the error.
 
 **Shooting note.** The `refused as expected, revert data:` lines print raw bytes and look like
 line noise on video. Do not apologise for them or pretend they say something. If you show them, say:
-"that's the raw payload; it decodes to `PerTxCapExceeded(30e6, 20e6)`", which is true and checkable
-with `cast sig`.
+"that's the raw payload; it decodes to `PerTxCapExceeded(30e6, 20e6)` — 30 tUSD8 against the 20 tUSD8 cap, printed in base
+units", which is true and checkable with `cast sig`.
 
 ---
 
@@ -267,8 +271,8 @@ InvariantsTest invariants (runs: 256, calls: 16384, reverts: 0)
 > table. Open the refusal in the explorer and let the red status badge sit on screen.
 
 **On screen.** The Aevum explorer on a **status 0x0** transaction — the per-tx-cap refusal — with the
-contract's own error as the revert reason. Then the settled transaction, `1,000,000` leaving the
-treasury for the contractor. On this faucet-scaled run: treasury 5.0, per-tx cap 1.0, pay 1.0,
+contract's own error as the revert reason. Then the settled transaction, 1.0 tUSD8 (base units `1000000`) leaving the
+treasury for the contractor. On this faucet-scaled run: treasury 5.0 tUSD8, per-tx cap 1.0, pay 1.0,
 block 2.0.
 
 **Narration.**
