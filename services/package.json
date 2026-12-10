@@ -8,9 +8,14 @@
   "scripts": {
     "index": "node --experimental-strip-types src/cli.ts index",
     "serve": "node --experimental-strip-types src/cli.ts serve",
+    "key": "node --experimental-strip-types src/cli.ts key",
+    "keygen": "node --experimental-strip-types src/cli.ts keygen",
+    "rotate": "node --experimental-strip-types src/cli.ts rotate",
+    "reencrypt": "node --experimental-strip-types src/cli.ts reencrypt",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test test/*.test.ts",
-    "verify": "pnpm typecheck && pnpm test"
+    "verify": "pnpm typecheck && pnpm test",
+    "participation": "node --experimental-strip-types src/participation/cli.ts"
   },
   "dependencies": { "viem": "^2.21.0" },
   "devDependencies": { "@types/node": "^22.10.0", "typescript": "^5.7.0" }

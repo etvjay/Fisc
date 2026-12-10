@@ -1,0 +1,30 @@
+{
+  "name": "@fisc/sdk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Typed read/write client for a Fisc company, and the MCP surface an external agent is given. The SDK submits requests; the contract decides.",
+  "engines": { "node": ">=22.18" },
+  "exports": {
+    ".": "./src/index.ts",
+    "./mcp": "./src/mcp/server.ts"
+  },
+  "bin": { "fisc-mcp": "./bin/fisc-mcp.mjs" },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test test/*.test.ts",
+    "abi:sync": "node scripts/sync-abi.mjs --write",
+    "abi:check": "node scripts/sync-abi.mjs --check",
+    "mcp": "node --experimental-strip-types bin/fisc-mcp.mjs",
+    "verify": "pnpm typecheck && pnpm abi:check && pnpm test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "viem": "^2.21.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0"
+  }
+}

@@ -12,6 +12,7 @@ import { createServer as createHttpServer } from 'node:http';
 import { EvidenceStore, hashContext } from '../src/evidence/service.ts';
 import { encodeAbiParameters, toFunctionSelector } from 'viem';
 import { FakeChain } from '../src/chain/fake.ts';
+import { testKeyring } from './helpers.ts';
 import {
   contractIndex,
   contiguousChain,
@@ -62,7 +63,7 @@ before(async () => {
   });
   await indexer.run();
 
-  server = createApiServer({ db, deployment });
+  server = createApiServer({ db, deployment, auth: 'development', keyring: testKeyring() });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -110,7 +111,7 @@ async function withServerFor(
   fn: (base: string) => Promise<void>,
   opts: { chain: FakeChain; deployment: typeof deployment },
 ): Promise<void> {
-  const server = createApiServer({ db, deployment: opts.deployment, rpc: opts.chain });
+  const server = createApiServer({ db, deployment: opts.deployment, rpc: opts.chain, auth: 'development', keyring: testKeyring() });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try {
@@ -226,7 +227,7 @@ test('GET /settlements/:digest/evidence pairs the onchain record with its contex
   const approvals = (await get('/companies/1/approvals')).body.approvals;
   const digest: string = approvals[0].settlementDigest;
 
-  const store = new EvidenceStore(db);
+  const store = new EvidenceStore(db, testKeyring());
   store.put({
     settlementDigest: digest,
     policyVersion: 'policy-v1-test',
@@ -246,11 +247,12 @@ test('evidence refuses to serve a context that does not match its commitment', a
   const approvals = (await get('/companies/1/approvals')).body.approvals;
   const digest: string = approvals[0].settlementDigest;
 
-  // Tamper with the stored document but keep the recorded hash: the read must refuse it.
-  db.prepare('UPDATE evidence_contexts SET context = ? WHERE settlement_digest = ?').run(
-    JSON.stringify({ tampered: true }),
-    digest.toLowerCase(),
-  );
+  // Tamper with the stored document but keep the recorded hash: the read must refuse it. The
+  // row is written in the pre-schema-6 plaintext form on purpose, so this keeps testing the
+  // hash check itself rather than the decryption that now precedes it.
+  db.prepare(
+    'UPDATE evidence_contexts SET context = ?, ciphertext = NULL, iv = NULL, tag = NULL, key_id = NULL WHERE settlement_digest = ?',
+  ).run(JSON.stringify({ tampered: true }), digest.toLowerCase());
 
   const { status, body } = await get(`/settlements/${digest}/evidence`);
   assert.equal(status, 409);
@@ -287,7 +289,7 @@ test('POST /companies/:id/run translates the numeric id into the runtime identit
   await new Promise<void>((resolve) => stub.listen(0, '127.0.0.1', resolve));
   const stubUrl = `http://127.0.0.1:${(stub.address() as AddressInfo).port}`;
 
-  const proxied = createApiServer({ db, deployment, runtimeUrl: stubUrl });
+  const proxied = createApiServer({ db, deployment, runtimeUrl: stubUrl, auth: 'development', keyring: testKeyring() });
   await new Promise<void>((resolve) => proxied.listen(0, '127.0.0.1', resolve));
   const proxiedBase = `http://127.0.0.1:${(proxied.address() as AddressInfo).port}`;
   try {
@@ -329,7 +331,7 @@ test('POST /companies/:id/run refuses a runtime answer for a different company',
   await new Promise<void>((resolve) => stub.listen(0, '127.0.0.1', resolve));
   const stubUrl = `http://127.0.0.1:${(stub.address() as AddressInfo).port}`;
 
-  const proxied = createApiServer({ db, deployment, runtimeUrl: stubUrl });
+  const proxied = createApiServer({ db, deployment, runtimeUrl: stubUrl, auth: 'development', keyring: testKeyring() });
   await new Promise<void>((resolve) => proxied.listen(0, '127.0.0.1', resolve));
   const proxiedBase = `http://127.0.0.1:${(proxied.address() as AddressInfo).port}`;
   try {
@@ -353,7 +355,7 @@ test('POST /companies/:id/run refuses when no runtime is configured', async () =
 });
 
 test('the evidence store refuses to overwrite a digest with a different context', () => {
-  const store = new EvidenceStore(db);
+  const store = new EvidenceStore(db, testKeyring());
   const digest = `0x${'22'.repeat(32)}`;
   store.put({ settlementDigest: digest, context: { a: 1 } });
   assert.throws(
@@ -397,7 +399,7 @@ test('with an EvidenceRegistry configured, the onchain commitment gates what is 
   // Earlier tests in this file store (and tamper with) a context for the same digest, so
   // take ownership of the row rather than inheriting whatever state they left.
   db.prepare('DELETE FROM evidence_contexts WHERE settlement_digest = ?').run(digest.toLowerCase());
-  const store = new EvidenceStore(db);
+  const store = new EvidenceStore(db, testKeyring());
   store.put({ settlementDigest: digest, context: { obligationId: '1', decision: 'allow' } });
 
   await withServerFor(

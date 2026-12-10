@@ -191,6 +191,16 @@ export class ReadModel {
     }));
   }
 
+  /**
+   * The participant record whose account is this address, or `null` when the registry never
+   * recorded one. Matching is exact and case-insensitive; there is no fuzzy or by-name path,
+   * because a wrong match here would attribute someone else's payments to a worker.
+   */
+  participantForAccount(companyId: string, account: string): ParticipantView | null {
+    const lower = account.toLowerCase();
+    return this.participants(companyId).find((row) => row.account.toLowerCase() === lower) ?? null;
+  }
+
   async agents(companyId: string): Promise<AgentView[]> {
     const rows = all<AgentRow>(
       this.db,

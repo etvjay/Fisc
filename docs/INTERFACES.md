@@ -37,15 +37,26 @@ contract FounderGovernance is ICompanyGovernance {
 
     /// Called once by the factory at company creation.
     function initialize(uint256 companyId, address founder) external;   // factory-only
-    /// Two-step rotation. Fixes v1's "a lost controller key bricks the treasury".
+    /// Timelocked rotation. Fixes v1's "a lost controller key bricks the treasury".
     function proposeFounder(uint256 companyId, address next) external;  // founder-only
-    function acceptFounder(uint256 companyId) external;                 // pending founder only
+    function acceptFounder(uint256 companyId) external;                 // pending founder only, once matured
+    function cancelFounderTransfer(uint256 companyId) external;         // founder-only
+    function setRotationTimelock(uint256 companyId, uint64 proposeDelay, uint64 proposalWindow) external;
     function pendingFounderOf(uint256 companyId) external view returns (address);
+    function pendingTransferOf(uint256 companyId) external view returns (Proposal memory);
+    function timelockOf(uint256 companyId) external view returns (Timelock memory);
 }
 ```
 
 - `acceptFounder` **must** bump the company's `controlVersion`, so every approval signed under the old
-  founder goes stale. This is the invariant the whole design rests on.
+  founder goes stale. This is the invariant the whole design rests on. It also bumps `governanceVersion`.
+- A proposal is not acceptable until it has matured for the delay in force **when it was made**, and it
+  expires after that proposal's window. Read `pendingTransferOf` for `readyAt` / `expiresAt`; do not
+  guess from `timelockOf`, which describes the next proposal, not a live one. Defaults: 2 days and
+  7 days, `RotationNotYetDue` / `RotationExpired` on the two edges.
+- The controller may be a contract (a Safe, a board). Every controller-only call below must then be
+  made by that contract, and its signature on a payment is checked through EIP-1271 rather than
+  `ecrecover`.
 - `CompanyRegistry.controllerOf(companyId)` now reads `governance.controllerOf(companyId)`. The
   registry stores the governance address in the module manifest at creation.
 
@@ -433,6 +444,23 @@ event CompanyStatusChanged(uint256 indexed companyId, uint8 status);
 
 event RecipientAllowedSet(uint256 indexed mandateId, address indexed recipient, bool allowed);
 // topic0 0xe05610ff269a83d38419f071ceff6ece813921a03938f22c4bea12ff2d848bac
+
+// Authority layer — governance and agent versions, and the rotation timelock.
+event GovernanceVersionBumped(uint256 indexed companyId, uint64 version, address indexed by);
+// topic0 0x0b211798503a02abf0134c74120d9e7b17c98efc72aad755bd6244fdb2035d9e
+
+event AgentImplementationSet(
+    uint256 indexed appointmentId,
+    uint256 indexed companyId,
+    uint256 indexed agentId,
+    bytes32 implementationVersion
+);
+// topic0 0xb6af1d2016fc8af854ac897307c57cf01f95c31bf6469b7891448f943df0cb90
+
+event RotationTimelockSet(
+    uint256 indexed companyId, uint64 proposeDelay, uint64 proposalWindow, uint64 governanceVersion
+);
+// topic0 0x17ec1e9b7fe19bd30de2896171097e793ce630d47f72ad6aa798ab3280f6ebbe
 ```
 
 `CompanyStatusChanged` and `ParticipantStatusChanged` carry the enum as `uint8`; the member order is

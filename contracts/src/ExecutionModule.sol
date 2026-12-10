@@ -2,7 +2,6 @@
 pragma solidity ^0.8.24;
 
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
-import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 import {CompanyRegistry} from "./CompanyRegistry.sol";
@@ -12,6 +11,7 @@ import {MandateRegistry} from "./MandateRegistry.sol";
 import {ObligationManager} from "./ObligationManager.sol";
 import {EvidenceRegistry} from "./EvidenceRegistry.sol";
 import {PaymentApprovalLib} from "./libraries/PaymentApprovalLib.sol";
+import {AuthoritySignature} from "./libraries/AuthoritySignature.sol";
 
 /// @title ExecutionModule
 /// @notice The single chokepoint through which a company's treasury can pay out.
@@ -30,9 +30,14 @@ import {PaymentApprovalLib} from "./libraries/PaymentApprovalLib.sol";
 ///          the agent authorises its own small payment. Additionally, the recipient must already
 ///          have been paid by this company at least once, so a hijacked agent can only repeat a
 ///          payee the company has already approved — never invent one.
-///        - Conditional: the signature must recover to the company controller.
+///        - Conditional: the company controller must have authorised the approval.
 ///        - Human: as Conditional, and the obligation must have been proposed by the controller, so
 ///          an agent cannot bring an exceptional payment into existence even holding a signature.
+///
+///      "Authorised" is not "signed by a key": a controller may be a contract (a Safe, a board, any
+///      threshold). `AuthoritySignature` decides how to check it from the controller itself — EIP-1271
+///      when it has code, `ecrecover` when it does not — so a company can be owned by a contract
+///      without any other gate in this module changing.
 ///
 ///      The nonce is consumed and caps are charged before the transfer, and the obligation is marked
 ///      settled after it; any revert unwinds all of it, so a refused payment never consumes spend.
@@ -192,9 +197,8 @@ contract ExecutionModule is EIP712, ReentrancyGuard {
         if (approval.companyId != companyId) revert CompanyMismatch(companyId, approval.companyId);
         // Only the company's own agent may ask for a refusal to be recorded. The module re-derives
         // the refusal below, so this gate is about attribution, not about trust in the claim.
-        if (appointments.agentOfKey(companyId, msg.sender) == 0) {
-            revert NotAppointedExecutionKey(companyId, msg.sender);
-        }
+        uint256 callerAgentId = appointments.agentOfKey(companyId, msg.sender);
+        if (callerAgentId == 0) revert NotAppointedExecutionKey(companyId, msg.sender);
 
         (bool wouldSettle,) =
             address(this).staticcall(abi.encodeCall(this.checkPayment, (approval, signature, msg.sender)));
@@ -224,7 +228,11 @@ contract ExecutionModule is EIP712, ReentrancyGuard {
                 storageRef: evidenceStorageRef,
                 decision: DECISION_DENIED,
                 authorityClass: uint8(claimed),
-                recordedAt: 0
+                recordedAt: 0,
+                governanceVersion: registry.governanceVersion(companyId),
+                // The caller's appointment is proved above: this is the agent that asked for the
+                // refusal to be recorded.
+                agentImplementationVersion: appointments.implementationVersionOf(companyId, callerAgentId)
             })
         );
 
@@ -285,6 +293,17 @@ contract ExecutionModule is EIP712, ReentrancyGuard {
         return _domainSeparatorV4();
     }
 
+    /// @notice The governance rule-set version in force for this company, as the registry holds it.
+    /// @dev Readable here as well as at the registry so a settlement can be read beside the rules it
+    ///      executed under. It is deliberately not in the approval digest: `PaymentApproval` is frozen
+    ///      (see `MetaTest`) and binding it would mean a domain version bump that voids every approval
+    ///      already signed. It is recorded per settlement in `EvidenceRegistry` instead, which is
+    ///      where "which rules were in force" belongs: a rule change does not move authority, so it
+    ///      must not stale approvals the way a control-epoch change does.
+    function governanceVersion() external view returns (uint64) {
+        return registry.governanceVersion(companyId);
+    }
+
     // --------------------------------------------------------------------- internal
 
     /// @dev The identity and authority gates. Everything here is view, so `checkPayment` and
@@ -311,21 +330,22 @@ contract ExecutionModule is EIP712, ReentrancyGuard {
 
         gate.authorityClass = mandates.authorityClass(approval.mandateId, approval.amount, block.timestamp);
         gate.digest = _hashTypedDataV4(PaymentApprovalLib.hash(approval));
-        gate.signer = ECDSA.recover(gate.digest, signature);
+
+        // Who must authorise is decided by the class. It may be a contract, which is why the check
+        // goes through `_verifiedSigner` rather than `ecrecover` directly.
+        address required = gate.authorityClass == MandateRegistry.AuthorityClass.Autonomous
+            ? submitter
+            : registry.controllerOf(companyId);
+        gate.signer = _verifiedSigner(gate.digest, signature, required);
 
         if (gate.authorityClass == MandateRegistry.AuthorityClass.Autonomous) {
             // The agent signs for itself, and only to a payee the company has already paid.
-            if (gate.signer != submitter) revert WrongSigner();
             if (paidCount[approval.recipient] == 0) revert RecipientNotEstablished(approval.recipient);
-        } else {
-            address controller = registry.controllerOf(companyId);
-            if (gate.signer != controller) revert WrongSigner();
-            if (gate.authorityClass == MandateRegistry.AuthorityClass.Human) {
-                if (obligations.createdByOf(approval.obligationId) != controller) {
-                    revert ObligationNotControllerOriginated(
-                        approval.obligationId, obligations.createdByOf(approval.obligationId)
-                    );
-                }
+        } else if (gate.authorityClass == MandateRegistry.AuthorityClass.Human) {
+            if (obligations.createdByOf(approval.obligationId) != required) {
+                revert ObligationNotControllerOriginated(
+                    approval.obligationId, obligations.createdByOf(approval.obligationId)
+                );
             }
         }
 
@@ -333,6 +353,27 @@ contract ExecutionModule is EIP712, ReentrancyGuard {
 
         bytes32 obligationCategory = obligations.categoryOf(approval.obligationId);
         if (approval.category != obligationCategory) revert CategoryMismatch(approval.category, obligationCategory);
+    }
+
+    /// @dev The address whose authority this approval carries, having proved it is `required`.
+    ///      A key authority must have produced an ECDSA signature over the digest; a contract
+    ///      authority must have returned the EIP-1271 magic value. Neither path can stand in for the
+    ///      other, and the failure a caller sees distinguishes "wrong signer" from "no usable
+    ///      signature at all": a well-formed signature by a key that is not the required authority is
+    ///      `WrongSigner`, everything else is `InvalidApprovalSignature`.
+    function _verifiedSigner(bytes32 digest, bytes calldata signature, address required)
+        private
+        view
+        returns (address)
+    {
+        if (AuthoritySignature.isValid(digest, signature, required)) return required;
+        // A contract authority that did not return the magic value has refused. Offering its
+        // signature to `ecrecover` would be asking a different question and accepting a different
+        // answer.
+        if (required.code.length != 0) revert InvalidApprovalSignature();
+        address other = AuthoritySignature.recoverOrZero(digest, signature);
+        if (other == address(0)) revert InvalidApprovalSignature();
+        revert WrongSigner();
     }
 
     function _refusalOf(
@@ -421,7 +462,9 @@ contract ExecutionModule is EIP712, ReentrancyGuard {
                 storageRef: evidenceStorageRef,
                 decision: decision,
                 authorityClass: uint8(gate.authorityClass),
-                recordedAt: 0
+                recordedAt: 0,
+                governanceVersion: registry.governanceVersion(companyId),
+                agentImplementationVersion: appointments.implementationVersionOf(companyId, gate.agentId)
             })
         );
     }

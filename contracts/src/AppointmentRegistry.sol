@@ -60,6 +60,7 @@ contract AppointmentRegistry {
 
     mapping(uint256 appointmentId => Appointment) private _appointments;
     mapping(uint256 companyId => mapping(uint256 agentId => uint256 appointmentId)) private _currentAppointment;
+    mapping(uint256 appointmentId => bytes32 version) private _implementation;
     mapping(uint256 companyId => mapping(address key => uint256 agentId)) private _agentOfKey;
     mapping(uint256 companyId => uint256[] agentIds) private _agentsOfCompany;
 
@@ -82,6 +83,9 @@ contract AppointmentRegistry {
     );
     event AppointmentMandateUpdated(
         uint256 indexed appointmentId, uint256 indexed mandateId, uint256 mandateVersion
+    );
+    event AgentImplementationSet(
+        uint256 indexed appointmentId, uint256 indexed companyId, uint256 indexed agentId, bytes32 implementationVersion
     );
     event MandateRegistrySet(address indexed mandateRegistry);
 
@@ -156,6 +160,10 @@ contract AppointmentRegistry {
             createdAt: uint64(block.timestamp),
             expiresAt: expiresAt
         });
+        // Re-appointing the same agent keeps the software version the controller approved for it:
+        // a new execution key does not mean new software, and forgetting the version here would make
+        // every later settlement's evidence assert a version the company never set.
+        _implementation[appointmentId] = previousId == 0 ? bytes32(0) : _implementation[previousId];
         if (previousId == 0) _agentsOfCompany[companyId].push(agentId);
         _currentAppointment[companyId][agentId] = appointmentId;
         _agentOfKey[companyId][executionKey] = agentId;
@@ -236,7 +244,33 @@ contract AppointmentRegistry {
         return _agentsOfCompany[companyId];
     }
 
+    /// @notice Record the agent software/configuration the company has approved for this appointment.
+    /// @dev SPEC 9's "agent implementation version". The controller sets it, because it is a statement
+    ///      the company makes about the software it permits to propose payments, not a claim the agent
+    ///      makes about itself. It is carried into every evidence record the appointment settles, so
+    ///      "which software proposed this payment" is answerable from the chain alone.
+    ///
+    ///      It does not bump the control epoch: the authority granted by the appointment is unchanged,
+    ///      so approvals already signed remain valid.
+    function setAgentImplementation(uint256 companyId, uint256 agentId, bytes32 implementationVersion)
+        external
+        onlyController(companyId)
+    {
+        uint256 appointmentId = _currentAppointment[companyId][agentId];
+        if (appointmentId == 0 || _appointments[appointmentId].status != Status.Active) {
+            revert NotAppointed(companyId, agentId);
+        }
+        _implementation[appointmentId] = implementationVersion;
+        emit AgentImplementationSet(appointmentId, companyId, agentId, implementationVersion);
+    }
+
     // --------------------------------------------------------------------- views
+
+    /// @notice The implementation version the controller set for an agent's current appointment, or
+    ///         zero if it has set none (or there is no live appointment).
+    function implementationVersionOf(uint256 companyId, uint256 agentId) external view returns (bytes32) {
+        return _implementation[_currentAppointment[companyId][agentId]];
+    }
 
     /// @notice The agent id a caller key resolves to within a company, or zero if not appointed,
     ///         revoked, suspended or expired.

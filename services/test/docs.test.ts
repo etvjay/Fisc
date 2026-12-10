@@ -10,6 +10,7 @@ import { FinancialIndexer } from '../src/indexer/indexer.ts';
 import { createApiServer, ENDPOINTS } from '../src/api/server.ts';
 import { EvidenceStore } from '../src/evidence/service.ts';
 import { FakeChain } from '../src/chain/fake.ts';
+import { testKeyring } from './helpers.ts';
 import {
   contractIndex,
   contiguousChain,
@@ -67,7 +68,7 @@ test('every endpoint in the doc exists in the router and vice versa', () => {
 });
 
 async function withServer(fn: (base: string) => Promise<void>): Promise<void> {
-  const server = createApiServer({ db, deployment });
+  const server = createApiServer({ db, deployment, auth: 'development', keyring: testKeyring() });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try {
@@ -153,7 +154,7 @@ test('GET /settlements/:digest/evidence documented shape matches a stored and ve
   });
   assert.ok(digest.startsWith('0x'), 'an approval must exist in the fixture');
 
-  new EvidenceStore(db).put({
+  new EvidenceStore(db, testKeyring()).put({
     settlementDigest: digest,
     policyVersion: 'policy-v1',
     source: 'runtime-trail',

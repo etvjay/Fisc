@@ -6,6 +6,11 @@ Eight endpoints and `/health`, per `docs/INTERFACES.md` section 8. Read-only exc
 `POST /companies/:id/run`, which does not decide anything: it forwards to the CFO runtime, which
 proposes; the policy engine and the contract decide.
 
+This HTTP API is for the console and for operators. An external agent should not be given it: its
+typed counterpart is the **[SDK and MCP surface](SDK.md)**, which reads chain state directly, exposes
+exactly one write (propose an obligation), and has no settlement tool at all. That document also
+specifies the participation distribution calculation and its rounding rule.
+
 **Chain state is authoritative. Every cached number says so.** A response that comes from the
 indexer is labelled `"source": "projection"` and carries the block it is current to, so a caller can
 tell a cache from a fact. A caller must never treat this API as the thing that permits a payment: the
@@ -19,8 +24,10 @@ Timestamps are RFC 3339 UTC.
 
 ```bash
 cd services && pnpm install
-FISC_DB=.data/fisc.sqlite pnpm index     # backfill from block 5354230 and catch up
-FISC_DB=.data/fisc.sqlite pnpm serve     # http://127.0.0.1:8788
+pnpm keygen                                             # evidence keyring, mode 0600, refuses to overwrite
+FISC_DB=.data/fisc.sqlite pnpm index                    # backfill from block 5354230 and catch up
+pnpm key issue --company 1 --role controller            # issues one API key, prints the token once
+FISC_DB=.data/fisc.sqlite pnpm serve                    # http://127.0.0.1:8788, authentication required
 ```
 
 | Variable | Meaning |
@@ -29,10 +36,93 @@ FISC_DB=.data/fisc.sqlite pnpm serve     # http://127.0.0.1:8788
 | `FISC_DB` | SQLite file. Default `.data/fisc.sqlite`. |
 | `FISC_RPC` | Override the manifest's RPC URL. |
 | `FISC_PORT` | API port. Default `8788`. |
+| `FISC_HOST` | API bind address. Default `127.0.0.1`. |
 | `FISC_RUNTIME_URL` | CFO runtime base URL, for `POST /companies/:id/run`. Absent disables it. |
 | `FISC_NO_CHAIN` | `1` serves strictly from the projection. |
+| `FISC_AUTH` | `required` (default) or `development`. |
+| `FISC_EVIDENCE_KEY_FILE` | Evidence keyring path. Default `.data/evidence.key`. |
+| `FISC_EVIDENCE_KEY` | A single evidence key inline, base64 or hex. Overrides the file. |
 
-No key is read and none is needed.
+No chain key is read and none is needed: every chain call here is a read.
+
+---
+
+## Authentication and access
+
+Every route below is authenticated. A caller presents a bearer token issued by
+`pnpm key issue`:
+
+```bash
+pnpm key issue --company 1 --company 2 --role auditor --label "Acme audit"
+#   issued k_262372ab  role=auditor  companies=1,2  label="Acme audit"
+#   token: <48 characters, shown once>
+
+curl -H "authorization: Bearer <token>" http://127.0.0.1:8788/companies/1
+```
+
+The token is 256 bits from `randomBytes` and only its SHA-256 is stored, so a copy of the database
+does not hand anyone a working key. Revoking is `pnpm key revoke --id k_262372ab`, and takes effect
+on the next request. There is no account system and no user database: a key *is* the caller, and it
+carries one role and one company scope.
+
+**Status codes.** Every route answers these before anything else:
+
+| Status | When | Body |
+|---|---|---|
+| `401` | No token, a malformed token, an unknown token, or a revoked one. | `{ "error": "unauthorized", "message": "..." }` with `WWW-Authenticate: Bearer realm="fisc-company-api"` |
+| `403` | The token is valid but not scoped to the company (`company_out_of_scope`), or the role may not read the route (`role_not_permitted`). | `{ "error": "forbidden", "reason": "...", "message": "...", ... }` |
+
+An out-of-scope company answers `403` whether or not it exists, so a key cannot enumerate company
+ids by watching 404s turn into 403s. `permittedRoles` on a `role_not_permitted` body names the roles
+that may read the route.
+
+**What each role may read.**
+
+| Route | controller | auditor | ops | investor | counterparty | worker |
+|---|---|---|---|---|---|---|
+| `/health`, `/companies`, `/companies/:id` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `/companies/:id/agents` | ✓ | ✓ | ✓ | 403 | 403 | 403 |
+| `/companies/:id/treasury` | ✓ | ✓ | ✓ | ✓ | 403 | 403 |
+| `/companies/:id/obligations` | ✓ | ✓ | ✓ | ✓ (no beneficiary) | own rows | own rows |
+| `/companies/:id/approvals` | ✓ | ✓ | ✓ | 403 | own rows | own rows |
+| `/companies/:id/participants` | ✓ | ✓ | ✓ | 403 | own record | own record |
+| `/companies/:id/denials` | ✓ | ✓ | ✓ | 403 | 403 | 403 |
+| `/companies/:id/activity` | ✓ | ✓ | ✓ | 403 | 403 | 403 |
+| `/settlements/:digest/evidence` | ✓ | ✓ | 403 | 403 | 403 | 403 |
+| `POST /companies/:id/run` | ✓ | 403 | ✓ | 403 | 403 | 403 |
+
+"Own rows" means matched against the participant account the key was issued with
+(`--address 0x...`), which worker and counterparty keys must carry. Redaction is by whitelist: a
+role receives the fields listed for it and nothing else, so a field added to a view tomorrow is
+invisible to a role that was not given it today.
+
+**The `access` block.** Every `200` carries one, so a reader can tell a redacted answer from a
+complete one:
+
+```json
+"access": {
+  "authenticated": true,
+  "keyId": "k_1a2b3c4d",
+  "keyLabel": "Acme audit",
+  "role": "auditor",
+  "companyScope": ["1", "2"],
+  "redacted": ["controller"]
+}
+```
+
+`redacted` names the fields this role did not receive. It is empty when nothing was removed.
+
+**Worker identity.** An obligation names a beneficiary address; a participant record names an
+account. Where the two match, `GET /companies/:id` returns
+`identity: { address, participant, note }` resolving one to the other. Where they do not — an
+address never registered, or a deployment with no `ParticipantRegistry` — `participant` is `null`
+and `note` says exactly why. No identity is ever inferred from an address alone.
+
+**Development mode.** `FISC_AUTH=development` serves every company anonymously as a controller,
+which is what the console needs locally. It refuses to bind to anything but `127.0.0.1`/`::1`, and
+refuses `listen()` with no host at all (which binds every interface); that refusal throws rather
+than warning, because a warning in a log is not a control. The default for `pnpm serve` is
+`required`.
 
 ---
 
@@ -59,7 +149,15 @@ deciding something needs to know how stale the projection is.
   "authority": {
     "statement": "chain state is authoritative; projections and headroom are advisory"
   },
-  "runtime": { "configured": true }
+  "runtime": { "configured": true },
+  "access": {
+    "authenticated": true,
+    "keyId": "k_1a2b3c4d",
+    "keyLabel": "Acme audit",
+    "role": "auditor",
+    "companyScope": ["1", "2"],
+    "redacted": []
+  }
 }
 ```
 
@@ -106,7 +204,15 @@ revoked exhibit:
   "createdAt": "2026-12-10T14:38:14Z",
   "createdBlock": 5354230,
   "createdTx": "0xd302e2e5c4fc51f727808729b34bd838f131aa7ee6e65fe7001ed305fe337a8f",
-  "provenance": { "source": "projection", "indexedThroughBlock": 5355684, "indexedThroughHash": "0x6c91bc57…", "lagBlocks": 0 }
+  "provenance": { "source": "projection", "indexedThroughBlock": 5355684, "indexedThroughHash": "0x6c91bc57…", "lagBlocks": 0 },
+  "access": {
+    "authenticated": true,
+    "keyId": "k_1a2b3c4d",
+    "keyLabel": "Acme audit",
+    "role": "auditor",
+    "companyScope": ["1", "2"],
+    "redacted": []
+  }
 }
 ```
 
@@ -178,7 +284,15 @@ Balance, asset, decimals, settled total, spend counters and cap headroom for the
     "dailyRemaining": "4000000", "monthlyRemaining": "4000000",
     "mandateStatus": "active", "source": "projection"
   },
-  "provenance": { "source": "projection", "indexedThroughBlock": 5355684, "lagBlocks": 1 }
+  "provenance": { "source": "projection", "indexedThroughBlock": 5355684, "lagBlocks": 1 },
+  "access": {
+    "authenticated": true,
+    "keyId": "k_1a2b3c4d",
+    "keyLabel": "Acme audit",
+    "role": "auditor",
+    "companyScope": ["1", "2"],
+    "redacted": []
+  }
 }
 ```
 
@@ -467,6 +581,7 @@ digest, the EIP-712 digest the execution module verified and emitted as `approva
     "policyVersion": "policy-v1",
     "source": "runtime-trail",
     "storedAt": "2026-12-10T15:34:12.979Z",
+    "keyId": "k3f9c2a1b7d4e850",
     "context": {
       "companyId": "1",
       "decision": "allow",
@@ -475,7 +590,15 @@ digest, the EIP-712 digest the execution module verified and emitted as `approva
       "requestId": "0x4320f39051b235f81269511ac0526082a1ad65e86227b4950c62790e1326157d"
     }
   },
-  "verified": true
+  "verified": true,
+  "access": {
+    "authenticated": true,
+    "keyId": "k_1a2b3c4d",
+    "keyLabel": "Acme audit",
+    "role": "auditor",
+    "companyScope": ["1", "2"],
+    "redacted": []
+  }
 }
 ```
 
@@ -496,6 +619,15 @@ refuses to serve it:
 | `200` | Evidence stored and the hash reproduces the commitment. |
 | `404` | No settlement with that digest has been indexed. |
 | `409` | The settlement exists; the evidence does not match it. The body says which half failed. |
+| `500` | The stored record will not decrypt (`evidence_undecryptable`): the key is missing or wrong. This is never a `409` — the chain half is fine, this service cannot read its own store. |
+
+**The document is sealed at rest.** `context` is stored as AES-256-GCM ciphertext in
+`evidence_contexts.ciphertext` with its `iv`, `tag` and the `key_id` that sealed it; the plaintext
+column is empty. `contextHash` is `sha256` over the plaintext *before* encryption, which is why
+verification still works: the read path decrypts, then recomputes the hash, then compares it with
+the commitment. `keyId` in the response is the key that sealed the copy on disk. Rotation is
+`pnpm rotate` to add a key and `pnpm reencrypt` to seal existing records under it; records sealed
+under a retired key stay readable for as long as the keyring holds that key.
 
 Storing a *different* context for a digest that already has one is refused, because that is either a
 bug or an attempt to rewrite history.
@@ -585,7 +717,8 @@ wrong subject. Status is `502`, not `200`, so no caller can mistake it for a res
 { "error": "not_found", "message": "company 9 is not indexed" }
 ```
 
-An unknown path returns `404` with the endpoint list in `paths`.
+An unknown path returns `404` with the endpoint list in `paths`. Authentication failures are `401`
+and authorisation failures are `403`, both described under **Authentication and access** above.
 
 ---
 
@@ -593,10 +726,12 @@ An unknown path returns `404` with the endpoint list in `paths`.
 
 - **No writes except `run`.** Every other endpoint reads. There is no `POST /obligations`, because an
   obligation is created by a transaction the controller signs, not by an API call.
-- **No authentication.** This is a testnet demo surface bound to loopback. A deployment that faces
-  anything else needs auth and company-scoped authorisation first; `00-CURRENT-BASELINE` invariant 15
-  is about the indexer, and invariant 16 (no private data in public metadata) is not addressed by
-  this service at all.
+- **No user accounts.** Authentication is a bearer token per API key, issued by an operator with
+  `pnpm key issue` and stored hashed. There is no sign-up, no session, no password reset, and no
+  per-user history — deliberately, because the brief asks for access control over a testnet
+  deployment, not an identity provider. Keys are scoped to companies and roles, not to people.
+- **No field-level encryption of the onchain records.** Public chain data stays public; what is
+  sealed at rest is the offchain evidence context, in `evidence_contexts`.
 - **No denial or instrument endpoints yet.** v2's `PaymentDenied` and the participation instrument
   events are indexed into `denials` and `instruments`, but `docs/INTERFACES.md` section 8 asks for
   eight endpoints and none of them is a denial list. Adding routes without an agreed shape would put

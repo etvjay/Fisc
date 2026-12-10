@@ -391,12 +391,16 @@ contract AcceptanceSpecTest is BaseV2 {
         uint256 id = _obligationWithCategory(requestId, contractor, 5e6, CATEGORY_COMP);
         PaymentApprovalLib.PaymentApproval memory staleApproval =
             _approval(id, requestId, contractor, 5e6, CATEGORY_COMP);
+        // The approval must outlive the rotation delay, or it would fail as expired rather than
+        // stale, and this test would be asserting the wrong gate.
+        staleApproval.deadline = uint64(block.timestamp + 30 days);
         bytes memory staleSig = _sign(controllerAKey, moduleA.approvalDigest(staleApproval));
 
-        // Approved path: founder proposes, nominee accepts.
+        // Approved path: founder proposes, the proposal matures, nominee accepts.
         vm.prank(controllerA);
         governance.proposeFounder(companyA, controllerB);
 
+        vm.warp(block.timestamp + governance.DEFAULT_PROPOSE_DELAY());
         vm.prank(controllerB);
         governance.acceptFounder(companyA);
 

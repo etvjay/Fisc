@@ -47,16 +47,21 @@ contract InterfacesDocTest is Test {
         artifacts.push("./out/MandateRegistry.sol/MandateRegistry.json");
     }
 
+    struct Compiled {
+        bytes32 nameHash;
+        string signature;
+    }
+
     /// @notice Every event published in docs/INTERFACES.md 3a-ii hashes to what the build emits.
     function test_published_events_match_the_compiled_abi() public {
         Published[] memory published = _publishedEvents();
-        // Six v2 signatures, ten v3 ones and five v4 ones. A silent drop in any section fails here.
-        assertEq(published.length, 21, "expected twenty-one published events; the parser found another count");
-
-        // The compiled ABI is read once: scanning eight artifacts per published event was quadratic
-        // in file reads and ran the test out of gas as the document grew.
-        (string[] memory compiledNames, string[] memory compiledSigs) = _compiledEventTable();
-        assertGt(compiledNames.length, 20, "the ABI scan found implausibly few events");
+        // Parsed once for the whole test. Re-reading eight artifacts for each of nineteen events
+        // exhausted the block gas limit, which is a failure of this guard rather than a verdict on it.
+        Compiled[] memory compiled = _allCompiled();
+        // Six v2 signatures, ten v3 ones, three from the authority layer (governance version, agent
+        // implementation version, rotation timelock) and five from the settlement layer. A silent drop
+        // in any section fails here.
+        assertEq(published.length, 24, "expected twenty-four published events; the parser found another count");
 
         for (uint256 i = 0; i < published.length; ++i) {
             Published memory p = published[i];
@@ -67,69 +72,13 @@ contract InterfacesDocTest is Test {
                 string.concat(p.name, ": the doc's own signature does not hash to the doc's topic0")
             );
 
-            bool found;
-            for (uint256 j = 0; j < compiledNames.length; ++j) {
-                if (keccak256(bytes(compiledNames[j])) != keccak256(bytes(p.name))) continue;
-                found = true;
-                assertEq(
-                    keccak256(bytes(compiledSigs[j])),
-                    p.topic0,
-                    string.concat(p.name, ": doc topic0 disagrees with the compiled ABI")
-                );
-                break;
-            }
+            (string memory abiSignature, bool found) = _compiledSignature(compiled, p.name);
             assertTrue(found, string.concat(p.name, ": published in the doc but not declared in out/"));
-        }
-    }
-
-    /// @dev Every event the build declares, read from each artifact exactly once.
-    function _compiledEventTable() internal view returns (string[] memory names, string[] memory sigs) {
-        string[] memory foundNames = new string[](512);
-        string[] memory foundSigs = new string[](512);
-        uint256 n;
-
-        for (uint256 a = 0; a < artifacts.length; ++a) {
-            string memory json = vm.readFile(artifacts[a]);
-            for (uint256 i = 0; i < 128; ++i) {
-                string memory base = string.concat(".abi[", vm.toString(i), "]");
-                string memory kind;
-                try vm.parseJsonString(json, string.concat(base, ".type")) returns (string memory t) {
-                    kind = t;
-                } catch {
-                    break;
-                }
-                if (keccak256(bytes(kind)) != keccak256("event")) continue;
-
-                string memory name;
-                try vm.parseJsonString(json, string.concat(base, ".name")) returns (string memory nm) {
-                    name = nm;
-                } catch {
-                    continue;
-                }
-
-                string memory types;
-                for (uint256 j = 0; j < 32; ++j) {
-                    string memory inputType;
-                    try vm.parseJsonString(json, string.concat(base, ".inputs[", vm.toString(j), "].type")) returns (
-                        string memory it
-                    ) {
-                        inputType = it;
-                    } catch {
-                        break;
-                    }
-                    types = bytes(types).length == 0 ? inputType : string.concat(types, ",", inputType);
-                }
-                foundNames[n] = name;
-                foundSigs[n] = string.concat(name, "(", types, ")");
-                ++n;
-            }
-        }
-
-        names = new string[](n);
-        sigs = new string[](n);
-        for (uint256 i = 0; i < n; ++i) {
-            names[i] = foundNames[i];
-            sigs[i] = foundSigs[i];
+            assertEq(
+                keccak256(bytes(abiSignature)),
+                p.topic0,
+                string.concat(p.name, ": doc topic0 disagrees with the compiled ABI")
+            );
         }
     }
 
@@ -220,6 +169,75 @@ contract InterfacesDocTest is Test {
             if (b[i] == " " || b[i] == "\t" || b[i] == "\n" || b[i] == "\r") return i;
         }
         return b.length;
+    }
+
+    /// @dev Every event declared by any artifact, with its canonical signature, in artifact order.
+    function _allCompiled() internal view returns (Compiled[] memory compiled) {
+        Compiled[] memory found = new Compiled[](artifacts.length * 128);
+        uint256 n;
+
+        for (uint256 a = 0; a < artifacts.length; ++a) {
+            string memory json = vm.readFile(artifacts[a]);
+            for (uint256 i = 0; i < 128; ++i) {
+                string memory base = string.concat(".abi[", vm.toString(i), "]");
+                string memory kind;
+                try vm.parseJsonString(json, string.concat(base, ".type")) returns (string memory t) {
+                    kind = t;
+                } catch {
+                    break;
+                }
+                if (keccak256(bytes(kind)) != keccak256("event")) continue;
+
+                string memory name;
+                try vm.parseJsonString(json, string.concat(base, ".name")) returns (string memory nm) {
+                    name = nm;
+                } catch {
+                    continue;
+                }
+
+                found[n] = Compiled({nameHash: keccak256(bytes(name)), signature: _typesOf(json, base, name)});
+                ++n;
+            }
+        }
+
+        compiled = new Compiled[](n);
+        for (uint256 i = 0; i < n; ++i) {
+            compiled[i] = found[i];
+        }
+    }
+
+    /// @dev Rebuild `eventName(type,type,...)` from the argument types of one ABI entry.
+    function _typesOf(string memory json, string memory base, string memory eventName)
+        internal
+        view
+        returns (string memory)
+    {
+        string memory types;
+        for (uint256 j = 0; j < 32; ++j) {
+            string memory inputType;
+            try vm.parseJsonString(json, string.concat(base, ".inputs[", vm.toString(j), "].type")) returns (
+                string memory it
+            ) {
+                inputType = it;
+            } catch {
+                break;
+            }
+            types = bytes(types).length == 0 ? inputType : string.concat(types, ",", inputType);
+        }
+        return string.concat(eventName, "(", types, ")");
+    }
+
+    /// @dev Find `eventName(...)` in the compiled set.
+    function _compiledSignature(Compiled[] memory compiled, string memory eventName)
+        internal
+        pure
+        returns (string memory signature, bool found)
+    {
+        bytes32 nameHash = keccak256(bytes(eventName));
+        for (uint256 i = 0; i < compiled.length; ++i) {
+            if (compiled[i].nameHash == nameHash) return (compiled[i].signature, true);
+        }
+        return ("", false);
     }
 
     // ---------------------------------------------------------------------- strings
