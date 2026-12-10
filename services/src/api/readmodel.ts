@@ -421,27 +421,33 @@ export class ReadModel {
     };
   }
 
-  /** The company's active mandate, or null. Used to replay a mandate check for a denial. */
-  activeMandate(companyId: string): {
-    readonly mandateId: string;
-    readonly version: string;
-    readonly asset: string;
-    readonly perTxCap: string;
-    readonly dailyCap: string;
-    readonly monthlyCap: string;
-    readonly status: string;
-  } | null {
+  /** The indexed block's timestamp, or null when the block has not been recorded. */
+  blockTimestamp(blockNumber: number): number | null {
+    return this.clock.epochSeconds(blockNumber);
+  }
+
+  /** The company's active mandate, or null. */
+  activeMandate(companyId: string): MandateSummary | null {
     const row = this.mandateRows(companyId).find((m) => m.status === 'active');
-    if (!row) return null;
-    return {
-      mandateId: row.mandate_id,
-      version: row.version,
-      asset: row.asset,
-      perTxCap: row.per_tx_cap,
-      dailyCap: row.daily_cap,
-      monthlyCap: row.monthly_cap,
-      status: row.status,
-    };
+    return row ? toMandateSummary(row) : null;
+  }
+
+  /**
+   * The mandate that governed the company at `blockNumber`: issued at or before it, and not
+   * revoked or suspended before it.
+   *
+   * This is what explains a denial. Using whichever mandate is active *now* is how a denial
+   * gets described in terms of a rule that never refused it — the live case being a refusal
+   * under mandate 1 that reads as "not indexed" once mandate 1 is revoked.
+   */
+  mandateAt(companyId: string, blockNumber: number): MandateSummary | null {
+    // `issued_block`, not `block_number`: the latter moves on every lifecycle event, so using
+    // it would make a revoked mandate look like it was issued after the denial it refused.
+    const rows = this.mandateRows(companyId).filter((row) => row.issued_block <= blockNumber);
+    const covering = rows
+      .filter((row) => row.revoked_block === null || row.revoked_block > blockNumber)
+      .sort((a, b) => b.issued_block - a.issued_block)[0];
+    return covering ? toMandateSummary(covering) : null;
   }
 
   private mandateRows(companyId: string): MandateRow[] {
@@ -658,6 +664,9 @@ interface MandateRow {
   readonly authority_class: string;
   readonly autonomous_limit: string | null;
   readonly conditional_limit: string | null;
+  readonly block_number: number;
+  readonly issued_block: number;
+  readonly revoked_block: number | null;
 }
 
 interface ObligationRow {
@@ -735,6 +744,28 @@ export class BlockClock {
     const row = one<{ timestamp: number }>(this.db, 'SELECT timestamp FROM indexed_blocks WHERE number = ?', blockNumber);
     return row?.timestamp ?? null;
   }
+}
+
+export interface MandateSummary {
+  readonly mandateId: string;
+  readonly version: string;
+  readonly asset: string;
+  readonly perTxCap: string;
+  readonly dailyCap: string;
+  readonly monthlyCap: string;
+  readonly status: string;
+}
+
+function toMandateSummary(row: MandateRow): MandateSummary {
+  return {
+    mandateId: row.mandate_id,
+    version: row.version,
+    asset: row.asset,
+    perTxCap: row.per_tx_cap,
+    dailyCap: row.daily_cap,
+    monthlyCap: row.monthly_cap,
+    status: row.status,
+  };
 }
 
 const AUTHORITY_CLASS_NAMES = ['none', 'autonomous', 'conditional', 'human'] as const;

@@ -137,8 +137,8 @@ export function applyEvent(context: ProjectContext, event: DecodedLog, blockTime
         `INSERT INTO mandates(mandate_id, company_id, version, asset, per_tx_cap, daily_cap, monthly_cap,
                               valid_from, valid_until, status, issued_control_version,
                               authority_class, autonomous_limit, conditional_limit,
-                              block_number, tx_hash, block_hash)
-         VALUES(?,?,?,?,?,?,?,?,?,'active',?,?,?,?,?,?,?)
+                              issued_block, block_number, tx_hash, block_hash)
+         VALUES(?,?,?,?,?,?,?,?,?,'active',?,?,?,?,?,?,?,?)
          ON CONFLICT(mandate_id) DO UPDATE SET
            version = excluded.version, asset = excluded.asset, per_tx_cap = excluded.per_tx_cap,
            daily_cap = excluded.daily_cap, monthly_cap = excluded.monthly_cap,
@@ -147,6 +147,7 @@ export function applyEvent(context: ProjectContext, event: DecodedLog, blockTime
            authority_class = excluded.authority_class,
            autonomous_limit = excluded.autonomous_limit,
            conditional_limit = excluded.conditional_limit,
+           issued_block = excluded.issued_block,
            block_number = excluded.block_number, tx_hash = excluded.tx_hash, block_hash = excluded.block_hash`,
       ).run(
         text(event, 'mandateId'),
@@ -162,6 +163,7 @@ export function applyEvent(context: ProjectContext, event: DecodedLog, blockTime
         authorityClass,
         autonomous,
         conditional,
+        block,
         block,
         tx,
         hash,
@@ -185,30 +187,26 @@ export function applyEvent(context: ProjectContext, event: DecodedLog, blockTime
     }
 
     case 'MandatePaused':
-      db.prepare(`UPDATE mandates SET status = 'suspended', block_number = ?, tx_hash = ?, block_hash = ? WHERE mandate_id = ?`).run(
-        block,
-        tx,
-        hash,
-        text(event, 'mandateId'),
-      );
+      db.prepare(
+        `UPDATE mandates SET status = 'suspended', suspended_block = ?, block_number = ?, tx_hash = ?, block_hash = ?
+         WHERE mandate_id = ?`,
+      ).run(block, block, tx, hash, text(event, 'mandateId'));
       break;
 
     case 'MandateResumedEvent':
-      db.prepare(`UPDATE mandates SET status = 'active', block_number = ?, tx_hash = ?, block_hash = ? WHERE mandate_id = ?`).run(
-        block,
-        tx,
-        hash,
-        text(event, 'mandateId'),
-      );
+      db.prepare(
+        `UPDATE mandates SET status = 'active', suspended_block = NULL, block_number = ?, tx_hash = ?, block_hash = ?
+         WHERE mandate_id = ?`,
+      ).run(block, tx, hash, text(event, 'mandateId'));
       break;
 
     case 'MandateRevokedEvent':
-      db.prepare(`UPDATE mandates SET status = 'revoked', block_number = ?, tx_hash = ?, block_hash = ? WHERE mandate_id = ?`).run(
-        block,
-        tx,
-        hash,
-        text(event, 'mandateId'),
-      );
+      // `revoked_block` is what lets a denial be explained by the mandate that refused it,
+      // rather than by whichever mandate happens to be active when someone reads the API.
+      db.prepare(
+        `UPDATE mandates SET status = 'revoked', revoked_block = ?, block_number = ?, tx_hash = ?, block_hash = ?
+         WHERE mandate_id = ?`,
+      ).run(block, block, tx, hash, text(event, 'mandateId'));
       break;
 
     case 'SpendConsumed': {
