@@ -34,8 +34,8 @@ intending it.
 | AI CFO runtime (LLM → policy engine → executor) | **Built and tested** (139 tests, 35 suites). In `cfo-runtime/`. | Component status below |
 | Web console | **Built.** One self-contained page (`web/index.html`) that reads the live chain over JSON-RPC in the browser and runs the policy check client-side. No key, no build. | Component status below |
 
-Anything in this README that is not yet real is marked **TODO** with what will fill it. No address,
-transaction hash or screenshot in this document is invented.
+No address, transaction hash or screenshot in this document is invented. Where a claim rests on a
+test rather than a live transaction, or on nothing at all, the text says which.
 
 ### Component status
 
@@ -325,11 +325,14 @@ refusal.
 
 ### The agent runtime and the UI
 
-**TODO.** Those packages are not in this tree yet. Their documentation lands with them:
+Both are in this tree.
 
-- `agent/` — `pnpm verify` (tests), `pnpm demo` (the recorded Northstar and injection runs),
-  `pnpm cfo serve --port 8787` (HTTP API the UI calls: `GET /health`, `POST /run`, `GET /evidence`)
-- `web/` — `pnpm build`, then the single operator screen
+- `cfo-runtime/` — `pnpm verify` (139 tests, 35 suites), `pnpm demo` (the recorded Northstar and
+  injection runs, offline), `pnpm serve` (the HTTP surface: `GET /health`, `POST /run`,
+  `GET /evidence`).
+- `web/` — no build. Serve the folder and open it: `python3 -m http.server 8080 --directory web`, then
+  `http://localhost:8080/?company=2`. One self-contained page; it reads the chain over JSON-RPC and
+  runs the policy check client-side, and it never holds a key.
 
 ---
 

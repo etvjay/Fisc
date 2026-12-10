@@ -43,9 +43,10 @@ numbers in it, not an error code: *"30 tUSD8 exceeds the 20 tUSD8 per-transactio
 [README's denial section](../README.md#what-a-denial-looks-like) shows the same text the console
 shows, because both come from the policy engine.
 
-**Honest weakness.** The console is not in this tree, so this criterion rests on a package that
-still has to be merged and screenshot. If it does not land, the demo is terminal-only and this
-criterion scores materially lower.
+**Honest weakness.** The console is one page and it reads chain state; it never signs anything, so the
+"run CFO" verdict is computed in the browser from the same rules the runtime applies. The strongest
+version of this criterion would be a console that submits real transactions — that needs a key in the
+browser, which is the one thing this design refuses to do.
 
 ### 2. A clear, well-structured demo — 10 points
 
@@ -53,9 +54,9 @@ criterion scores materially lower.
 on-screen output for each beat: funded → paid → cap refused → revoked → refused again, then the
 injection scene, then a status-0 refusal on the explorer.
 
-**Honest weakness.** Two beats cannot be shot yet — the console scene (needs `web/`) and the
-explorer scene (needs the deploy). The script names both and says what fills them rather than
-describing footage that does not exist.
+**Honest weakness.** The recorded clip is 19 s and covers the console, both companies and both
+verdicts. The full 4:30 script is a narration plan, not yet a recording; the beats that need a
+terminal walkthrough have not been shot.
 
 ### 3. Documentation — 10 points
 
@@ -187,8 +188,7 @@ explorer links to `out/live-northstar.md`.
 1. ~~Fund the deployer; deploy and verify~~ **done.** Nine contracts live and verified on 44005.
 2. ~~Run the live scenario and paste the transaction table~~ **done.** Ten hashes in the README and in
    `deployments/aevum-testnet.json`, each re-verified by receipt.
-3. Merge `web/`. Its README replaces the remaining TODO paragraph in the root README; the runtime
-   paragraph is already backed by a run.
+3. ~~Merge `web/`~~ **done.** `web/index.html` is committed and recorded.
 4. Record [docs/DEMO.md](DEMO.md) end to end. Re-read every number on screen against the README.
 5. Publish the repository. Confirm the LICENSE and NOTICE are at the root of what a stranger clones.
 6. Submit the DoraHacks form with the repo link, the video, and this project's one-line description.
