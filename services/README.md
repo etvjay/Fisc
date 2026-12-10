@@ -16,7 +16,7 @@ pnpm keygen                                          # evidence keyring, 0600, r
 FISC_DB=.data/fisc.sqlite pnpm index                 # backfill from block 5354230, then catch up
 pnpm key issue --company 1 --role controller         # one API key; the token is printed once
 FISC_DB=.data/fisc.sqlite pnpm serve                 # Company API on http://127.0.0.1:8788
-pnpm verify                                          # typecheck + 104 tests, no network
+pnpm verify                                          # typecheck + 127 tests, no network
 ```
 
 `pnpm index` prints the windows it read and the cursor it reached. No chain key is read and none is
@@ -54,6 +54,7 @@ may happen.
 | `src/api/` | The read model, the HTTP surface, and the field-scoping layer (`scope.ts`) |
 | `src/auth/` | API keys (issued, hashed, revoked) and the role/route matrix |
 | `src/evidence/` | Context storage keyed by settlement digest, sealed with AES-256-GCM, verified on read |
+| `src/participation/` | Integer-only distribution calculation, its terms join, and a hash-verified ledger — `pnpm participation` |
 | `fixtures/` | Real logs recorded from Aevum testnet, so the offline suite folds real events |
 | `scripts/record-fixture.ts` | How the fixtures were produced |
 

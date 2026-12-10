@@ -434,7 +434,7 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
 
 ## What is not shown
 
-- **No audit and no formal verification.** What exists is 164 contract tests, 182 runtime tests, 58 service tests, 5 invariants over a stateful fuzz
+- **No audit and no formal verification.** What exists is 164 contract tests, 182 runtime tests, 89 service tests, 48 SDK tests, 5 invariants over a stateful fuzz
   campaign, and an internal adversarial review that found and fixed four real defects. None of that is
   an audit, and nothing here is production software. It is a testnet prototype on test tokens.
 - **Controllers must be EOAs.** Signature checks use `ECDSA.recover` with no EIP-1271, so a Safe or
@@ -447,10 +447,13 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
   and mined before it still settles. That is correct for a signed authorisation, but it is not
   "freeze the agent mid-payment".
 - **Single-founder governance.** One controller per company. No board, no voting, no multisig.
-- **Compensation only, and nothing tokenised.** No equity, no profit or revenue participation, no
-  acquisitions. Those are in the design package and deliberately outside this slice — a sellable
-  company NFT is a securities question, not an engineering one, and the NFT is soulbound precisely so
-  this demo makes no such claim. Every designed-but-unbuilt capability, with the reason, is in
+- **Compensation is the only settled instrument, and nothing is tokenised.** Equity, profit and
+  revenue instruments are typed and stored onchain, and `services/src/participation/` computes what a
+  period distributes to each of them as an auditable, hash-verified record — but the calculation moves
+  no money: entitlements become obligations through the same propose/approve/settle path. A sellable
+  company NFT would be a securities question rather than an engineering one, and the NFT is soulbound
+  precisely so this demo makes no such claim. No acquisitions. Every designed-but-unbuilt capability,
+  with the reason, is in
   [`docs/ROADMAP.md`](docs/ROADMAP.md).
 - **No indexer, database or backend.** Chain state is the source of truth. `PaymentSettled` carries
   every correlated id so an indexer can be added later without touching a contract.
@@ -518,6 +521,11 @@ cfo-runtime/               TypeScript — context → LLM intents → policy eng
     scenarios/             the Northstar fixture used by `pnpm demo`
     server/                a local HTTP surface for the console
   test/                    182 tests: policy, injection, authority classes, daily caps, fencing, replay
+sdk/                       TypeScript — typed client and the MCP surface an external agent is given
+  src/client.ts            reads company state; builds create/propose/approve; cannot settle
+  src/abi/                 ABIs generated from contracts/out, pinned by test/abi-drift.test.ts
+  src/mcp/                 four read tools and one write: propose_obligation
+  scripts/sync-abi.mjs     regenerate the ABIs; --check fails on drift
 web/
   index.html               the console shell: sidebar, six routes, both themes of chrome
   js/                      keccak, ABI coder, config, chain reads, API adapter, formatting
@@ -535,6 +543,9 @@ cd cfo-runtime && pnpm install && pnpm verify
 
 # The full scenario with no model key and no network.
 cd cfo-runtime && pnpm demo
+
+# The SDK and the MCP surface. 48 tests, no network, no key.
+cd sdk && pnpm install && pnpm verify
 
 # The spec-shaped scenario on a local Shanghai chain (100 → 15 → 85, refuse 30, revoke, refuse).
 cd contracts && anvil --hardfork shanghai &
@@ -561,6 +572,7 @@ check above.
 | What is designed and not built, in order | [`docs/ROADMAP.md`](docs/ROADMAP.md) |
 | The design brief this slice implements, unedited | [`docs/design/README.md`](docs/design/README.md) |
 | The v2 contract interfaces, field by field | [`docs/INTERFACES.md`](docs/INTERFACES.md) |
+| The SDK, the MCP tools, and the distribution rounding rule | [`docs/SDK.md`](docs/SDK.md) |
 | Consequential decisions and their guards | [`contracts/DECISIONS.md`](contracts/DECISIONS.md) |
 | Every address and evidence hash, machine-readable | [`deployments/aevum-testnet.json`](deployments/aevum-testnet.json) |
 
