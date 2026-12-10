@@ -27,6 +27,7 @@ export interface ContractSet {
   readonly MandateRegistry?: Address;
   readonly ObligationManager?: Address;
   readonly ParticipationRegistry?: Address;
+  readonly ParticipantRegistry?: Address;
   readonly EvidenceRegistry?: Address;
 }
 
@@ -84,6 +85,7 @@ const CONTRACT_KEYS: readonly (keyof ContractSet)[] = [
   'MandateRegistry',
   'ObligationManager',
   'ParticipationRegistry',
+  'ParticipantRegistry',
   'EvidenceRegistry',
 ];
 
