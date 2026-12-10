@@ -164,6 +164,53 @@ struct Obligation {
 `propose` records `msg.sender` as `createdBy`. `executePayment` passes the obligation's `category` into
 `consume` and requires the approval's `category` to equal it.
 
+
+### 3a-ii. Exact event signatures (authoritative)
+
+These three are the ones another package already needs. The topic hashes are computed, not transcribed,
+so a contract that emits a different order simply will not match and the indexer will report it as
+unrecognised rather than silently mis-decoding it.
+
+```solidity
+event PaymentSettled(
+    uint256 indexed companyId,
+    uint256 indexed obligationId,
+    bytes32 indexed requestId,
+    uint256 mandateId,
+    uint256 mandateVersion,
+    uint256 agentId,
+    address recipient,
+    address asset,
+    uint256 amount,
+    bytes32 category,
+    uint256 controlVersion,
+    uint256 nonce,
+    bytes32 approvalDigest,
+    uint8 authorityClass
+);
+// PaymentSettled(uint256,uint256,bytes32,uint256,uint256,uint256,address,address,uint256,bytes32,uint256,uint256,bytes32,uint8)
+// topic0 0xb3a83d65464192b06c7c81005309cf0d2cc4d1242a49e5f0bfea393a58c24c28
+
+event EvidenceRecorded(
+    bytes32 indexed settlementDigest,
+    uint256 indexed companyId,
+    uint256 obligationId,
+    bytes32 requestId,
+    bytes32 contextHash,
+    bytes32 policyVersion,
+    uint8 decision,
+    uint8 authorityClass,
+    uint64 recordedAt
+);
+// topic0 0x04f14d2a17898181a12a0cd1c7eddc346bd524d299ed0528afdc29996c0a8148
+
+event FounderTransferred(uint256 indexed companyId, address indexed from, address indexed to);
+// topic0 0x164bdebad3f8239f2092a69f6b39fd3bc59b24a3ad7b94534fab4f421efe1456
+```
+
+Every other v2 event keeps its v1 shape unless a field is listed above. The contracts thread publishes
+the remainder in this section as it writes them, with the same computed-topic treatment.
+
 ## 4. `ParticipationRegistry` (new, P1)
 
 Typed instruments, because the brief forbids encoding different legal instruments in one opaque blob.
