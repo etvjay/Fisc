@@ -547,6 +547,9 @@ cd cfo-runtime && pnpm demo
 # The SDK and the MCP surface. 48 tests, no network, no key.
 cd sdk && pnpm install && pnpm verify
 
+# The services: indexer, API and evidence store. 127 tests.
+cd services && pnpm install && pnpm test
+
 # The spec-shaped scenario on a local Shanghai chain (100 → 15 → 85, refuse 30, revoke, refuse).
 cd contracts && anvil --hardfork shanghai &
 cd contracts && forge script script/Northstar.s.sol --rpc-url http://127.0.0.1:8545 --broadcast

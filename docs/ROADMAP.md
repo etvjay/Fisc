@@ -89,7 +89,7 @@ broadcast log can report a failure for a transaction that mines minutes later.
    A company that wants notice before its authority changes needs a delay, and the delay belongs in
    the governance module, not in the caller.
 3. **Point every surface at v3.** This replaces a stale item that claimed no indexer existed: the
-   indexer does exist, reads `PaymentSettled` into a `settlements` table, and passes 66 tests. What is
+   indexer does exist, reads `PaymentSettled` into a `settlements` table, and passes 127 tests with the API around it. What is
    missing is that **no surface reads the v3 set at all** — `web/js/config.js` has `contracts: null`
    for v3, `cfo-runtime` still names v1's addresses, and `services/` defaults to the v2 manifest. v3 is
    deployed, exercised and invisible to the product.
