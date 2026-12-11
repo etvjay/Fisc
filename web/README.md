@@ -5,7 +5,7 @@ Both read and compute; neither signs.
 
 | Page | What it is |
 |---|---|
-| `index.html` | The landing page. A hero, three live figures from the chain, and six artifact cards — a decoded refusal, a settlement digest, the mandate caps, the execution key, the kill switch, the acquisition state — each naming the read that produced it. |
+| `index.html` | The landing page. A condition in the H1, a proven / not-proven strip directly under it, four build figures with the command that produced each, then one refused payment rendered from both sides — what the agent submitted beside what the contract did — with the receipt under both. After that: the mechanism as five numbered acts, six chain reads, and two doors. |
 | `console.html` | The seven MVP screens of the Programmable Company OS. |
 
 Both pages share `css/tokens.css`; the console adds `css/console.css` and the landing page
@@ -53,19 +53,54 @@ Any static file server:
 
 ```bash
 python3 -m http.server 8080 --directory web
-# http://localhost:8080/                      → the landing page (v1, company 2: the recorded refusal)
+# http://localhost:8080/                      → the landing page (v4, company 1: the live refusal)
 # http://localhost:8080/console.html          → the console, v4, company 1 "Northstar Labs"
 # http://localhost:8080/console.html?company=2         → v4, company 2 "Orbit Metals"
 # http://localhost:8080/console.html?deployment=v3     → v3, company 2 (active mandate)
 # http://localhost:8080/console.html?deployment=v3&company=1 → v3, company 1 (the revocation exhibit)
 # http://localhost:8080/console.html?deployment=v2     → v2, company 2
 # http://localhost:8080/console.html?deployment=v1     → v1, company 2
-# http://localhost:8080/?deployment=v1&company=1 → the landing page for the revoked exhibit
+# http://localhost:8080/?deployment=v1               → the v1 landing page, company 1 (its refusal)
 ```
 
-The landing page defaults to the v1 record, company 2, because that is where an over-cap payment was
-actually sent and actually reverted. `?deployment=` and `?company=` override it, and every figure on
-the page follows. The console it links to opens on the company the page just described.
+The landing page opens on the deployment `js/config.js` names — v4 — and on company 1, because that is
+where the module refused a payment and left the record this page is built to show. On a deployment that
+names an `exhibitCompany` (v1, v2, v3 all do) the page opens on that company instead, which is where
+their refusals live. `?deployment=` and `?company=` override both, and every figure on the page and
+every console link follows the company the page actually read.
+
+## The landing page's spine
+
+The order is not decorative; each section answers the question the one before it raises.
+
+1. **The H1 is a condition, not a name.** "A company account that cannot pay outside its mandate."
+   The subtitle carries what it is, who it is for, and the differentiator in one sentence.
+2. **Proven / not proven, directly under the claim, at the same weight, with a label.** Testnet only;
+   the 60 s / 3600 s rotation timelock is a demonstration shortening; no audit and no formal
+   verification; tUSD8 has no public mint, so a company created in the console cannot be funded by its
+   owner. These are the README's limitations, moved to where the claim is made.
+3. **Numbers with provenance.** Build facts only — 308 contract tests, 182 runtime tests, 128 indexed
+   events, 22/22 wallet assertions — each with the command that produced it. No growth metric, and no
+   figure that exists only in a run log.
+4. **The refusal, from both sides.** One event: the payment the agent submitted (its obligation, payee,
+   amount, and the per-transaction cap it ran into) beside what the contract did with it. The two panels
+   and the receipt are reads of the same company at the same block.
+5. **The receipt names what a receipt can name.** A status-0 transaction carries a status and no
+   reason; the named error is the selector returned by replaying the same calldata through `eth_call`.
+   A `recordDenial` transaction carries status 1 because it succeeded, and the reason it stores is
+   `MandateRefused(bytes4)` — the wrapper. The gate inside it, `PerTxCapExceeded()`, is read the same
+   way: `MandateRegistry.previewConsume` on the same spend. The page prints both and says which is
+   which.
+6. **The mechanism is five verbs, each naming who acts.** Company → appointment → mandate →
+   obligation → settlement. The agent appears twice; the cap is set by the controller and re-checked by
+   the contract.
+7. **Every heading is a claim** and the section is the evidence for it. The six record cards each print
+   the call that produced them.
+8. **Two doors.** The console for a reader who wants to act, and the deployment record, the readme and
+   the repository for a reader who wants to check.
+
+The refusal section degrades honestly: where a deployment has no refusal for the company being read,
+the panels say so and the page renders nothing in their place rather than describing one.
 
 
 Committed to another origin: GitHub Pages, Netlify, an S3 bucket — anything that serves files.

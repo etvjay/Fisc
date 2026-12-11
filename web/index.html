@@ -3,23 +3,11 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Fisc — a Programmable Company OS with an AI CFO</title>
-<meta name="description" content="A company onchain as a soulbound identity, with an AI CFO that pays what it owes inside a mandate it cannot widen. Caps, approvals and refusals are recorded, not promised." />
+<title>Fisc — the company account that cannot pay outside its mandate</title>
+<meta name="description" content="A company onchain with an AI CFO: a soulbound identity, an isolated treasury, a mandate that bounds the agent. One refused payment is shown from both sides — what the agent asked for, and what the contract did — with the transaction that proves it." />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111111'/%3E%3Cpath d='M11 9h11v3h-7v4h6v3h-6v6h-4z' fill='%23ffffff'/%3E%3C/svg%3E" />
 <link rel="stylesheet" href="css/tokens.css" />
 <link rel="stylesheet" href="css/landing.css" />
-<script>
-  /* The page's figures come from the recorded scenario on the v1 deployment, company 1 — the one
-   * company on chain that has both a payment that settled and a payment the contract refused, so
-   * the three figures above are all non-zero and all real. Asking for another deployment/company in
-   * the URL overrides this; the console it links to then shows the company the page described. */
-  (function () {
-    if (location.search.indexOf('deployment=') === -1) {
-      try { history.replaceState(null, '', '?deployment=v1&company=1' + location.hash); }
-      catch (e) { /* file:// forbids replaceState; the read still works, only the URL keeps no default */ }
-    }
-  })();
-</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -28,132 +16,213 @@
   <div class="site-head-inner">
     <a class="wordmark" href="./">Fisc<span> company os</span></a>
     <nav class="site-nav" aria-label="Primary">
-      <a href="#proof">Proof</a>
-      <a href="#how">How it works</a>
+      <a href="#limits">What is not proven</a>
+      <a href="#refusal">The refusal</a>
+      <a href="#how">The mechanism</a>
       <a href="#records">Records</a>
-      <a href="console.html?deployment=v1&amp;company=1#/overview">Console</a>
     </nav>
-    <a class="btn btn-dark" href="console.html?deployment=v1&amp;company=1#/overview">Open the console</a>
+    <a class="btn btn-dark" data-console href="console.html#/overview">Open the console</a>
   </div>
 </header>
 
 <main id="main">
+
+  <!-- 1–2. H1 is a condition, not a company name. The subtitle carries what it is, who it is for,
+       and the differentiator in one sentence. -->
   <div class="band hero-band">
     <section class="hero" aria-labelledby="hero-heading" data-contrast-bg="#1F7A72">
-      <p class="hero-eyebrow"><span data-copy="hero.eyebrow">Programmable Company OS · Aevum testnet 44005</span></p>
-      <h1 id="hero-heading"><span data-copy="hero.heading">A Programmable Company OS with an AI CFO that cannot breach its mandate.</span></h1>
-      <p class="hero-sub"><span data-copy="hero.sub">The company exists onchain as a soulbound identity, with a treasury, a governor and a mandate. The AI CFO reads what it owes and proposes payments; a deterministic policy engine and an onchain module re-derive every field, and the contract refuses anything over the limit — in a transaction you can read.</span></p>
+      <p class="hero-eyebrow">Programmable company · Aevum testnet, chain 44005</p>
+      <h1 id="hero-heading">A company account that cannot pay outside its mandate.</h1>
+      <p class="hero-sub">Fisc puts a company onchain — a soulbound identity, an isolated treasury, an appointed AI CFO and the mandate that bounds it — for teams that want an agent to pay what the company owes without trusting the agent's judgement. The model proposes. A policy engine and the contract re-derive every field. The treasury pays only what survives both.</p>
       <div class="hero-actions">
-        <a class="btn btn-light" href="console.html?deployment=v1&amp;company=1#/overview">Open the console</a>
-        <a class="btn btn-ghost" href="#proof">See the recorded refusal</a>
+        <a class="btn btn-light" href="#refusal">See the refused payment</a>
+        <a class="btn btn-ghost" data-console href="console.html#/overview">Open the console</a>
       </div>
     </section>
   </div>
 
-  <section class="trust" aria-label="What this build runs on">
-    <div class="trust-inner">
-      <span class="trust-label">Runs on</span>
-      <ul class="trust-marks" style="margin:0;padding:0">
-        <li>Aevum testnet · 44005</li>
-        <li>Solidity 0.8.24</li>
-        <li>tUSD8 · 6 decimals</li>
-        <li>EIP-712 approvals</li>
-        <li>Shanghai EVM</li>
-        <li class="pending">Partner marks — awaiting assets</li>
-      </ul>
-    </div>
-  </section>
-
-  <section class="stats-band" id="proof" aria-labelledby="proof-heading">
-    <div class="wrap">
-      <h2 id="proof-heading" class="sr-only">What the contract has recorded</h2>
-      <div class="stats" id="stats" aria-busy="true">
-        <article class="card stat">
-          <p class="stat-kicker">Treasury held</p>
-          <p class="stat-value" id="stat-treasury"><span class="sk sk-44" aria-hidden="true"></span><span class="sr-only">Reading the treasury balance…</span></p>
-          <p class="stat-caption">Held in a treasury whose only outflow is a settlement the execution module submits.</p>
-          <p class="stat-read" id="stat-treasury-read">reading CompanyTreasury.balanceOf…</p>
-        </article>
-        <article class="card stat">
-          <p class="stat-kicker">Payments settled</p>
-          <p class="stat-value" id="stat-settled"><span class="sk sk-44" aria-hidden="true"></span><span class="sr-only">Reading settlements…</span></p>
-          <p class="stat-caption">Each carried an EIP-712 approval the controller signed, bound to one obligation.</p>
-          <p class="stat-read" id="stat-settled-read">reading PaymentSettled…</p>
-        </article>
-        <article class="card stat">
-          <p class="stat-kicker">Refusals recorded</p>
-          <p class="stat-value" id="stat-refused"><span class="sk sk-44" aria-hidden="true"></span><span class="sr-only">Reading refusals…</span></p>
-          <p class="stat-caption">A payment the contract itself rejected. A refusal is an outcome, not an error page.</p>
-          <p class="stat-read" id="stat-refused-read">reading status-0 transactions…</p>
-        </article>
+  <!-- 6. The limits sit directly under the claim, at the same weight, with a label naming what is
+       which. Every item here appears in the README's limitations; on this page it is not buried. -->
+  <section class="limits" id="limits" aria-labelledby="limits-heading">
+    <div class="wrap limits-inner">
+      <div class="limits-head">
+        <p class="limits-label">What is proven · what is not</p>
+        <h2 id="limits-heading">A testnet build on a shortened timelock, with no audit. Read the rest with that in front.</h2>
       </div>
-      <p class="artifact-note" id="stats-note" aria-live="polite">Reading chain state…</p>
+      <div class="limits-cols">
+        <div class="limits-col proven">
+          <h3>Proven, on chain 44005</h3>
+          <ul>
+            <li><b>Four settlements</b> of 0.05 tUSD8, on the v4 record, paid one obligation to zero — each carrying an EIP-712 approval signed by the controller.</li>
+            <li><b>A refused payment is recorded on chain</b> with the module's own error, not a screenshot of one.</li>
+            <li><b>A 2-of-3 contract controller</b> validated an approval through EIP-1271 and executed four controller calls through its own threshold path.</li>
+            <li><b>Control moved</b> through a governed acquisition to completion, and again through a timelocked rotation.</li>
+          </ul>
+        </div>
+        <div class="limits-col unproven">
+          <h3>Not proven</h3>
+          <ul>
+            <li><b>Testnet only.</b> Chain 44005, a test token, no mainnet deployment and no value at risk here.</li>
+            <li><b>The rotation timelock is a demonstration shortening.</b> 60 s to propose and 3600 s to accept, against the 2-day default. A real transaction, not a skipped check — and not a production setting.</li>
+            <li><b>No audit and no formal verification.</b> 308 contract tests and 14 invariants are evidence, not a substitute.</li>
+            <li><b>A company created through the console cannot be funded by its owner.</b> tUSD8 has no public mint, so funds must be transferred from a wallet that already holds some.</li>
+          </ul>
+        </div>
+      </div>
     </div>
   </section>
 
-  <section class="section alt" id="how" aria-labelledby="how-heading">
+  <!-- 3. Numbers with provenance. Build facts only, each naming the command that produced it. -->
+  <section class="stats-band" id="numbers" aria-labelledby="numbers-heading">
     <div class="wrap">
       <div class="section-head">
-        <h2 id="how-heading"><span class="grey">Three gates between</span>an approval and money.</h2>
-        <p class="sub">A payment cannot exist as a pending record here. It is a signed payload, a contract check, and a receipt — in that order, and only the last one moves anything.</p>
+        <h2 id="numbers-heading"><span class="grey">Every figure here names</span>the command that produced it.</h2>
+        <p class="sub">Build facts, not growth metrics. Measured on merged main at commit c46e646, the commit this page was built on.</p>
       </div>
-      <div class="features">
-        <article class="card feature">
-          <div class="icon-panel" aria-hidden="true"><span class="mark"></span></div>
-          <h3>Signed for one exact action</h3>
-          <p>The controller signs this recipient, this asset, this amount, this obligation, under this mandate version and control epoch, for one nonce, until one deadline. Change a field and the signer changes.</p>
+      <div class="stats" id="stats" aria-busy="false">
+        <article class="card stat">
+          <p class="stat-kicker">Contract tests</p>
+          <p class="stat-value">308</p>
+          <p class="stat-caption">across 32 suites, with 14 invariants over a stateful fuzz.</p>
+          <p class="stat-read">./contracts/script/test.sh · merged main c46e646</p>
         </article>
-        <article class="card feature">
-          <div class="icon-panel" aria-hidden="true"><span class="mark diamond"></span></div>
-          <h3>Checked before anything moves</h3>
-          <p>The execution module reads the mandate's per-transaction, daily and monthly caps from the chain and applies them in a fixed order, plus the caller gate and the replay guard.</p>
+        <article class="card stat">
+          <p class="stat-kicker">CFO runtime</p>
+          <p class="stat-value">182</p>
+          <p class="stat-caption">runtime tests, plus 150 service and 82 SDK tests.</p>
+          <p class="stat-read">cd cfo-runtime &amp;&amp; pnpm verify · merged main c46e646</p>
         </article>
-        <article class="card feature">
-          <div class="icon-panel" aria-hidden="true"><span class="mark round"></span></div>
-          <h3>Refused in the contract</h3>
-          <p>An amount over the cap reverts with a named error and the contract's own numbers: <span class="mono">PerTxCapExceeded(2000000, 1000000)</span>. The refusal is a transaction you can open on the explorer.</p>
+        <article class="card stat">
+          <p class="stat-kicker">Indexer</p>
+          <p class="stat-value">128</p>
+          <p class="stat-caption">events indexed from a clean dataset: 0 unrecognised, 0 rewinds.</p>
+          <p class="stat-read">indexer over an empty .data · merged main c46e646</p>
         </article>
+        <article class="card stat">
+          <p class="stat-kicker">Wallet checks</p>
+          <p class="stat-value">22/22</p>
+          <p class="stat-caption">assertions against the wallet layer, with no wallet in the browser.</p>
+          <p class="stat-read">cd web/tools &amp;&amp; pnpm check · merged main c46e646</p>
+        </article>
+      </div>
+      <p class="artifact-note" id="stats-note">The contract's own tests, the runtime's own tests, the indexer against an empty dataset, and the wallet layer's own harness. No figure here is a chain read; the chain reads start below, each naming its call.</p>
+    </div>
+  </section>
+
+  <!-- 5. The centrepiece: one refused event, from two sides, with the receipt under both. -->
+  <section class="section alt" id="refusal" aria-labelledby="refusal-heading">
+    <div class="wrap">
+      <div class="section-head wide">
+        <h2 id="refusal-heading"><span class="grey">The CFO asked once.</span>The chain refused, and the record says which gate.</h2>
+        <p class="sub">One payment, shown twice: what the agent submitted on the left, what the contract did with it on the right. Both panels and the receipt are reads of company <span class="mono" id="ex-company">…</span> on the deployment named in the footer, at block <span class="mono" id="ex-block">…</span> — not a re-enactment.</p>
+      </div>
+
+      <div class="exhibit">
+        <article class="card panel" aria-labelledby="ask-heading">
+          <p class="panel-kicker">What the CFO asked for</p>
+          <h3 class="panel-title" id="ask-heading">One payment, signed for one exact action.</h3>
+          <dl class="kvs">
+            <div><dt>obligation</dt><dd id="ask-obligation">—</dd></div>
+            <div><dt>payee</dt><dd id="ask-payee" class="mono">—</dd></div>
+            <div><dt>asked in one payment</dt><dd class="big" id="ask-amount">—</dd></div>
+            <div><dt>per-transaction cap</dt><dd class="big" id="ask-cap">—</dd></div>
+          </dl>
+          <div class="capbar" id="ask-bar" hidden>
+            <div class="capbar-track" id="capbar-track">
+              <span class="capbar-fill" id="capbar-fill"></span>
+              <span class="capbar-over" id="capbar-over"></span>
+              <span class="capbar-mark" id="capbar-mark"></span>
+            </div>
+            <p class="capbar-legend"><span class="cap" id="cap-label">—</span><span class="ask" id="ask-label">—</span></p>
+          </div>
+          <p class="panel-note" id="ask-note">Reading the obligation and the mandate…</p>
+        </article>
+
+        <article class="card panel" aria-labelledby="did-heading">
+          <p class="panel-kicker">What the chain did</p>
+          <h3 class="panel-title" id="did-heading"><span class="pill bad" id="did-pill">refused</span> <span class="mono" id="did-gate">—</span></h3>
+          <ol class="did-steps" id="did-steps">
+            <li><span class="tick no" aria-hidden="true">✕</span><span>The payment did not settle.</span></li>
+            <li><span class="tick" aria-hidden="true">…</span><span>Reading the evidence record…</span></li>
+          </ol>
+          <p class="panel-note" id="did-note">Reading what the contract stored…</p>
+        </article>
+      </div>
+
+      <div class="card receipt" id="receipt">
+        <div class="receipt-head">
+          <span>The receipt</span>
+          <span id="receipt-sub">one refused payment, and what each column was read from</span>
+        </div>
+        <div class="receipt-grid">
+          <div><p class="rk">transaction</p><p class="rv" id="rc-tx">—</p></div>
+          <div><p class="rk">block · status</p><p class="rv" id="rc-block">—</p></div>
+          <div><p class="rk">the record names</p><p class="rv" id="rc-said">—</p></div>
+          <div><p class="rk">the gate, by replay</p><p class="rv" id="rc-gate">—</p></div>
+        </div>
+        <p class="receipt-foot" id="rc-foot">A receipt carries a status and nothing else. A payment that reverts is mined with status 0: the hash is real, the reason is not in it. The named error comes from replaying the same calldata through <span class="mono">eth_call</span>. Where the module stored the refusal instead, the record names only its wrapper, <span class="mono">MandateRefused(…)</span>, and the gate inside the wrapper is read the same way.</p>
       </div>
     </div>
   </section>
 
-  <section class="section" aria-labelledby="principles-heading">
+  <!-- 4. The mechanism as numbered verbs, each naming who acts. -->
+  <section class="section" id="how" aria-labelledby="how-heading">
     <div class="wrap">
       <div class="section-head">
-        <h2 id="principles-heading"><span class="grey">What this build</span>refuses to do.</h2>
-        <p class="sub">Three limits held on purpose. They are the reason the rest of the page can be trusted.</p>
+        <h2 id="how-heading"><span class="grey">Five acts make a payment,</span>and the agent is one of them.</h2>
+        <p class="sub">Company → appointment → mandate → obligation → settlement. The cap is set in the third act by someone who is not the agent, and re-checked in the fifth by the contract.</p>
       </div>
-      <div class="principles">
-        <article class="card principle">
+      <ol class="acts">
+        <li class="card act">
           <span class="n" aria-hidden="true">01</span>
           <div>
-            <h3>It never signs</h3>
-            <p>The console holds no key, has no wallet connect and cannot move a token. The revoke control is disabled and says so on screen, because a control that looks live but cannot act would be the dishonesty the rest of the page is built against.</p>
+            <h3>A founder charters the company.</h3>
+            <p>The company is a soulbound identity token, a registry entry, an isolated treasury and a governor. It has a permanent id and a manifest naming every contract that is part of it — no proxy that can be swapped underneath it.</p>
+            <p class="who">acts: <span>the founder</span></p>
           </div>
-        </article>
-        <article class="card principle">
+        </li>
+        <li class="card act">
           <span class="n" aria-hidden="true">02</span>
           <div>
-            <h3>It never guesses</h3>
-            <p>Every figure names the read that produced it and the block it was read at. Where the chain cannot answer — an approval never submitted, a due date the struct does not carry — the screen says that instead of drawing an empty box.</p>
+            <h3>The controller appoints an agent.</h3>
+            <p>An appointment names an agent and one execution key, for one company, at one control epoch. The key can submit a payment. It cannot appoint, issue, revise or widen anything.</p>
+            <p class="who">acts: <span>the controller</span></p>
           </div>
-        </article>
-        <article class="card principle">
+        </li>
+        <li class="card act">
           <span class="n" aria-hidden="true">03</span>
           <div>
-            <h3>It never inflates a number</h3>
-            <p>A token amount is rendered from its base-unit integer with the asset's decimals, so the page says <span class="mono">0.1 tUSD8</span> and never <span class="mono">100000</span>. A build check fails on any figure that gets this wrong.</p>
+            <h3>The controller issues the mandate.</h3>
+            <p>Per-transaction, daily and monthly caps, an authority class for each band, a validity window, and the control epoch it was signed under. The agent reads the mandate. It has no call that changes it.</p>
+            <p class="who">acts: <span>the controller</span></p>
           </div>
-        </article>
-      </div>
+        </li>
+        <li class="card act">
+          <span class="n" aria-hidden="true">04</span>
+          <div>
+            <h3>The CFO proposes what the company owes.</h3>
+            <p>An obligation names a payee, an asset, an amount and a request id. The controller approves it. Approval is a record of the debt: it reserves no money and moves none.</p>
+            <p class="who">acts: <span>the CFO</span></p>
+          </div>
+        </li>
+        <li class="card act">
+          <span class="n" aria-hidden="true">05</span>
+          <div>
+            <h3>The CFO submits the settlement; the contract decides.</h3>
+            <p>The approval is signed for one exact payment — this payee, this amount, this obligation, this mandate version, one nonce, one deadline. The execution module re-derives every field, and the treasury pays, or the call reverts and the refusal is recorded. That is the act above.</p>
+            <p class="who">acts: <span>the CFO</span> · <span>refused by: the execution module</span></p>
+          </div>
+        </li>
+      </ol>
     </div>
   </section>
 
+  <!-- 7. Records: six reads, each naming the call that produced it. -->
   <section class="section alt" id="records" aria-labelledby="records-heading">
     <div class="wrap">
       <div class="section-head">
-        <h2 id="records-heading"><span class="grey">Records, not</span>testimonials.</h2>
-        <p class="sub">Every card below is a read from the same deployment the console opens on. Nothing on this page is quoted, described or estimated.</p>
+        <h2 id="records-heading"><span class="grey">Six reads,</span>each naming the call that produced it.</h2>
+        <p class="sub">The same reads the console makes on the company above. They will change when the chain does; they are not a screenshot.</p>
       </div>
       <div class="artifacts" id="artifacts" aria-busy="true">
         <article class="card artifact">
@@ -161,14 +230,14 @@
           <h3><span class="sk sk-13" aria-hidden="true"></span></h3>
           <p class="value"><span class="sk sk-44" aria-hidden="true"></span></p>
           <p class="line"><span class="sk sk-13" aria-hidden="true"></span></p>
-          <p class="read">waiting for the replayed revert…</p>
+          <p class="read">waiting for the denial record…</p>
         </article>
         <article class="card artifact">
-          <div class="artifact-top"><span class="artifact-kicker">Settlement</span><span class="sk sk-20" aria-hidden="true" style="width:64px"></span></div>
+          <div class="artifact-top"><span class="artifact-kicker">Settlements</span><span class="sk sk-20" aria-hidden="true" style="width:64px"></span></div>
           <h3><span class="sk sk-13" aria-hidden="true"></span></h3>
           <p class="value"><span class="sk sk-44" aria-hidden="true"></span></p>
           <p class="line"><span class="sk sk-13" aria-hidden="true"></span></p>
-          <p class="read">waiting for the settlement digest…</p>
+          <p class="read">waiting for the settlement events…</p>
         </article>
         <article class="card artifact">
           <div class="artifact-top"><span class="artifact-kicker">Mandate</span><span class="sk sk-20" aria-hidden="true" style="width:64px"></span></div>
@@ -178,11 +247,11 @@
           <p class="read">waiting for MandateRegistry.mandateOf…</p>
         </article>
         <article class="card artifact">
-          <div class="artifact-top"><span class="artifact-kicker">Execution key</span><span class="sk sk-20" aria-hidden="true" style="width:64px"></span></div>
+          <div class="artifact-top"><span class="artifact-kicker">Control</span><span class="sk sk-20" aria-hidden="true" style="width:64px"></span></div>
           <h3><span class="sk sk-13" aria-hidden="true"></span></h3>
           <p class="value"><span class="sk sk-44" aria-hidden="true"></span></p>
           <p class="line"><span class="sk sk-13" aria-hidden="true"></span></p>
-          <p class="read">waiting for AppointmentRegistry.appointmentOf…</p>
+          <p class="read">waiting for CompanyRegistry.controllerOf…</p>
         </article>
         <article class="card artifact">
           <div class="artifact-top"><span class="artifact-kicker">Kill switch</span><span class="sk sk-20" aria-hidden="true" style="width:64px"></span></div>
@@ -192,23 +261,39 @@
           <p class="read">waiting for MandateRegistry.isHalted…</p>
         </article>
         <article class="card artifact">
-          <div class="artifact-top"><span class="artifact-kicker">Acquisition</span><span class="sk sk-20" aria-hidden="true" style="width:64px"></span></div>
+          <div class="artifact-top"><span class="artifact-kicker">Schedule</span><span class="sk sk-20" aria-hidden="true" style="width:64px"></span></div>
           <h3><span class="sk sk-13" aria-hidden="true"></span></h3>
           <p class="value"><span class="sk sk-44" aria-hidden="true"></span></p>
           <p class="line"><span class="sk sk-13" aria-hidden="true"></span></p>
-          <p class="read">waiting for the deployment to be read…</p>
+          <p class="read">waiting for ObligationManager.scheduleOf…</p>
         </article>
       </div>
-      <p class="artifact-note" id="artifacts-note" aria-live="polite"></p>
+      <p class="artifact-note" id="artifacts-note"></p>
     </div>
   </section>
 
-  <div class="wrap cta-band">
-    <section class="cta" aria-labelledby="cta-heading" data-contrast-bg="#162C6B">
-      <h2 id="cta-heading">Open the console and read it yourself.</h2>
-      <p>Seven screens, every figure with the read that produced it, the refusal beside the rule that caused it.</p>
-      <a class="btn btn-light" href="console.html?deployment=v1&amp;company=1#/overview">Open the console</a>
-    </section>
+  <!-- 8. Two doors: one to act, one to check. -->
+  <div class="wrap doors-band">
+    <h2 class="sr-only">Two doors</h2>
+    <div class="doors">
+      <a class="card door dark" data-console href="console.html#/overview">
+        <p class="door-kicker">Door one · self-serve</p>
+        <h3>Open the console and read the company yourself.</h3>
+        <p>Seven screens over the same read layer: the treasury, what is owed, who holds the keys, the approvals, the schedules, and the refusal beside the rule that caused it. Read-only, no wallet, no key in the browser.</p>
+        <span class="go">console.html →</span>
+      </a>
+      <div class="card door">
+        <p class="door-kicker">Door two · diligence</p>
+        <h3>Check the record before you believe the page.</h3>
+        <p>Every address, transaction and block this page reads is written down, and the code that reads them is in the repository. Start with the deployment record, then the readme, then the chain.</p>
+        <ul>
+          <li><a href="https://github.com/etvjay/Fisc/blob/main/deployments/aevum-testnet-v4.json" target="_blank" rel="noopener">deployments/aevum-testnet-v4.json</a> — the addresses and the scenario</li>
+          <li><a href="README.md">README</a> — what is built, what is not, and the limitations</li>
+          <li><a href="https://github.com/etvjay/Fisc" target="_blank" rel="noopener">github.com/etvjay/Fisc</a> — the contracts, the runtime, the console</li>
+          <li><a data-explorer href="https://explorer-test.qday.info" target="_blank" rel="noopener">explorer-test.qday.info</a> — read any hash above yourself</li>
+        </ul>
+      </div>
+    </div>
   </div>
 </main>
 
@@ -219,40 +304,37 @@
       <p class="blurb">A programmable company on Aevum testnet: an identity token, an isolated treasury, an appointed spender and a mandate that bounds it.</p>
     </div>
     <div class="foot-col">
-      <h3>Console</h3>
+      <h3>This deployment</h3>
       <ul>
-        <li><a href="console.html?deployment=v1&amp;company=1#/overview">Company overview</a></li>
-        <li><a href="console.html?deployment=v1&amp;company=1#/treasury">Treasury</a></li>
-        <li><a href="console.html?deployment=v4&amp;company=1#/schedules">Recurring schedules</a></li>
-        <li><a href="console.html?deployment=v1&amp;company=1#/approvals">Approvals</a></li>
-        <li><a href="console.html?deployment=v1&amp;company=1#/activity">Activity &amp; evidence</a></li>
+        <li><a data-console href="console.html#/overview">Company overview</a></li>
+        <li><a data-console href="console.html#/approvals">Approvals and refusals</a></li>
+        <li><a data-console href="console.html#/activity">Activity and evidence</a></li>
+        <li><a data-console href="console.html#/treasury">Treasury</a></li>
       </ul>
     </div>
     <div class="foot-col">
-      <h3>Records</h3>
+      <h3>Earlier records</h3>
       <ul>
-        <li><a href="?deployment=v1&amp;company=2">v1 · company 2</a></li>
-        <li><a href="?deployment=v3&amp;company=2">v3 · active mandate</a></li>
+        <li><a href="?deployment=v3&amp;company=1">v3 · revocation exhibit</a></li>
         <li><a href="?deployment=v2&amp;company=1">v2 · governance</a></li>
-        <li><a href="?deployment=v4&amp;company=1">v4 · live set</a></li>
+        <li><a href="?deployment=v1&amp;company=1">v1 · the first exhibit</a></li>
       </ul>
     </div>
     <div class="foot-col">
       <h3>Build</h3>
       <ul>
-        <li><a href="https://explorer-test.qday.info/address/0xBe87768E818EF642A615150FD2f5D6F64b2a3f2e" target="_blank" rel="noopener">Execution module</a></li>
-        <li><a href="https://explorer-test.qday.info/address/0x4ea8f85094764a5a0460aC08BB7d1EA5ce05754a" target="_blank" rel="noopener">Mandate registry</a></li>
-        <li><a href="https://explorer-test.qday.info/address/0x830efE27a5ebF614de6E189e448cF60712A955EE" target="_blank" rel="noopener">Company treasury</a></li>
+        <li><a href="https://github.com/etvjay/Fisc" target="_blank" rel="noopener">Repository</a></li>
         <li><a href="README.md">README</a></li>
+        <li><a href="https://github.com/etvjay/Fisc/blob/main/deployments/aevum-testnet-v4.json" target="_blank" rel="noopener">Deployment record</a></li>
+        <li><a data-explorer href="https://explorer-test.qday.info" target="_blank" rel="noopener">Explorer</a></li>
       </ul>
     </div>
     <div class="foot-col">
       <h3>Status</h3>
       <ul>
-        <li><a href="console.html?deployment=v1&amp;company=1#/activity">Settlements</a></li>
-        <li><a href="console.html?deployment=v1&amp;company=1#/approvals">Refusals</a></li>
-        <li><a href="console.html?deployment=v1&amp;company=1#/people">Who holds the keys</a></li>
-        <li><a href="console.html?deployment=v1&amp;company=1#/obligations">What is owed</a></li>
+        <li><a data-console href="console.html#/obligations">What is owed</a></li>
+        <li><a data-console href="console.html#/people">Who holds the keys</a></li>
+        <li><a data-console href="console.html#/schedules">Recurring schedules</a></li>
       </ul>
     </div>
   </div>

@@ -537,9 +537,10 @@ async function main() {
 
     /* The landing page. It reads the same chain through the same module, so it gets the same
      * checks: no console error, no bare base-unit figure, no glued symbol, and the contrast floor
-     * measured on what it actually painted. One visit per deployment keeps the cost bounded; the
-     * page's own default is the v1 recorded scenario, which is where the refusal lives. */
-    for (const deployment of ['v1', 'v3'].filter((d) => !only || d === only)) {
+     * measured on what it actually painted. One visit per deployment keeps the cost bounded. v4 is
+     * the page's default and the one with the live refusal; v1 and v3 must keep rendering their own
+     * recorded exhibits. */
+    for (const deployment of ['v4', 'v1', 'v3'].filter((d) => !only || d === only)) {
       const target = await openTarget(session, base);
       const pageErrors = [];
       const listener = (msg) => {
