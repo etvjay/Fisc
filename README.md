@@ -978,4 +978,5 @@ kept distinct on purpose.
 
 ## Licence
 
-MIT. See [`docs/LICENSE`](docs/LICENSE).
+MIT. See [`LICENSE`](LICENSE) for the terms and [`NOTICE`](NOTICE) for the third-party code and its
+licences.
