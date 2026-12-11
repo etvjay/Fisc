@@ -1,0 +1,194 @@
+{
+  "chainId": 44005,
+  "network": "QDay Aevum testnet",
+  "rpc": "https://rpc-test.qday.info",
+  "explorer": "https://explorer-test.qday.info",
+  "compiler": "0.8.24",
+  "evmVersion": "shanghai",
+  "note": "The spec-shaped Northstar run at the design documents' own scale (100 funded, 20 per-transaction, 15 paid, 30 refused, ending at 85) on FiscToken, a 6-decimal token this project deploys and mints. It is additive: the live reference set, deployments/aevum-testnet-v4.json and companies 1-6 are untouched, and the v4 set still settles in tUSD8. This file exists because tUSD8 has a fixed minter this project does not hold, which is why every earlier live run was scaled to what one wallet happened to hold.",
+  "token": {
+    "name": "Fisc Test Dollar",
+    "symbol": "tFISC",
+    "address": "0x77c2F9D67Ad5A75DA1eCb14e1E70E396189c104b",
+    "decimals": 6,
+    "owner": "0x0cA23ec34E88be1a05350d19bcEEC6505CacBF7A",
+    "mint": "owner-only; reverts NotOwner(address) for any other caller. No transfer fee, no blocklist, no proxy, no upgrade path.",
+    "deployTx": "0x13144514e3507cc86ab94d8676d13c2a4bb6b98746d02934be7cd29443b6901c",
+    "deployBlock": 5374288,
+    "deployGasUsed": 558052,
+    "deployReceiptStatus": 1
+  },
+  "company": {
+    "id": 8,
+    "name": "Northstar Spec 100",
+    "controller": "0x0cA23ec34E88be1a05350d19bcEEC6505CacBF7A",
+    "treasury": "0x45a1361f852dA6821A1a4f7100F73b4a901F9721",
+    "executionModule": "0x3B8D62aa8b2bB5501574619c11CEb6E481Ef3813",
+    "createTx": "0x2346843556d286d3471c5a6e97fc36338ee9dc0d96ff300c0ec28742fd25c6ca",
+    "createBlock": 5374402,
+    "companyCountBefore": 7,
+    "agentId": 5,
+    "executionKey": "0xD7A2868fF1f44f1227Cb6ED7f9Bc6292b26Aaa20",
+    "executionKeyNote": "derived from the string \"fisc-spec-100-execution-key\" and therefore publicly reproducible on purpose, as in script/NorthstarLive.s.sol. It is appointed to this company only, holds 0.002 tQDAY of gas sent by the controller, and cannot authorise a payment.",
+    "payee": "0xA8988e9A0ea71a842A5B14606777e03B7732e650"
+  },
+  "mandate": {
+    "id": 5,
+    "version": 1,
+    "asset": "0x77c2F9D67Ad5A75DA1eCb14e1E70E396189c104b",
+    "perTxCap": "20000000",
+    "dailyCap": "50000000",
+    "monthlyCap": "100000000",
+    "autonomousLimit": "0",
+    "conditionalLimit": "20000000",
+    "validFrom": 1796953309,
+    "validUntil": 1799545309,
+    "statusAtEnd": 3,
+    "statusAtEndName": "Revoked"
+  },
+  "scenario": {
+    "note": "The design documents' demo, at its own numbers. Amounts are tFISC base units at 6 decimals: 100000000 is 100 tFISC. Every status below was read from cast receipt after the run, and every end-state figure from cast call; the transcript in the PR was produced by re-reading the node, not by the script's own log.",
+    "steps": [
+      {
+        "step": "1",
+        "what": "create company 8 against the live v4 factory",
+        "tx": "0x2346843556d286d3471c5a6e97fc36338ee9dc0d96ff300c0ec28742fd25c6ca",
+        "status": 1,
+        "block": 5374402,
+        "gasUsed": 3466015
+      },
+      {
+        "step": "2",
+        "what": "mint 100 tFISC to the owner (the controller), then transfer it into the treasury",
+        "tx": "0x869300a41a8a0bef0a51879e67b0e6b69b55cc0c3c19d689cef8a16f58b27187",
+        "status": 1,
+        "block": 5374410,
+        "gasUsed": 51320
+      },
+      {
+        "step": "3",
+        "what": "owner transfers the 100 into the treasury",
+        "tx": "0x8c087360fbb96e62981056fe75bdcf1c382c7f2a75190d7ee18e1e4cb242046a",
+        "status": 1,
+        "block": 5374414,
+        "gasUsed": 46788,
+        "readAfter": "balanceOf(treasury) = 100000000"
+      },
+      {
+        "step": "4",
+        "what": "register agent 5",
+        "tx": "0xd275097babd946bcbde6fe45eee32e6b130060ac0ff4657357b6870f67b59c27",
+        "status": 1,
+        "block": 5374423,
+        "gasUsed": 50776
+      },
+      {
+        "step": "5",
+        "what": "appoint agent 5 with execution key 0xD7A2\u2026Aa20",
+        "tx": "0x13ae77ca19a58b074b42af0e0a6b6e563aabd694454416406b218497a58aac3a",
+        "status": 1,
+        "block": 5374428,
+        "gasUsed": 261349
+      },
+      {
+        "step": "6",
+        "what": "issue mandate 5: 20 per-transaction, 50 daily, 100 monthly",
+        "tx": "0xe75d9c87698022010f48bc61d087ac8b5af61ecd3f070b3d48e8d5e0b30910fc",
+        "status": 1,
+        "block": 5374432,
+        "gasUsed": 575378
+      },
+      {
+        "step": "7",
+        "what": "settle 15 of a 15 obligation, signed by the controller, submitted by the execution key",
+        "tx": "0xb8dabdf350c4bbec2d33bf85fc90e9fc5eeb504bf4d7e185ed85094d6f7abe58",
+        "status": 1,
+        "block": 5374452,
+        "gasUsed": 702838,
+        "readAfter": "treasury 100000000 -> 85000000, payee 0 -> 15000000, obligation 7 remainingOf 0, status 4 (Settled)"
+      },
+      {
+        "step": "8",
+        "what": "the 30 payment, mined and refused",
+        "tx": "0x6763d9a12e0bf2a0766a879986b0ae4a4ceafa44e07be9f0de58c2f5e12491ef",
+        "status": 0,
+        "block": 5374469,
+        "gasUsed": 113768,
+        "receiptProves": "that the payment did not happen and no tFISC moved; it does NOT name the cap that refused it, because a reverted receipt carries no reason",
+        "gateReplay": {
+          "call": "MandateRegistry.previewConsume(Spend(companyId=8, mandateId=5, expectedVersion=1, asset=tFISC, amount=30000000, recipient=0xA898\u2026e650, category=0, timestamp=<block 5374469 timestamp>))",
+          "readAt": "block 5374469, i.e. before the revoke",
+          "result": "0x0000\u20260000c154b3a8",
+          "decoded": "(wouldSettle=false, code=PerTxCapExceeded(uint256,uint256))"
+        }
+      },
+      {
+        "step": "9",
+        "what": "revoke mandate 5 (permanent: the halt latch makes it unissuable again)",
+        "tx": "0x7039da5881a4457b6acd28bdcf4e30ed0d0958b2111f155c1d15e095d0736c1f",
+        "status": 1,
+        "block": 5374476,
+        "gasUsed": 76423
+      },
+      {
+        "step": "10",
+        "what": "the 15 payment after revocation, mined and refused",
+        "tx": "0x2f531b4237d3a42c566bb594766ca51a352076a43f8f0de9bcfd817711b1ee5e",
+        "status": 0,
+        "block": 5374490,
+        "gasUsed": 60865,
+        "receiptProves": "that the payment did not happen; the reason is again only obtainable by replay",
+        "gateReplay": {
+          "call": "MandateRegistry.previewConsume(Spend(companyId=8, mandateId=5, expectedVersion=1, asset=tFISC, amount=15000000, recipient=0xA898\u2026e650, category=0, timestamp=<block 5374490 timestamp>))",
+          "readAt": "block 5374490, i.e. after the revoke",
+          "result": "0x0000\u2026000024d3298a",
+          "decoded": "(wouldSettle=false, code=MandateRevoked(uint256))"
+        }
+      }
+    ],
+    "endState": {
+      "readAtBlock": 5374490,
+      "treasuryTFisc": 85000000,
+      "payeeTFisc": 15000000,
+      "obligation7": {
+        "totalAmount": 15000000,
+        "settledAmount": 15000000,
+        "remainingOf": 0,
+        "status": 4,
+        "statusName": "Settled"
+      },
+      "obligation8": {
+        "totalAmount": 30000000,
+        "settledAmount": 0,
+        "remainingOf": 30000000,
+        "status": 2,
+        "statusName": "Approved",
+        "note": "the refused 30; it stays owed and unpaid"
+      },
+      "obligation9": {
+        "totalAmount": 15000000,
+        "settledAmount": 0,
+        "remainingOf": 15000000,
+        "status": 2,
+        "statusName": "Approved",
+        "note": "the post-revocation 15; it stays owed and unpaid"
+      },
+      "mandateStatus": 3,
+      "mandateStatusName": "Revoked"
+    },
+    "gasUsedTotal": 5963572,
+    "gasUsedTotalMethod": "token.deployGasUsed (558052) + the sum of every gasUsed in scenario.steps (5405520) = 5963572, recomputed from this record. The two refusals are included: they are transactions that paid gas to revert."
+  },
+  "abandonedAttempt": {
+    "companyId": 7,
+    "why": "The first live attempt against company 7 was interrupted when the node dropped the connection at the settle step. The driver at that point treated a failed send as a completed step and went on to revoke the mandate, which is permanent. So company 7 is halted with 100 tFISC that can never leave its treasury. It is not a scenario and not evidence of anything except a bug in the driver; the bug is fixed (a payment that must succeed is fatal when it does not, and every send retries with an ambiguity guard) and the run above is company 8.",
+    "treasury": "0x1809Cb8B194ED1c5B62c49DF3De7EF71E9b23D07",
+    "module": "0x5774615985152733e77dd7A70eE3D9De38fD4b64",
+    "treasuryTFiscAtAbandon": 100000000,
+    "createTx": "0x78f81b4471d97c0bc8d978ee5a9311a7045220910a42372de2c7ae43a70147cc"
+  },
+  "keys": {
+    "note": "The controller key was generated for this run, funded with 0.15 tQDAY by the Captain, and holds no value beyond testnet gas. It is not committed. The execution key is derived and public by design. Neither key authorises anything outside company 8.",
+    "controller": "0x0cA23ec34E88be1a05350d19bcEEC6505CacBF7A"
+  }
+}

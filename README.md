@@ -764,19 +764,32 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
   that neither party agreed to. It would also make `markSettled` mean "partly paid" without changing
   `ObligationSettled`, whose shape is frozen, so every offchain reader would still read a completed
   slice.
-- **The live runs are scaled down from the spec.** The design documents' demo is 100 tUSD8, a 20 tUSD8
-  per-tx mandate, 15 paid, 30 refused, ending at 85 tUSD8. The v1 live run used 5.0 / 1.0 / 1.0 because
-  the faucet could not be asked again, and the v4 run used 0.20 in four 0.05 slices, for the same
-  reason: the token is not mintable by this project. The arithmetic and every refusal are identical in
-  kind. The spec-shaped numbers run in `contracts/script/Northstar.s.sol` on a local chain and are
-  reproduced in [`docs/README.md`](docs/README.md).
+- **The spec scale has now run live, on a token this project mints.** The design documents' demo is
+  100 funded, a 20 per-transaction mandate, 15 paid, 30 refused, ending at 85. That ran end to end on
+  Aevum testnet at blocks 5374288–5374490 on `tFISC`
+  ([`0x77c2…104b`](https://explorer-test.qday.info/address/0x77c2F9D67Ad5A75DA1eCb14e1E70E396189c104b)),
+  a 6-decimal ERC-20 with an owner-only `mint` — `contracts/src/test/FiscToken.sol`, deployed by the
+  run's own controller. Company 8 ended with **85 tFISC in the treasury and 15 with the payee**; the 30
+  and the post-revocation 15 were both mined with status 0. The record is
+  [`deployments/aevum-testnet-spec-44005.json`](deployments/aevum-testnet-spec-44005.json) and the
+  driver is `contracts/script/live-spec-100.sh`. Two things that run does **not** change:
+  **the live reference set and companies 1–6 still settle in `tUSD8`** — that is a different, additive
+  deployment — and **the `tUSD8` runs stay scaled down**, at v1's 5.0 / 1.0 / 1.0 and v4's 0.20 in four
+  0.05 slices, because `tUSD8` has a fixed minter this project does not hold. So the 100-scale figures
+  are `tFISC` on chain 44005 and the 0.20 figures are `tUSD8` on the same chain: the arithmetic and the
+  refusals are identical in kind, the token and the scale are not. A refused payment leaves a status-0
+  receipt that proves only that nothing moved; the selector that names the gate comes from replaying the
+  same spend through `MandateRegistry.previewConsume`, and the record keeps those replays separately for
+  that reason.
 - **Self-serve onboarding is shipped, with one hard limit.** The console on `main` has a create-company
   screen: connect a wallet, name the company, and the form mints the soulbound identity NFT, deploys the
   treasury and execution module, and writes the manifest; the founder-controls card on the company screen
   then registers and appoints an agent. What remains is funding: `tUSD8` has a fixed minter and no public
   mint, so a new company's treasury cannot be funded by its owner — it can only receive a transfer from a
   wallet that already holds tUSD8. Companies 3–5 on the v4 chain were created through this form and hold
-  nothing.
+  nothing. A company whose asset is a token it can mint does not have this problem, which is what the
+  spec-scale run above demonstrates with `tFISC`; the console on `main` still points at `tUSD8`, so this
+  is a property of the contracts and the record, not yet a screen the console offers.
 - **The offline CFO demo is a recorded fixture, and its "AI" is scripted.** `pnpm demo` replays a
   recorded chain snapshot through a scripted model in `cfo-runtime/src/scenarios/models.ts`; it is not a
   live model call. A live model needs `LLM_API_KEY` (`LLM_PROVIDER` is the base URL), and no live model
