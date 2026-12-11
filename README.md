@@ -15,10 +15,29 @@ what survives both gates.
 **Chain:** QDay Aevum testnet, `44005`
 **Settling in:** `tUSD8`, 6 decimals, [`0x4565…3483`](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483)
 **Landing page:** [`web/`](web/index.html) — live figures and a decoded refusal read from the chain, no build, no key
-**Console:** [`web/console.html`](web/console.html) — six screens reading the same chain
+**Console:** [`web/console.html`](web/console.html) — seven screens reading the same chain
 **Wallet layer:** [`web/wallet/`](web/wallet/) — connect a wallet, create your company and mint its soulbound identity token, appoint an agent. Additive: without it the console is exactly the read-only page beside it
 **Video:** [`docs/fisc-demo.mp4`](docs/fisc-demo.mp4) — 19 s, the live console against Aevum testnet
 **Full write-up:** [`docs/README.md`](docs/README.md)
+
+## Live status
+
+Four sets are deployed on QDay Aevum testnet (`44005`), and all four are still readable. This is what
+ran on chain, where to check it, and what did not run.
+
+| Set | Deployed | Live evidence | Not exercised |
+|---|---|---|---|
+| **v1** | nine contracts, deploy block 5354230 | A 1.0 tUSD8 settlement, a revocation, and two status-0 refusals sent by the appointed execution key — the full table is under [The v1 exhibit](#the-v1-exhibit-what-actually-ran) | No authority classes, no schedules, no acquisition |
+| **v2** | fourteen addresses, deploy block 5356036 | Three `PaymentSettled` settlements on company 1, one of them signed by the agent alone, and two status-0 refusals | No participant entity, no schedules, no acquisition |
+| **v3** | fifteen addresses, deploy block 5361888 | Two settlements on company 1, a cap refusal, a revocation and a post-revocation refusal; one over-cap refusal on company 2; five evidence records | No `AcquisitionManager`; no partial settlement, schedules or multi-asset mandates |
+| **v4** | twelve contracts, deploy blocks 5365480–5365481 | The scenario ran at blocks 5368612–5370632: 26 steps and 31 transactions, 6,654,684 gas, a 0.20 obligation settled in four 0.05 slices, a schedule run, an acquisition to phase `Completed`, a recovery rotation and one status-0 refusal. Companies 3–5 were created through the console's create-company form; company 6 was added afterwards, created at block 5371986 and proved through EIP-1271 with a 2-of-3 contract controller by block 5372438. | No audit; the contract controller is a purpose-built 2-of-3, not an audited Safe; no production key management |
+
+Manifests: [`deployments/aevum-testnet.json`](deployments/aevum-testnet.json) (v1),
+[`aevum-testnet-v2.json`](deployments/aevum-testnet-v2.json),
+[`aevum-testnet-v3.json`](deployments/aevum-testnet-v3.json),
+[`aevum-testnet-v4.json`](deployments/aevum-testnet-v4.json) (the live set).
+
+The limits that remain are in [What is not shown](#what-is-not-shown).
 
 ## Start here
 
@@ -303,9 +322,9 @@ back from the chain after the deploy.
 | `CompanyFactory` | [`0x7C62…3Da8`](https://explorer-test.qday.info/address/0x7C625782C3e722594CFE22Aade17DEbD94273Da8) | Deploys the shared registries once; creates a company atomically |
 | `AcquisitionManager` | [`0x7363…7B75`](https://explorer-test.qday.info/address/0x736314CbbfDfaE89869Fdf8837992835fb4b7B75) | Propose → approve → due diligence → complete; makes `acceptFounder` conditional |
 
-Five companies exist on it. Company 1 "Northstar Labs" and company 2 "Orbit Metals" are the scenario's
-two companies; the factory created each one's own treasury and execution module. Companies 3–5 are
-onboarding-form artefacts described below.
+Six companies exist on it. Company 1 "Northstar Labs" and company 2 "Orbit Metals" are the scenario's
+two companies; the factory created each one's own treasury and execution module. Companies 3–5 were
+created through the console's create-company form, described below.
 
 | Company | Treasury | Execution module |
 |---|---|---|
@@ -374,11 +393,11 @@ and it bumps the governance version. `timelockOf(1)` read back `60 3600`.
 **The consideration is a non-cash exchange.** Asset zero, amount zero: no tUSD8 moved for the
 acquisition, and none is claimed to.
 
-Companies 3, 4 and 5 are named **Kestrel Works** and were created by wallet `0x0E63…0938` through a
-self-serve onboarding form that is not on `main` yet. Each reads status `1` (`Created`), has its own
-treasury and execution module, and every one of those treasuries holds `0` tUSD8: `tUSD8` has a fixed
-minter, so a newly created company cannot be funded by its owner — only by a transfer from a wallet that
-already holds some.
+Companies 3, 4 and 5 are named **Kestrel Works** and were created by wallet `0x0E63…0938` through the
+console's own create-company form (`web/console.html#/create`, built from `web/wallet/`), which is on
+`main`. Each reads status `1` (`Created`), has its own treasury and execution module, and every one of
+those treasuries holds `0` tUSD8: `tUSD8` has a fixed minter, so a newly created company cannot be
+funded by its owner — only by a transfer from a wallet that already holds some.
 
 Company 6, **Kestrel Vault Co**, is the contract-controller proof. It was created with a purpose-built
 2-of-3 multisig as its controller, appointed its agent and issued its mandate through that multisig's
@@ -427,9 +446,10 @@ deployed beside it on the same chain and closes those gaps:
 | `EvidenceRegistry` | An onchain commitment per settlement decision, denials included. `recordDenial` re-derives a refusal and reverts `DenialWouldSucceed`, so a denial cannot be forged. |
 | Limit accounting | Recipient and category caps beside the per-transaction, daily and monthly ones. Caps are mandate-scoped; spend counters are company-scoped, so a mandate revision cannot reset a running total. |
 
-Fourteen contracts, two companies with separate treasuries and execution modules, addresses and
-balances in [`deployments/aevum-testnet-v2.json`](deployments/aevum-testnet-v2.json). The deployed set
-is also what `services/` indexes and what `contracts/script/DeployV2.s.sol` reproduces.
+Fourteen addresses, two companies with separate treasuries and execution modules, addresses and
+balances in [`deployments/aevum-testnet-v2.json`](deployments/aevum-testnet-v2.json).
+`contracts/script/DeployV2.s.sol` reproduces it; `services/` indexes the v4 set by default and any
+other record through `FISC_DEPLOYMENT`.
 
 ### What v2 has actually done
 
@@ -476,8 +496,8 @@ v3 is the previous record: v4 now carries the live set, and v3 stays deployed an
 exhibit. The v3 pass closed the domain-model gaps against the brief — a Participant entity, the required
 obligation and appointment fields, the company lifecycle enum, allowed-recipient rules, evidence actor
 and retention. Its original deploy ran out of gas at 0.0131 tQDAY against a 0.0257 requirement; once the
-wallet was funded it was deployed and exercised. Fifteen contracts are live on Aevum, verified by chain
-reads rather than by the broadcast log.
+wallet was funded it was deployed and exercised. Fifteen contracts have code on Aevum; every address and
+step was confirmed by chain reads rather than by the broadcast log.
 
 The v3 authority model has now run end to end on chain. Company 1 settled a 0.1 tUSD8 payment on the
 controller's signature and a 0.05 tUSD8 payment on the agent's alone, then refused a 0.3 tUSD8 payment for
@@ -524,15 +544,17 @@ and fold into an `acquisitions` projection (phase, proposer, acquirer, considera
 transfer epochs, reconciliation, frozen authorities) with the due-diligence grants beside them;
 `GET /companies/:id/acquisitions` serves the live proposal and the full history, and the console's
 company screen renders it as a change-of-control panel. The panel distinguishes no manager, no API and
-no proposal, because those look alike and mean different things. What has been exercised so far is the
-lifecycle against a rehearsal, with a constructed fixture pinned to topic0s computed from the compiled
-ABI — **not a live deal**; that arrives with the next live scenario. The full account, including the
-three things the module deliberately does not do, is [`docs/ACQUISITION.md`](docs/ACQUISITION.md).
+no proposal, because those look alike and mean different things. The v4 run is the live deal: it moved
+company 1 from the founder to the named acquirer through `acceptFounder` and closed at phase `Completed`
+([status-0 refusal](#what-the-v4-run-did) included). The full account, including the three things the
+module deliberately does not do, is [`docs/ACQUISITION.md`](docs/ACQUISITION.md).
 
 ## The v1 exhibit: what actually ran
 
 The v4 chain reads and scenario are above. This section is the original v1 record, kept because it is
-the only run with a revocation on it, and because the refusal evidence there is the clearest.
+the clearest row-by-row refusal evidence in the repository. v2 and v3 also revoked a mandate; their
+refusals and settlements are in [`deployments/aevum-testnet-v2.json`](deployments/aevum-testnet-v2.json)
+and [`deployments/aevum-testnet-v3.json`](deployments/aevum-testnet-v3.json).
 
 Two companies exist on that v1 set. One is the post-revocation exhibit, one is the live demo.
 
@@ -698,13 +720,16 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
   `acceptFounder` within 7 days of maturity (`DEFAULT_PROPOSAL_WINDOW`), and the founder can cancel in
   between. Acceptance bumps the control epoch, so every approval signed by the previous founder goes
   stale. A key that is already stolen can still sign during those two days: the delay buys the real
-  founder notice, not immunity. **The two v4 companies run a shortened lock for the demonstration —
+  founder notice, not immunity. **Companies 1, 2 and 6 run a shortened lock for the demonstration —
   60 s to mature and a 3600 s window, set by `setRotationTimelock` in one founder transaction each —
   because the 2-day default cannot be waited out in a demo.** The chain reads `(60, 3600)` for both.
 - **Revocation stops future authorisations, not in-flight ones.** An approval signed before the revoke
   and mined before it still settles. That is correct for a signed authorisation, but it is not
   "freeze the agent mid-payment".
-- **Single-founder governance.** One controller per company. No board, no voting, no multisig.
+- **Single-founder governance at the governance layer.** `FounderGovernance` gives one controller per
+  company: no board, no vote, no threshold. A company can put a contract at the controller address —
+  company 6 puts a 2-of-3 there — but that is a controller, not a shared governance topology: rotation
+  still moves the whole seat at once.
 - **Compensation is the only settled instrument, and nothing is tokenised.** Equity, profit and
   revenue instruments are typed and stored onchain, and `services/src/participation/` computes what a
   period distributes to each of them as an auditable, hash-verified record — but the calculation moves
@@ -718,8 +743,11 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
 - **The indexer is a projection, not the authority.** `services/` folds `PaymentSettled`, the denial
   records and the acquisition lifecycle into SQLite behind an authenticated API, labels every cached
   number with the block it is current to, and re-reads balances from the chain. It folds the recurring
-  schedules, each run's obligation and the governance-version bumps as well: a clean index of the v4
-  chain to block 5371550 reports **97 events, 0 unrecognised**. Chain state remains the source of truth.
+  schedules, each run's obligation and the governance-version bumps as well. Indexed to the end of
+  the recorded run (block 5370632), the v4 chain gives **97 events, 0 unrecognised**. A fresh index
+  today runs to the chain head and gives a larger count — **128 events, 0 unrecognised, 0 rewinds** at
+  block 5373444 on 2026-12-11 — because the chain kept moving after the record was written. The
+  invariant that holds either way is **0 unrecognised**. Chain state remains the source of truth.
 - **Fee-on-transfer and blocklist tokens are refused, not settled around.** `CompanyTreasury.execute`
   measures both sides of the transfer: the recipient must gain the amount the module charged the
   mandate, and the treasury must lose no more than it. A token that takes a fee out of the amount in
@@ -742,10 +770,29 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
   reason: the token is not mintable by this project. The arithmetic and every refusal are identical in
   kind. The spec-shaped numbers run in `contracts/script/Northstar.s.sol` on a local chain and are
   reproduced in [`docs/README.md`](docs/README.md).
-- **Self-serve onboarding is not shipped.** A create-company form exists on a branch, not on `main`, so
-  the console on `main` has no way to make a company. Even once it lands, a new company's treasury cannot
-  be funded by its owner: `tUSD8` has a fixed minter and no public mint, so funding is a transfer from a
-  wallet that already holds it. Companies 3–5 on the v4 chain were created that way and hold nothing.
+- **Self-serve onboarding is shipped, with one hard limit.** The console on `main` has a create-company
+  screen: connect a wallet, name the company, and the form mints the soulbound identity NFT, deploys the
+  treasury and execution module, and writes the manifest; the founder-controls card on the company screen
+  then registers and appoints an agent. What remains is funding: `tUSD8` has a fixed minter and no public
+  mint, so a new company's treasury cannot be funded by its owner — it can only receive a transfer from a
+  wallet that already holds tUSD8. Companies 3–5 on the v4 chain were created through this form and hold
+  nothing.
+- **The offline CFO demo is a recorded fixture, and its "AI" is scripted.** `pnpm demo` replays a
+  recorded chain snapshot through a scripted model in `cfo-runtime/src/scenarios/models.ts`; it is not a
+  live model call. A live model needs `LLM_API_KEY` (`LLM_PROVIDER` is the base URL), and no live model
+  run is part of the evidence in this document.
+- **The console cannot create or cancel a schedule.** The Schedules screen reads `/companies/:id/schedules`
+  and the obligation each run materialised from the live v4 run, but `createSchedule` is reachable only
+  through the contracts and the SDK, not through a console write path.
+- **The off-chain API is one bearer token per caller, scoped to a company and a role.** There are no user
+  accounts, no sessions and no multi-tenancy: the token is the caller, it is stored hashed, and it can see
+  only the companies and routes its role permits. [`docs/API.md`](docs/API.md) has the matrix.
+- **Companies 1 and 2 are no longer controlled by the deployer key.** The v4 run moved company 1 to the
+  acquirer `0x4b46…650F` and company 2 to the rotation nominee `0x1E27…a675`. Both are demonstration keys
+  generated off-repo for the run; this repository does not hold them.
+- **`web/dist/wallet.js` is a committed 4.8 MiB bundle (5,074,204 bytes).** The console deliberately has no build step, so
+  the wagmi/RainbowKit wallet layer is checked in and served as-is; rebuilding it is
+  `cd web/wallet && pnpm build`.
 - **Platform limits.** Shanghai EVM only, gated by `script/check-opcodes.py`. `tUSD8` has 6 decimals,
   not 18. `eth_getLogs` is capped at 1,000 blocks and there is no WebSocket RPC.
 
@@ -811,9 +858,13 @@ sdk/                       TypeScript — typed client and the MCP surface an ex
   src/mcp/                 four read tools and one write: propose_obligation
   scripts/sync-abi.mjs     regenerate the ABIs; --check fails on drift
 web/
-  index.html               the console shell: sidebar, six routes, both themes of chrome
+  index.html               the landing page: live figures and artifact cards, no key
+  console.html             the console shell: sidebar, seven routes, both themes of chrome
   js/                      keccak, ABI coder, config, chain reads, API adapter, formatting
-  js/screens/              one file per MVP screen
+  js/screens/              one file per screen: overview, people, treasury, obligations,
+                           schedules, approvals, activity
+  wallet/                  the additive wallet layer, built to web/dist/wallet.js
+  dist/wallet.js           the committed bundle the console loads
 ```
 
 ## Run it
@@ -824,19 +875,22 @@ web/
 ./contracts/script/test.sh
 
 # The runtime. 182 tests, 52 suites, plus a typecheck.
-cd cfo-runtime && pnpm install && pnpm verify
+pnpm --filter cfo-runtime verify
 
 # The full scenario with no model key and no network.
-cd cfo-runtime && pnpm demo
+pnpm --filter cfo-runtime demo
 
 # The SDK and the MCP surface. 82 tests, no network, no key. The ABI check compares the SDK's
 # ABIs against contracts/out, which `contracts/script/test.sh` above builds; FISC_ABI_REQUIRE_BUILD=1
 # makes a missing build a failure instead of a skip, so this block cannot pass by not having been
 # built. There is no CI on this repository: this block is the check.
-cd sdk && pnpm install && FISC_ABI_REQUIRE_BUILD=1 pnpm verify
+FISC_ABI_REQUIRE_BUILD=1 pnpm --filter @fisc/sdk verify:required
 
 # The services: indexer, API and evidence store. 150 tests.
-cd services && pnpm install && pnpm test
+pnpm --filter @fisc/services test
+
+# The console render check: 62 screens across eight configurations, with chromium on PATH.
+node web/tools/render-check.mjs
 
 # The spec-shaped scenario on a local Shanghai chain, in tUSD8 (100 → 15 → 85, refuse 30, revoke, refuse).
 cd contracts && anvil --hardfork shanghai &

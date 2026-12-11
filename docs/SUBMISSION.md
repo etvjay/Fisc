@@ -52,10 +52,10 @@ numbers in it, not an error code: *"30 tUSD8 exceeds the 20 tUSD8 per-transactio
 [README's denial section](../README.md#what-a-denial-looks-like) shows the same text the console
 shows, because both come from the policy engine.
 
-**Honest weakness.** The console is one page and it reads chain state; it never signs anything, so the
-"run CFO" verdict is computed in the browser from the same rules the runtime applies. The strongest
-version of this criterion would be a console that submits real transactions — that needs a key in the
-browser, which is the one thing this design refuses to do.
+**Honest weakness.** The seven console screens read chain state and compute the same verdicts the
+runtime applies; the wallet layer can sign a create-company or appoint-an-agent transaction, but no
+screen signs a payment. The strongest version of this criterion would be a console that submits
+settlements — that needs a controller key in the browser, which this design refuses to do.
 
 ### 2. A clear, well-structured demo — 10 points
 
@@ -69,13 +69,14 @@ terminal walkthrough have not been shot.
 
 ### 3. Documentation — 10 points
 
-**Where.** README (31 KB): the problem in one paragraph, the seven-step payment flow, a mermaid
+**Where.** README (64 KB): the problem in one paragraph, the seven-step payment flow, a mermaid
 diagram with the onchain box drawn as the authority and the LLM drawn outside it, the eight checks
 `ExecutionModule` performs in order, env table, address table, copy-paste repro, the Aevum-specific
 constraints and why each one changed the design, the test inventory, and a roadmap that names what
 is out of scope. Plus SECURITY.md, DEMO.md, DECISIONS.md, VERSIONS.md, NOTICE.
 
-**Honest weakness.** The address table is empty by design. It fills from one script run.
+**Honest weakness.** The README is long because every checked number is quoted with its artefact; a
+shorter version would read better but would hide the reads.
 
 ### 4. Innovation and originality — 20 points
 
@@ -92,7 +93,7 @@ and still cannot pay the attacker.
 
 ### 5. Technical quality and platform integration — 15 points
 
-**Where.** 285 tests across 29 suites on merged `main` (`abe11df`), including a stateful invariant campaign: 256 runs × 64 depth,
+**Where.** 308 tests across 32 suites on merged `main` (`c46e646`), including a stateful invariant campaign: 256 runs × 64 depth,
 16,384 calls, 14 invariants across four invariant suites — settled spend never exceeds the caps,
 settled amount never exceeds the approved amount, a request id settles at most once, funds are
 conserved, per-asset counters equal their own charges, a schedule respects its cap and window, and the
@@ -151,10 +152,10 @@ export ANVIL_PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784
 forge script script/Northstar.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
 ```
 
-Captured from a run on merged `main` (2026-12-11, `abe11df`):
+Captured from a run on merged `main` (2026-12-11, `c46e646`):
 
 ```
-Ran 29 test suites in 69.79s (69.66s CPU time): 285 tests passed, 0 failed, 0 skipped (285 total tests)
+Ran 32 test suites in 16.68s (42.10s CPU time): 308 tests passed, 0 failed, 0 skipped (308 total tests)
 InvariantsTest invariants (runs: 256, calls: 16384, reverts: 0)
 OK: 14 artifacts contain no post-Shanghai opcodes
 ```

@@ -263,12 +263,13 @@ cast receipt 0x09f4f6bcfd8bdf188d1019ee84a8aea031772b073a17517ce9977ba7a9536485 
 
 **Narration.**
 
-> Three things to be honest about. Self-serve onboarding is on a branch, not here — three companies
-> exist on this chain from it, all named Kestrel Works, all with empty treasuries, because `tUSD8` has
-> a fixed minter and no public mint, so nobody could fund them.
+> Three things to be honest about. Self-serve onboarding is here — connect a wallet and the console
+> creates the company — but a new company's treasury cannot be funded by its owner, because `tUSD8`
+> has a fixed minter and no public mint. The three Kestrel Works companies on this chain were created
+> through that form and their treasuries hold nothing.
 >
-> The indexer folds settlements and acquisitions; it does not fold schedule or governance-version
-> events, so it reports six unrecognised events out of ninety-one.
+> The indexer folds settlements, acquisitions, schedules and governance-version bumps; a clean index
+> of the recorded v4 run is 97 events with zero unrecognised.
 >
 > And there has been no audit. Tests and an internal review are not an audit.
 
