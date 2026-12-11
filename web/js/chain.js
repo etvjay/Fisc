@@ -39,6 +39,12 @@
       obligationCount: 'obligationCount()',
       obligationOf: 'obligationOf(uint256)'
     },
+    schedule: {
+      scheduleCount: 'scheduleCount()',
+      scheduleOf: 'scheduleOf(uint256)',
+      runsRemaining: 'runsRemaining(uint256)',
+      nextRunAt: 'nextRunAt(uint256)'
+    },
     agent: {
       agentCount: 'agentCount()',
       operatorOf: 'operatorOf(uint256)'
@@ -95,6 +101,7 @@
   var APPOINTMENT_STATUS = ['None', 'Pending', 'Active', 'Suspended', 'Revoked', 'Expired'];
   var PARTICIPANT_STATUS = ['None', 'Proposed', 'Active', 'Suspended', 'Terminated'];
   var COMPANY_STATUS = ['None', 'Created', 'Active', 'Suspended', 'Closed'];
+  var SCHEDULE_STATUS = ['None', 'Active', 'Cancelled', 'Completed'];
 
   var EVENTS = [
     { name: 'CompanyRegistered', sig: 'CompanyRegistered(uint256,uint256,address,address,address)', address: ADDR.CompanyRegistry },
@@ -138,6 +145,10 @@
     { name: 'ObligationSettled', sig: 'ObligationSettled(uint256,uint256,bytes32,address,address,uint256)', address: ADDR.ObligationManager },
     { name: 'ObligationSettled', sig: 'ObligationSettled(uint256,uint256,bytes32,address,address,uint256,uint256)', address: ADDR.ObligationManager },
     { name: 'ObligationCancelled', sig: 'ObligationCancelled(uint256,uint256)', address: ADDR.ObligationManager },
+    { name: 'ScheduleCreated', sig: 'ScheduleCreated(uint256,uint256,address,address,uint256,bytes32,uint64,uint64,uint64,uint32)', address: ADDR.ObligationManager },
+    { name: 'ScheduleRan', sig: 'ScheduleRan(uint256,uint256,uint256,uint32)', address: ADDR.ObligationManager },
+    { name: 'ScheduleCancelled', sig: 'ScheduleCancelled(uint256,uint256,uint32)', address: ADDR.ObligationManager },
+    { name: 'ScheduleCompleted', sig: 'ScheduleCompleted(uint256,uint256,uint32)', address: ADDR.ObligationManager },
     { name: 'PaymentSettled', sig: 'PaymentSettled(uint256,uint256,bytes32,uint256,uint256,uint256,address,address,uint256,uint256,uint256,bytes32)', address: null },
     { name: 'PaymentSettled', sig: 'PaymentSettled(uint256,uint256,bytes32,uint256,uint256,uint256,address,address,uint256,uint8,bytes32,uint256,uint256,bytes32)', address: null },
     { name: 'PaymentExecuted', sig: 'PaymentExecuted(address,address,uint256)', address: null }
@@ -180,6 +191,10 @@
     'AppointmentRevoked(uint256,uint256,uint256,uint256)': [0, 1, 2],
     'EvidenceRecorded(bytes32,uint256,uint256,address,uint8,uint8)': [0, 1, 2],
     'ObligationCancelled(uint256,uint256)': [0, 1],
+    'ScheduleCreated(uint256,uint256,address,address,uint256,bytes32,uint64,uint64,uint64,uint32)': [0, 1, 2],
+    'ScheduleRan(uint256,uint256,uint256,uint32)': [0, 1, 2],
+    'ScheduleCancelled(uint256,uint256,uint32)': [0, 1],
+    'ScheduleCompleted(uint256,uint256,uint32)': [0, 1],
     'RecipientCapSet(uint256,address,uint256)': [0, 1],
     'CategoryCapSet(uint256,bytes32,uint256)': [0, 1],
     'InstrumentProposed(uint256,uint256,address,uint8,bytes32,uint64,uint64)': [0, 1, 2],
@@ -440,6 +455,68 @@
     });
   }
 
+  /* v4's standing payment instructions. Three of the five facts a row shows are the contract's own
+   * answers rather than this page's arithmetic: `runsRemaining` and `nextRunAt` are views computed on
+   * the contract's clock and its own window rules, so a row says "none left" exactly when a run would
+   * revert `RunCapReached`. `createdBy` is read from the struct: `ScheduleCreated` carries no sender,
+   * and an EIP-1271 controller can reach `createSchedule` through a relayer the event would not name.
+   *
+   * Resolves to `{ supported, rows, countAll }`. `supported: false` means the deployment's
+   * ObligationManager predates `createSchedule` (v1–v3 revert on `scheduleCount`) — a fact about the
+   * deployment, which the screen states separately from a company that simply has no schedules. A
+   * transport failure is re-thrown so it reaches the shell's "could not read chain state" path
+   * instead of being dressed up as "none". */
+  function readSchedules(companyId) {
+    var cid = String(companyId);
+    return call(ADDR.ObligationManager, S.schedule.scheduleCount, []).then(function (h) {
+      var count = Number(A.uint(A.words(h), 0));
+      var ids = [];
+      for (var i = 1; i <= count; i++) ids.push(i);
+      return Promise.all(ids.map(function (id) {
+        return call(ADDR.ObligationManager, S.schedule.scheduleOf, [String(id)]).then(function (r) {
+          var w = A.words(r);
+          // Fourteen words is this struct's own shape. A shorter answer is some other struct, and
+          // decoding it at these offsets would render plausible, wrong fields.
+          if (w.length < 14) return null;
+          var row = {
+            id: A.uint(w, 0),
+            companyId: A.uint(w, 1),
+            beneficiary: A.address(w, 2),
+            asset: A.address(w, 3),
+            amount: A.uint(w, 4),
+            category: A.bytes32(w, 5),
+            interval: A.uint(w, 6),
+            start: A.uint(w, 7),
+            end: A.uint(w, 8),
+            maxRuns: Number(A.uint(w, 9)),
+            runsDone: Number(A.uint(w, 10)),
+            lastRunAt: A.uint(w, 11),
+            createdBy: A.address(w, 12),
+            status: SCHEDULE_STATUS[Number(A.uint(w, 13))] || 'None'
+          };
+          return Promise.all([
+            call(ADDR.ObligationManager, S.schedule.runsRemaining, [String(id)])
+              .then(function (x) { return Number(A.uint(A.words(x), 0)); })
+              .catch(function () { return null; }),
+            call(ADDR.ObligationManager, S.schedule.nextRunAt, [String(id)])
+              .then(function (x) { return A.uint(A.words(x), 0); })
+              .catch(function () { return null; })
+          ]).then(function (v) {
+            row.runsRemaining = v[0];
+            row.nextRunAt = v[1];
+            return row;
+          });
+        }).catch(function () { return null; });
+      })).then(function (rows) {
+        var mine = rows.filter(Boolean).filter(function (s) { return String(s.companyId) === cid; });
+        return { supported: true, rows: mine, countAll: count };
+      });
+    }, function (e) {
+      if (!/revert/i.test(String(e && e.message))) throw e;
+      return { supported: false, rows: [], countAll: 0 };
+    });
+  }
+
   /* v3 keys appointments by their own id and adds the mandate they are bound to, a status enum and an
    * expiry; v1 and v2 answer `appointmentOf(companyId, agentId)` with a boolean. Both are normalised to
    * the same shape here so the screens do not branch. */
@@ -666,6 +743,11 @@
       }
       case 'ObligationFunded': return { obligationId: u(0), companyId: u(1), available: u(2) };
       case 'ObligationCancelled': return { obligationId: u(0), companyId: u(1) };
+      case 'ScheduleCreated': return { scheduleId: u(0), companyId: u(1), beneficiary: a(2), asset: a(3),
+        amount: u(4), category: b(5), interval: u(6), start: u(7), end: u(8), maxRuns: u(9) };
+      case 'ScheduleRan': return { scheduleId: u(0), companyId: u(1), obligationId: u(2), runIndex: u(3) };
+      case 'ScheduleCancelled': return { scheduleId: u(0), companyId: u(1), runsDone: u(2) };
+      case 'ScheduleCompleted': return { scheduleId: u(0), companyId: u(1), runsDone: u(2) };
       case 'PaymentSettled': {
         if (w.length >= 14) {
           return {
@@ -1132,13 +1214,35 @@
           readMandate(cid, company.balance),
           readObligations(cid),
           readAgents(cid, company.manifest),
-          rpcCall('eth_getBlockByNumber', ['0x' + block.toString(16), false])
+          rpcCall('eth_getBlockByNumber', ['0x' + block.toString(16), false]),
+          readSchedules(cid)
         ]).then(function (r) {
-          var mandate = r[0], obligations = r[1], agents = r[2], blk = r[3];
+          var mandate = r[0], obligations = r[1], agents = r[2], blk = r[3], schedules = r[4];
           var chainTime = BigInt(blk.timestamp);
           var extraAddresses = [company.executionModule, company.treasury];
           return readEvents(C.deployBlock, block, extraAddresses).then(function (events) {
             var chainEvents = events.filter(function (e) { return belongsTo(e, company); });
+            // Each run the manager materialised names its own obligation, so a schedule row can link
+            // the debt a run created rather than inferring one from ordering. The event is the record;
+            // nothing here is counted from `runsDone`.
+            var runsBySchedule = {};
+            chainEvents.forEach(function (e) {
+              if (e.name !== 'ScheduleRan') return;
+              var key = String(e.args.scheduleId);
+              (runsBySchedule[key] = runsBySchedule[key] || []).push({
+                runIndex: Number(e.args.runIndex),
+                obligationId: e.args.obligationId,
+                block: e.block,
+                tx: e.tx
+              });
+            });
+            schedules.rows.forEach(function (sc) {
+              var runs = (runsBySchedule[String(sc.id)] || []).slice().sort(function (a, b) {
+                return a.runIndex - b.runIndex;
+              });
+              sc.runs = runs;
+              sc.lastRun = runs.length ? runs[runs.length - 1] : null;
+            });
             return Promise.all([
               mandate ? readHeadroom(cid, mandate.mandateId, chainTime) : Promise.resolve(null),
               mandate ? readAuthorityClass(mandate.mandateId, mandate.perTxCap, chainTime) : Promise.resolve(null),
@@ -1168,7 +1272,7 @@
               Promise.all(chainEvents.filter(function (e) {
                 return e.name === 'PaymentSettled' || e.name === 'PaymentDenied';
               }).map(function (e) {
-                var digest = e.name === 'PaymentSettled' ? e.args.approvalDigest : e.args.approvalDigest;
+                var digest = e.args.approvalDigest;
                 return readEvidence(company.manifest.evidenceRegistry, digest).then(function (ev) {
                   e.evidence = ev;
                 });
@@ -1192,6 +1296,9 @@
                 pendingFounder: m[5],
                 obligations: obligations,
                 obligationCount: obligations.countAll,
+                schedules: schedules.rows,
+                schedulesSupported: schedules.supported,
+                scheduleCount: schedules.countAll,
                 agents: agents,
                 events: chainEvents,
                 allEvents: events,

@@ -3,7 +3,7 @@
  * The console's render check.
  *
  * Loads every deployment the console serves (`?deployment=v1|v2|v3|v4`) in headless Chromium,
- * visits all six screens for the live company and for the exhibit company, and fails on any of:
+ * visits all seven screens for the live company and for the exhibit company, and fails on any of:
  *
  *   1. a console error or an uncaught exception;
  *   2. the literal text "NaN" or "undefined" anywhere in a rendered screen;
@@ -37,7 +37,7 @@ import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const WEB_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const SCREENS = ['overview', 'people', 'treasury', 'obligations', 'approvals', 'activity'];
+const SCREENS = ['overview', 'people', 'treasury', 'obligations', 'schedules', 'approvals', 'activity'];
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
