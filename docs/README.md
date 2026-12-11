@@ -1,4 +1,4 @@
-# Fisc — the full write-up
+# Fisc — a Programmable Company OS with an AI CFO
 
 > **Which document is current.** This is the long v1-era write-up: the architecture, the denials, the
 > evidence and the constraints, told at length. It is still accurate about v1 and about the contract
@@ -7,10 +7,19 @@
 > [`V3-ATTEMPT.md`](V3-ATTEMPT.md) and [`ROADMAP.md`](ROADMAP.md). Where this page and the root README
 > disagree about what is deployed, the root README wins.
 
-*Fisc* — the officer who holds the purse and disburses from it. A company can hand an AI agent its
-treasury and still keep control of it. The agent settles real contractor obligations onchain, but it
-cannot exceed the per-transaction, daily or monthly caps the company set, and its authority dies the
-instant the mandate behind it is revoked.
+*Fisc* puts a company onchain: a soulbound identity token, a permanent id, and a manifest of the
+contracts that are the company — treasury, governor, the appointed agent, the mandate it works under,
+the obligations it owes. The AI CFO is the role that operates the money inside it, and this page is
+about how that role is caged. The agent settles real contractor obligations onchain; it cannot exceed
+the per-transaction, daily or monthly caps the company set, and its authority dies the instant the
+mandate behind it is revoked.
+
+The OS is more than that payment path, and the rest of it is built too. Governed acquisition,
+recurring schedules, partial settlement, multi-asset mandates, participant and participation
+registries, an evidence registry, EIP-1271 controllers and timelocked founder rotation each answer a
+question a company has that a wallet does not, and the
+[root README](../README.md#the-os-surfaces-that-already-exist) says what each one is for. This page
+stays with the payment mechanics.
 
 The design principle is one sentence: **the model proposes, the contract decides.** The LLM is the
 least trusted component in the system. It reads obligation memos and emits structured payment

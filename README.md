@@ -1,14 +1,14 @@
 # Fisc
 
-A company on a chain that can pay its own bills, and cannot pay anything else.
+**A Programmable Company OS with an AI CFO that cannot breach its mandate.**
 
-Fisc is the finance officer of a programmable company. The company exists onchain as a soulbound
-identity token holding a permanent id and a manifest of the contracts that make up the company — its
-treasury, its governor, the agent it appointed, the mandate that agent works under, and the
-obligations it owes. An AI agent reads what the company owes and proposes payments. A deterministic
-policy engine re-derives every field of every proposal from chain state. A per-company
-`ExecutionModule` re-checks the whole thing again onchain against the mandate, and the treasury pays
-only what survives both gates.
+Fisc puts a company onchain. The company is a soulbound identity token holding a permanent id and a
+manifest of the contracts that are the company — its treasury, its governor, the agent it appointed,
+the mandate that agent works under, and the obligations it owes. Inside that company the AI CFO is a
+role rather than an integration: an agent that reads what is owed and proposes payments, a
+deterministic policy engine that re-derives every field of every proposal from chain state, and a
+per-company `ExecutionModule` that re-checks the whole thing once more onchain. The treasury pays only
+what survives both gates.
 
 > The model proposes. The contract decides.
 
@@ -75,11 +75,58 @@ cannot reach. That place is the contract.
 
 ## What Fisc is
 
-Fisc is the MVP of a **Programmable Company OS**: a company as a governed, composable onchain object
-rather than a wallet with a logo. The full thesis is in the design package — identity and namespace,
-governance, participation instruments, acquisitions and controlled change of control. The governance,
-participation and acquisition modules it names are built here too. What this repository proves end to
-end, for real, is one vertical slice:
+Fisc is a company OS: a governed, composable onchain object rather than a wallet with a logo.
+Everything the company owns, owes or authorises resolves through one `companyId` and one manifest, so a
+payment, a schedule, a new participant and a change of control are all contract calls against the same
+company, not entries in four different systems.
+
+The CFO is the role that operates the money. It reads open obligations and their memos, proposes
+payments, and holds no key that can authorise one. A deterministic policy engine re-derives every
+field of every proposal from chain state; the company's own `ExecutionModule` re-checks it again
+against the current mandate. That is the whole security model, and it is stated once:
+
+> The model proposes. The contract decides.
+
+### The OS surfaces that already exist
+
+The OS is not a slide in front of the payment path. These are built and tested here, and deployed on
+the v4 set at chain 44005:
+
+- **Governed change of control** (`AcquisitionManager`). A company can be sold without being
+  dissolved: a proposal is approved, diligence is granted against a named scope, the consideration is
+  recorded and reconciled, the founder role hands over through its timelock, and the deal completes.
+  Control moves; the soulbound identity, the treasury and the records stay. While an approved deal is
+  live, the seller cannot rotate the company out from under a buyer who has already paid.
+- **Recurring obligations** (`ObligationManager.createSchedule`). Payroll and retainers happen on a
+  calendar, not when somebody remembers. A schedule materialises one ordinary approved obligation per
+  run, inside its own interval, window, run cap and category budget, and moves no money by itself —
+  the payment still has to pass the mandate.
+- **Partial settlement**. A contractor invoicing more than the per-transaction cap can be paid in
+  slices: `markSettled` accumulates `settledAmount` and `remainingOf` reports what is still owed. The
+  v4 run settled a 0.20 tUSD8 obligation in four 0.05 slices.
+- **Multi-asset mandates**. A treasury that holds more than one asset gets a per-transaction, daily
+  and monthly cap per asset (`coverAsset`, `assetPolicyOf`, `headroomFor`), instead of one number
+  standing in for all of them.
+- **Participants and participation** (`ParticipantRegistry`, `ParticipationRegistry`). Who the
+  company owes, in what role and with what consent, and under which instrument — compensation, equity
+  reference, profit or revenue participation, with terms behind a hash. Terminating an instrument keeps
+  the entitlement already accrued, so ending an agreement is not a way to erase what it earned.
+- **Evidence registry** (`EvidenceRegistry`). A company that spends has to be able to show what it
+  decided. Every settlement decision is committed onchain, denials included, and `recordDenial`
+  re-derives the refusal and reverts `DenialWouldSucceed`, so a recorded denial cannot be forged.
+- **Contract controllers** (`AuthoritySignature`, EIP-1271). A company's authority can sit in a
+  contract rather than one hot key: if the controller has code, it is asked `isValidSignature` for
+  the magic value, and the verifier is chosen from the authority — never from the signature, with no
+  fallback between the two paths.
+- **Timelocked founder rotation** (`FounderGovernance`). A lost founder key is survivable without a
+  backdoor: a proposal matures after two days, the nominee accepts within seven, and accepting bumps
+  the control epoch so every approval the previous founder signed goes stale.
+
+### The proof, on live testnet state
+
+The vertical slice below is what this repository proves end to end: the CFO completing the company's
+business inside a mandate it cannot widen, and the contract stopping it when it tries. One company on
+a chain that can pay its own bills, and cannot pay anything else.
 
 > A founder creates a company, funds an isolated treasury, appoints an AI CFO under a bounded
 > mandate, records an obligation, watches the CFO settle it — then proves that an over-cap payment is
@@ -777,12 +824,13 @@ shown** above and in [`docs/ROADMAP.md`](docs/ROADMAP.md) rather than quietly dr
 
 ## A note on names
 
-The product surface is **Fisc** — Latin for the officer who holds the purse and disburses from it. The
-underlying thesis is a **Programmable Company OS**, and the code keeps the OS vocabulary where the
-names are part of a deployed interface: the EIP-712 domain is `ProgrammableCompanyOS`, and the
-contracts are named for what they are (`MandateRegistry`, `CompanyTreasury`, `ObligationManager`),
-not for the brand. An agent id, an appointment and an execution key are three different things
-throughout the code, and the words are kept distinct on purpose.
+The product is **Fisc** — Latin for the officer who holds the purse and disburses from it — and it is
+a **Programmable Company OS** first: the AI CFO is a role inside the company, not a product standing
+on its own. The code keeps the OS vocabulary wherever the names are part of a deployed interface: the
+EIP-712 domain is `ProgrammableCompanyOS`, and the contracts are named for what they are
+(`MandateRegistry`, `CompanyTreasury`, `ObligationManager`), not for the brand. An agent id, an
+appointment and an execution key are three different things throughout the code, and the words are
+kept distinct on purpose.
 
 ## Licence
 
