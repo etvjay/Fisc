@@ -23,8 +23,9 @@ It reads QDay Aevum testnet (chain `44005`) over JSON-RPC from one of four live 
 
 v4 is the live twelve-contract set: the v3 modules plus `AcquisitionManager`, with EIP-1271 controllers,
 timelocked rotation, governance and agent implementation versions, partial settlement, recurring
-schedules and multi-asset mandates. Its scenario has not run yet, so the console reports what the chain
-holds today rather than a recorded demo.
+schedules and multi-asset mandates. Its scenario ran on 2026-12-10 — partial settlement in four slices,
+an acquisition to completion and a recovery rotation — so the console opens on a company whose
+obligation is settled and whose controller is the acquirer.
 
 v3 is the previous record and stays selectable as an exhibit. v1 is left exactly as it was recorded and
 stays the exhibit the first build was verified against. v2

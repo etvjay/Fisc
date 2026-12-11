@@ -111,7 +111,7 @@
   <span class="sep">/</span>
   <span class="meta">Aevum testnet · 44005 · tUSD8</span>
   <span class="spacer"></span>
-  <span class="chip"><span class="dot ok"></span>contracts 272 tests</span>
+  <span class="chip"><span class="dot ok"></span>contracts 285 tests</span>
   <span class="chip"><span class="dot ok"></span>runtime 182 tests</span>
   <span class="chip"><span class="dot ok"></span>live · 2 status-0 refusals onchain</span>
 </div></div>
@@ -123,11 +123,13 @@
   authority dies the instant the mandate behind it is revoked. If the model is manipulated, wrong or
   hallucinating, the worst outcome is a denied intent with a readable reason — not a payment.</p>
   <div class="statusline">
-    <span class="chip"><span class="dot ok"></span>272 contract tests · 14 invariants</span>
+    <span class="chip"><span class="dot ok"></span>285 contract tests · 14 invariants</span>
     <span class="chip"><span class="dot ok"></span>182 runtime tests</span>
     <span class="chip"><span class="dot ok"></span>9 contracts deployed + verified</span>
     <span class="chip"><span class="dot ok"></span>scenario ran onchain</span>
   </div>
+  <p class="note" style="margin-top:14px">This page is the v1 record. The live set is v4 — twelve modules,
+  with a completed acquisition and partial settlement — described in the <a href="../README.md#v4-is-live-on-aevum-testnet">README</a>.</p>
 </div></header>
 
 <section><div class="wrap">
@@ -236,7 +238,7 @@ treasury <span class="k-amt">60 → 48</span></pre>
   <h2>What was run to produce this page</h2>
   <table>
     <tr><th>Check</th><th>Command</th><th>Result</th></tr>
-    <tr><td>Contract suite</td><td><code>forge test</code></td><td class="num">272 passed · 27 suites</td></tr>
+    <tr><td>Contract suite</td><td><code>forge test</code></td><td class="num">285 passed · 29 suites</td></tr>
     <tr><td>Stateful invariants</td><td><code>forge test --match-contract InvariantsTest -vv</code></td>
         <td class="num">256 runs × 64 · 16,384 calls · 0 violations</td></tr>
     <tr><td>Shanghai opcode gate</td><td><code>python3 script/check-opcodes.py</code></td>

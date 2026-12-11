@@ -39,7 +39,7 @@ Everything below the line marked **built** is design, not code, unless it is lis
 | **Partial settlement**: `settledAmount` accumulates slice by slice, only the last slice is terminal, over-settlement reverts and cancellation keeps what was paid | `ObligationManager` | built, tested; no dispute states |
 | **Recurring obligations**: a schedule materialises one approved obligation per run, inside its own interval, window, run cap and category budget | `ObligationManager`, `Schedule` | built, tested; no pre-cap threshold warnings |
 | **Multi-asset mandates**: one mandate covers several assets, each with its own per-tx, daily and monthly caps | `MandateRegistry` | built, tested |
-| **Governed acquisition**: propose → due diligence → approve → consideration → reconciliation → freeze → handover, gated in `FounderGovernance.acceptFounder` | `AcquisitionManager` | built, tested, not in the live v3 set; no consideration escrow, no marketplace |
+| **Governed acquisition**: propose → due diligence → approve → consideration → reconciliation → freeze → handover, gated in `FounderGovernance.acceptFounder` | `AcquisitionManager` | deployed in v4 and exercised to completion on chain; no consideration escrow, no marketplace |
 | **Governance and agent implementation versioning**, committed with each settlement's evidence | `CompanyRegistry`, `AppointmentRegistry` | built, tested |
 
 ## Designed, not built
@@ -49,7 +49,7 @@ In the order the design brief puts them. Each line names why it is not here.
 | Capability | What the design says | Why it is not built |
 |---|---|---|
 | **Governance topologies** | Founder, multisig, board, role-based and threshold governance behind one replaceable interface | **Partly built.** `FounderGovernance` implements `ICompanyGovernance` and the registry resolves every controller through it, so a multisig, board or threshold topology can be substituted without a caller changing. Those topologies themselves are not written — only the founder one is. |
-| **Controller rotation** | A lost governance key should not brick a treasury | **Built, with a timelock.** Three gates: the founder proposes, the proposal matures for `DEFAULT_PROPOSE_DELAY` (2 days), and only then may the nominee accept, before `readyAt + DEFAULT_PROPOSAL_WINDOW` — a 7-day window. Acceptance bumps `controlVersion`, so approvals signed by the old founder go stale (SPEC 8, test 16). |
+| **Controller rotation** | A lost governance key should not brick a treasury | **Built, with a timelock.** Three gates: the founder proposes, the proposal matures for `DEFAULT_PROPOSE_DELAY` (2 days), and only then may the nominee accept, before `readyAt + DEFAULT_PROPOSAL_WINDOW` — a 7-day window. Acceptance bumps `controlVersion`, so approvals signed by the old founder go stale (SPEC 8, test 16). The two v4 companies ran with a **60 s / 3600 s** lock so the demo could exercise it; that is a founder transaction (`setRotationTimelock`), not a different contract. |
 | **Participation instruments** | Typed equity references, profit participation, revenue participation, compensation, each with terms, acceptance, accrual, amendment, termination | **Built, with one deliberate limit.** `ParticipationRegistry` stores all four kinds with a full lifecycle, and termination preserves accrued entitlement. `services/src/participation/` computes each participant's entitlement for a period into a hash-verified record. Nothing is tokenised and nothing is transferred by the calculation; equity as a sellable claim stays outside this slice because that is a securities question. |
 | **Evidence registry** | Onchain commitments for request, policy version, approval, settlement, reconciliation | **Built for settlement and denial.** `EvidenceRegistry` records one commitment per decision, including refusals the module re-derived. Reconciliation commitments are not written. |
 | **Scoped read access** | Auditors, investors and workers see a slice, not the whole company | Everything onchain is public. There is no permissioned read layer, and worker identity is a bare address. |
@@ -58,6 +58,29 @@ In the order the design brief puts them. Each line names why it is not here.
 | **Six-screen console** | Overview, people and agents, treasury, obligations, approvals, activity | **Built.** `web/` reads the live chain, runs the policy check client-side, holds no key, and needs no build. |
 | **Fee-on-transfer and blacklist safe accounting** | Correct settlement against tokens that move less than asked | Untested. A fee-on-transfer token would deliver less than the obligation while the counter charges the full amount. |
 | **An independent audit** | Before anyone points this at money that matters | Not done. Tests and an internal review are not an audit. |
+
+## v4 shipped, and what it proved
+
+The live set since 2026-12-10 is v4: twelve modules including `AcquisitionManager`, deployed in 20
+transactions at block 5365480 and exercised the same night. Addresses and hashes in
+[`deployments/aevum-testnet-v4.json`](../deployments/aevum-testnet-v4.json).
+
+What the run established, each with a receipt:
+
+- **Partial settlement.** A 0.20 obligation under a 0.05 per-transaction cap settled in four slices;
+  `remainingOf(1)` is `0` and the treasury is empty. The over-slice attempt is what the cap refuses.
+- **Recurring schedules.** A schedule materialised an obligation for a run and moved nothing by itself.
+- **The acquisition gate, both directions.** A nominee the approval did not name was mined with status
+  0, reverting `AcquisitionNomineeMismatch`; the named acquirer's acceptance succeeded; `complete()`
+  closed the proposal at phase `Completed`.
+- **Recovery rotation.** Company 2 rotated its controller without an approved acquisition, and the
+  rotation is marked `ControlChangeOutsideAcquisition`.
+- **Onboarding, partially.** Three companies (all named Kestrel Works) were created through a
+  self-serve form that is not on `main` yet. Their treasuries hold nothing: `tUSD8` has no public mint.
+
+The indexer folds settlement and acquisition events; it does not yet fold schedules or governance
+version bumps, so a clean index of the chain reports 6 unrecognised of 91 events. That is a gap in the
+projection, not in the contracts.
 
 ## v3 shipped
 
@@ -83,9 +106,9 @@ broadcast log can report a failure for a transaction that mines minutes later.
 
 ## The next three, in order
 
-1. **Deploy the acquisition module.** It is built, tested and wired into `SystemBootstrap` and
-   `DeployV3` (`SLOTS` 11 → 12), but no live deployment record carries its address, so no surface can
-   point at it yet. Until then a console reads it from `FounderGovernance.acquisition()`.
+1. **Self-serve onboarding, end to end.** The form exists on a branch and companies 3–5 were created
+   with it, but it cannot finish the job: there is no create-and-appoint in one flow, and no way to fund
+   the new treasury, because `tUSD8` has no public mint. Funding is a deployer-side transfer.
 2. **A consideration rail.** `recordConsideration` records an asset, an amount, an escrowed flag and a
    hash of the funding reference; nothing moves the money. An escrow contract is the missing half.
 3. **A governance topology that shares the seat.** `FounderGovernance` implements the single-founder

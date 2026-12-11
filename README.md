@@ -25,7 +25,7 @@ The fastest way to judge this project needs no keys, no wallet and no network:
 
 ```bash
 git clone https://github.com/etvjay/Fisc.git && cd Fisc
-./contracts/script/test.sh                   # 272 tests, 27 suites, 14 invariants, then the SDK ABI check
+./contracts/script/test.sh                   # 285 tests, 29 suites, 14 invariants, then the SDK ABI check
 (cd cfo-runtime && pnpm install && pnpm verify)   # 182 tests, 52 suites
 (cd cfo-runtime && pnpm demo)                # the whole Northstar scenario, offline
 ```
@@ -40,11 +40,15 @@ To check the live deployment instead of a local one, read it from the chain:
 ```bash
 export PATH="$HOME/.foundry/bin:$PATH"
 R=https://rpc-test.qday.info
-cast call 0x4ea8f85094764a5a0460aC08BB7d1EA5ce05754a "isHalted(uint256)(bool)" 1 --rpc-url $R   # true — revoked
-cast call 0x4ea8f85094764a5a0460aC08BB7d1EA5ce05754a "isHalted(uint256)(bool)" 2 --rpc-url $R   # false — live
-cast call 0x456569838f1d43009A91ebA4263147Afd7233483 "balanceOf(address)(uint256)" \
-  0x08EFc6E91FB293E557FF8D244e3b07AF0fA91c3F --rpc-url $R                                    # 4.0 tUSD8 (raw return: 4000000 base units)
+cast call 0x00f84DBC83D072f1E2B9BBe5d46A0Cadb2bbB177 "companyCount()(uint256)" --rpc-url $R      # 5 companies
+cast call 0x9217a8d8bfeB9f9Cc6959BA9CDce28366B1e4f0f "remainingOf(uint256)(uint256)" 1 --rpc-url $R # 0 — obligation 1 settled
+cast call 0x00f84DBC83D072f1E2B9BBe5d46A0Cadb2bbB177 "controllerOf(uint256)(address)" 1 --rpc-url $R # 0x4b46…650F — the acquirer
+cast call 0x2AeBf540dC88cb348840910fc3CEeE34CE08F3dD "acquisition()(address)" --rpc-url $R         # 0x7363…7B75 — the manager governance consults
 ```
+
+Those four reads are the v4 story in miniature: a company exists, its obligation is fully settled, its
+controller is the acquirer that completed a governed acquisition, and governance holds the manager
+address it gates on.
 
 What each command proves is in [`docs/START_HERE.md`](docs/START_HERE.md). The words used here are
 defined in [`docs/GLOSSARY.md`](docs/GLOSSARY.md).
@@ -246,21 +250,87 @@ back from the chain after the deploy.
 | `CompanyFactory` | [`0x7C62…3Da8`](https://explorer-test.qday.info/address/0x7C625782C3e722594CFE22Aade17DEbD94273Da8) | Deploys the shared registries once; creates a company atomically |
 | `AcquisitionManager` | [`0x7363…7B75`](https://explorer-test.qday.info/address/0x736314CbbfDfaE89869Fdf8837992835fb4b7B75) | Propose → approve → due diligence → complete; makes `acceptFounder` conditional |
 
-Two companies exist on it. Company 1 "Northstar Labs" is the live default and company 2 "Orbit Metals"
-is the second company; the factory created each company's own treasury and execution module.
+Five companies exist on it. Company 1 "Northstar Labs" and company 2 "Orbit Metals" are the scenario's
+two companies; the factory created each one's own treasury and execution module. Companies 3–5 are
+onboarding-form artefacts described below.
 
 | Company | Treasury | Execution module |
 |---|---|---|
 | 1 · Northstar Labs | [`0xb15e…d1B7`](https://explorer-test.qday.info/address/0xb15e771BEdfb3770b1eb41d25f1CE02557E4d1B7) | [`0xCA83…2a3c`](https://explorer-test.qday.info/address/0xCA83c3360Eb0AfC04572f0D88DF73273b7542a3c) |
 | 2 · Orbit Metals | [`0xfecC…1c85`](https://explorer-test.qday.info/address/0xfecC792D08794a594F6E55ea30995e2727Ae1c85) | [`0x64eC…003c`](https://explorer-test.qday.info/address/0x64eC04B18cf9fb1626295A6aeD8c3B74eb4e003c) |
 
-The v4 `scenario` section in the record is empty on purpose: the live scenario has not run yet, so the
-indexer currently finds the deployment's company-creation events and no settlements. That count is
-reported from the chain, not filled in ahead of the run. v3 stays the previous record with its scenario
-intact, and v1 and v2 stay as earlier exhibits. Machine-readable in
-[`deployments/aevum-testnet-v4.json`](deployments/aevum-testnet-v4.json).
+### What the v4 run did
 
-## The nine contracts on Aevum testnet
+The scenario ran against this set on 2026-12-10 in 26 recorded steps across blocks 5368612–5370632,
+consuming **6,654,684 gas across 31 transactions** — the sum of every `gasUsed` in `scenario.steps`,
+including the four settlement slices, the `reconcile` call, the two-entry `setRotationTimelock` pair at
+step 4a (46,549 each) and the revocation at step 8e (55,872). Those last three are counted in the total
+and are not rows in the table below. Every value here is from
+[`deployments/aevum-testnet-v4.json`](deployments/aevum-testnet-v4.json) → `scenario`, which was
+written from receipts and `cast` reads, not from the script's log. The end state was re-read at block
+5370649.
+
+| What happened | Transaction | Status | Block | Gas |
+|---|---|:--:|--:|--:|
+| The whole 0.20 obligation in one payment is refused by the per-tx cap; the refusal is written as evidence | [`0xd4f949de…4ad9`](https://explorer-test.qday.info/tx/0xd4f949de480c74c673275d731162dc26189e99759278d17c1c0cb8c6a5de4ad9) | 1 | 5368772 | 487,710 |
+| Slice 1 — 0.05, `settledAmount` 50000 | [`0x020af6ef…00cb`](https://explorer-test.qday.info/tx/0x020af6ef6765dc6e0e39e491aef03d23d9ba7f228521926de9822de322ac00cb) | 1 | 5368785 | 696,903 |
+| Slice 2 — 0.05, `settledAmount` 100000 | [`0x38488b6e…a23a`](https://explorer-test.qday.info/tx/0x38488b6eb203f9248291833f73953c23733703243c0f5a228770aebed073a23a) | 1 | 5368831 | 496,463 |
+| Slice 3 — 0.05, `settledAmount` 150000 | [`0x45349f4e…e7ac`](https://explorer-test.qday.info/tx/0x45349f4ec5507b17620e75d64e3df6e1c7ca12fcae7289dca1aec6b2f834e7ac) | 1 | 5368880 | 496,463 |
+| Slice 4 — 0.05, `settledAmount` 200000, `remainingOf` 0 | [`0xa373969d…0665`](https://explorer-test.qday.info/tx/0xa373969d306830ba46a1d1d870f79bdaf89264d0b8d22b44904ae6c017e10665) | 1 | 5369482 | 494,429 |
+| **A nominee the approval does not name tries `acceptFounder`** | [`0x67e8703c…91f4`](https://explorer-test.qday.info/tx/0x67e8703c9b4474354c36976956475ca89061a09ea17c79a0b0860733405991f4) | **0** | 5370519 | 43,415 |
+| The named acquirer accepts; control moves, with `ControlChangeOutsideAcquisition` absent | [`0x365c7ac9…3e77`](https://explorer-test.qday.info/tx/0x365c7ac9ef1bc33acae34ff5041b427c39a44cc6324c9afc9cd50d912c483e77) | 1 | 5370590 | 67,951 |
+| `complete()` closes the acquisition | [`0xc981ae3f…07d5`](https://explorer-test.qday.info/tx/0xc981ae3fa7194e304e22d5a2e5ae177b496b225bc790befe4d10bbc669f307d5) | 1 | 5370613 | 193,164 |
+| Company 2 rotates its controller as a recovery | [`0x09f4f6bc…6485`](https://explorer-test.qday.info/tx/0x09f4f6bcfd8bdf188d1019ee84a8aea031772b073a17517ce9977ba7a9536485) | 1 | 5370632 | 62,781 |
+
+Two of those rows need saying out loud.
+
+**The refusal row is the gate working.** It is a real transaction: mined, status 0, 43,415 gas paid,
+control unchanged. Its refusal code is `0x12a9cdd6` — `AcquisitionNomineeMismatch` — and replaying the
+calldata from its own sender against the block before it returns the company, the nominee and the one
+address that may accept. The handover row above it is the same gate's other side: it emitted
+`FounderTransferred` and **not** `ControlChangeOutsideAcquisition`, which is how an auditor tells a sale
+from a recovery.
+
+**The cap refusal is not the row above it.** The obligation, 0.20 against a 0.05 per-transaction cap,
+was refused in one payment first. That refusal's transaction hash is **not recoverable, and the record
+says so**: the `Evidence` struct omits a transaction hash by design, because it cannot exist while the
+transaction runs. The durable handle is the evidence digest
+`0x84758e9a175a6ec8d67f9d81f668d96a90a8a14df10b2e6e5f85b6516b17f396` (decision 2, denied), and the
+transaction listed for that step is the `recordDenial` call that wrote it. What the chain keeps is the
+denial, not the hash.
+
+| What the chain said at block 5370649 | Value |
+|---|---|
+| `obligationOf(1)` | 200000 of 200000 settled, status `Settled` (4) |
+| `remainingOf(1)` | `0` |
+| Treasury 1 / payee | `0` / `200000` base units |
+| `phaseOf(1)` | `6` — `Completed` |
+| `controlVersion(1)` | `6` |
+| `controllerOf(1)` | `0x4b46d748E456110f52c3DaE2E96CC5a7244F650F` — the acquirer |
+| `controllerOf(2)` | `0x1E27204fCc0Dbd6fbE3EedD0c8E53D822399a675` — the recovery nominee |
+| `scheduleCount()` / `obligationOf(2)` | `1` / 10000 total, `Approved`, materialised by the schedule run |
+| `companyCount()` | `5` |
+
+**The rotation timelock was shortened for this run.** Both companies run a 60-second maturity with a
+3600-second window, against the 2-day default (`DEFAULT_PROPOSE_DELAY` = 172800 s). It is not a skipped
+check: `setRotationTimelock` is founder-only, it is a real transaction per company
+([`0x2c70ecb5…c194`](https://explorer-test.qday.info/tx/0x2c70ecb5f58591c99834d55eb5bb5d22c64ff8e61174d01cd6035c911269c194),
+[`0x5720fb83…66df`](https://explorer-test.qday.info/tx/0x5720fb8360a27fee989665302f8f628a02a9984381fac74a596418e514f666df)),
+and it bumps the governance version. `timelockOf(1)` read back `60 3600`.
+
+**The consideration is a non-cash exchange.** Asset zero, amount zero: no tUSD8 moved for the
+acquisition, and none is claimed to.
+
+Companies 3, 4 and 5 are named **Kestrel Works** and were created by wallet `0x0E63…0938` through a
+self-serve onboarding form that is not on `main` yet. Each reads status `1` (`Created`), has its own
+treasury and execution module, and every one of those treasuries holds `0` tUSD8: `tUSD8` has a fixed
+minter, so a newly created company cannot be funded by its owner — only by a transfer from a wallet that
+already holds some.
+
+v3 stays the previous record with its scenario intact, and v1 and v2 stay as earlier exhibits.
+Machine-readable in [`deployments/aevum-testnet-v4.json`](deployments/aevum-testnet-v4.json).
+
+## The v1 exhibit: nine contracts on Aevum testnet
 
 All nine are verified on the [Blockscout explorer](https://explorer-test.qday.info) with
 `solc v0.8.24+commit.e11b9ed9` on the `shanghai` EVM. "Verified" here means one thing only:
@@ -398,9 +468,12 @@ lifecycle against a rehearsal, with a constructed fixture pinned to topic0s comp
 ABI — **not a live deal**; that arrives with the next live scenario. The full account, including the
 three things the module deliberately does not do, is [`docs/ACQUISITION.md`](docs/ACQUISITION.md).
 
-## What has actually run
+## The v1 exhibit: what actually ran
 
-Two companies exist on the live chain. One is the post-revocation exhibit, one is the live demo.
+The v4 chain reads and scenario are above. This section is the original v1 record, kept because it is
+the only run with a revocation on it, and because the refusal evidence there is the clearest.
+
+Two companies exist on that v1 set. One is the post-revocation exhibit, one is the live demo.
 
 | | Company 1 — Northstar Labs | Company 2 — Northstar Ops |
 |---|---|---|
@@ -516,7 +589,7 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
 
 ## What is not shown
 
-- **No audit and no formal verification.** What exists is 272 contract tests, 182 runtime tests, 133 service tests, 80 SDK tests, 14 invariants over a stateful fuzz
+- **No audit and no formal verification.** What exists is 285 contract tests, 182 runtime tests, 142 service tests, 82 SDK tests, 14 invariants over a stateful fuzz
   campaign, and an internal adversarial review that found and fixed four real defects. None of that is
   an audit, and nothing here is production software. It is a testnet prototype on test tokens.
 - **A contract can hold the company, but the EIP-1271 path is only tested against mocks.**
@@ -532,7 +605,9 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
   `acceptFounder` within 7 days of maturity (`DEFAULT_PROPOSAL_WINDOW`), and the founder can cancel in
   between. Acceptance bumps the control epoch, so every approval signed by the previous founder goes
   stale. A key that is already stolen can still sign during those two days: the delay buys the real
-  founder notice, not immunity.
+  founder notice, not immunity. **The two v4 companies run a shortened lock for the demonstration —
+  60 s to mature and a 3600 s window, set by `setRotationTimelock` in one founder transaction each —
+  because the 2-day default cannot be waited out in a demo.** The chain reads `(60, 3600)` for both.
 - **Revocation stops future authorisations, not in-flight ones.** An approval signed before the revoke
   and mined before it still settles. That is correct for a signed authorisation, but it is not
   "freeze the agent mid-payment".
@@ -547,16 +622,25 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
   obligation reconciliation → freeze → handover while the NFT stays put, and no consideration escrow
   or marketplace exists. Every designed-but-unbuilt capability, with the reason, is in
   [`docs/ROADMAP.md`](docs/ROADMAP.md).
-- **No indexer, database or backend.** Chain state is the source of truth. `PaymentSettled` carries
-  every correlated id so an indexer can be added later without touching a contract.
+- **The indexer is a projection, not the authority.** `services/` folds `PaymentSettled`, the denial
+  records and the acquisition lifecycle into SQLite behind an authenticated API, labels every cached
+  number with the block it is current to, and re-reads balances from the chain. It does not fold
+  schedule events or governance-version events yet: a clean index of the v4 chain to block 5371548
+  reports **91 events, 6 unrecognised** — `ScheduleCreated`, `ScheduleRan` and `GovernanceVersionBumped`.
+  Chain state remains the source of truth.
 - **Fee-on-transfer and blacklist tokens are untested.** A fee-on-transfer token would deliver less
   than the obligation amount while the counter charges the full amount — conservative, never a cap
   breach, but the recipient would be short.
-- **The live run is scaled down from the spec.** The design documents' demo is 100 tUSD8, a 20 tUSD8
-  per-tx mandate, 15 paid, 30 refused, ending at 85 tUSD8. The live chain used 5.0 / 1.0 / 1.0 because the
-  faucet could not be asked again; the arithmetic and every refusal are identical in kind. The
-  spec-shaped numbers run in `contracts/script/Northstar.s.sol` on a local chain and are reproduced in
-  [`docs/README.md`](docs/README.md).
+- **The live runs are scaled down from the spec.** The design documents' demo is 100 tUSD8, a 20 tUSD8
+  per-tx mandate, 15 paid, 30 refused, ending at 85 tUSD8. The v1 live run used 5.0 / 1.0 / 1.0 because
+  the faucet could not be asked again, and the v4 run used 0.20 in four 0.05 slices, for the same
+  reason: the token is not mintable by this project. The arithmetic and every refusal are identical in
+  kind. The spec-shaped numbers run in `contracts/script/Northstar.s.sol` on a local chain and are
+  reproduced in [`docs/README.md`](docs/README.md).
+- **Self-serve onboarding is not shipped.** A create-company form exists on a branch, not on `main`, so
+  the console on `main` has no way to make a company. Even once it lands, a new company's treasury cannot
+  be funded by its owner: `tUSD8` has a fixed minter and no public mint, so funding is a transfer from a
+  wallet that already holds it. Companies 3–5 on the v4 chain were created that way and hold nothing.
 - **Platform limits.** Shanghai EVM only, gated by `script/check-opcodes.py`. `tUSD8` has 6 decimals,
   not 18. `eth_getLogs` is capped at 1,000 blocks and there is no WebSocket RPC.
 
@@ -630,7 +714,7 @@ web/
 ## Run it
 
 ```bash
-# Contracts, then the SDK's ABI check against the build they produce: 272 tests, 27 suites,
+# Contracts, then the SDK's ABI check against the build they produce: 285 tests, 29 suites,
 # 14 invariants over a stateful fuzz campaign, and the comparison that only works once built.
 ./contracts/script/test.sh
 
@@ -640,13 +724,13 @@ cd cfo-runtime && pnpm install && pnpm verify
 # The full scenario with no model key and no network.
 cd cfo-runtime && pnpm demo
 
-# The SDK and the MCP surface. 80 tests, no network, no key. The ABI check compares the SDK's
+# The SDK and the MCP surface. 82 tests, no network, no key. The ABI check compares the SDK's
 # ABIs against contracts/out, which `contracts/script/test.sh` above builds; FISC_ABI_REQUIRE_BUILD=1
 # makes a missing build a failure instead of a skip, so this block cannot pass by not having been
 # built. There is no CI on this repository: this block is the check.
 cd sdk && pnpm install && FISC_ABI_REQUIRE_BUILD=1 pnpm verify
 
-# The services: indexer, API and evidence store. 133 tests.
+# The services: indexer, API and evidence store. 142 tests.
 cd services && pnpm install && pnpm test
 
 # The spec-shaped scenario on a local Shanghai chain, in tUSD8 (100 → 15 → 85, refuse 30, revoke, refuse).
@@ -654,10 +738,10 @@ cd contracts && anvil --hardfork shanghai &
 cd contracts && forge script script/Northstar.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
 ```
 
-To re-run the live scenario against Aevum, put the deployer key in `.secrets/deployer.key` or
+To re-run the **v1** scenario against Aevum, put the deployer key in `.secrets/deployer.key` or
 `DEPLOYER_PRIVATE_KEY`, then run `contracts/script/live-northstar.sh`. It reads every chain-specific
 value from `contracts/script/config/chain.json`. It spends real testnet gas, so it is not part of the
-check above.
+check above. The v4 scenario already ran; its transactions are the record above.
 
 ## Documentation
 
