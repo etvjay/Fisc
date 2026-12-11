@@ -27,7 +27,7 @@ The fastest way to judge this project needs no keys, no wallet and no network:
 ```bash
 git clone https://github.com/etvjay/Fisc.git && cd Fisc
 pnpm install --frozen-lockfile               # one lockfile at the root covers every JS package
-./contracts/script/test.sh                   # 299 tests, 31 suites, 14 invariants, then the SDK ABI check
+./contracts/script/test.sh                   # 308 tests, 32 suites, 14 invariants, then the SDK ABI check
 (cd cfo-runtime && pnpm verify)              # 182 tests, 52 suites
 (cd cfo-runtime && pnpm demo)                # the whole Northstar scenario, offline
 ```
@@ -650,7 +650,7 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
 
 ## What is not shown
 
-- **No audit and no formal verification.** What exists is 299 contract tests, 182 runtime tests, 150 service tests, 82 SDK tests, 14 invariants over a stateful fuzz
+- **No audit and no formal verification.** What exists is 308 contract tests, 182 runtime tests, 150 service tests, 82 SDK tests, 14 invariants over a stateful fuzz
   campaign, and an internal adversarial review that found and fixed four real defects. None of that is
   an audit, and nothing here is production software. It is a testnet prototype on test tokens.
 - **A contract can hold the company, but the controller is a purpose-built 2-of-3, not a Safe.**
@@ -665,16 +665,22 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
   `0x93c4…28ae`](https://explorer-test.qday.info/tx/0x93c4476d966482036d6c980d64e968f1b173cc5980764a1c0cca77a7e03828ae),
   block 5372052, status 1, owners 1 and 3 signing a Conditional 0.05 tUSD8 approval. The same approval
   signed by **one** owner was broadcast and mined, status 0, reverting `InvalidApprovalSignature()`
-  (`0xad60149e`), [tx
+  (`0xad60149e` — the receipt carries the status and no reason; the selector is read by replaying the
+  same calldata as an `eth_call`), [tx
   `0x4d2c…ef74`](https://explorer-test.qday.info/tx/0x4d2c18ff4e6f889dbeab5b3eb9ec27396ed9eba8a7a1bcec5deb25432668ef74).
   Because `appoint`, `issue/revise` and `approve` all gate on `msg.sender == controllerOf(companyId)`,
   a validator-only controller could never appoint an agent or issue a mandate, so this one also
   executes those calls through a 2-of-3 `execute(target,value,data,nonce,signature)` with its own
   domain, address and chain id — the deviation from "answers EIP-1271 and nothing else" that the
-  claim requires. It executed four controller calls that way, then rotated control out: it shortened
-  its own timelock to 60 s, proposed a successor founder, and that key accepted.
-  `controllerOf(6)` read `0x9747…2B83` before the rotation and `0xe7d6…8299` after, so the escape
-  hatch works and the multisig is not a trap.
+  claim requires. It executed four controller calls that way. Control then made a round trip: the
+  multisig shortened its own timelock to 60 s and proposed a successor founder, that EOA accepted
+  (`controllerOf(6)` read `0xe7d6…8299`), and then the EOA nominated the multisig back and the
+  multisig accepted its own nomination through a fifth `execute` — [tx
+  `0xf4c2…6ec5`](https://explorer-test.qday.info/tx/0xf4c24669394423142d6af38d96b71af01049d5790032641f66d800f23eb76ec5),
+  block 5372438. So the escape hatch works and the multisig is not a trap, and a contract can take
+  control as well as hold it from birth. **`controllerOf(6)` reads
+  `0x97476AfDdc9d791B3F51f8838922Bc2FFF722B83` now**, at block 5372438, `controlVersion` 5 — run the
+  read yourself against `0x00f84DBC83D072f1E2B9BBe5d46A0Cadb2bbB177`.
 
   The honest remainder: this controller is about 120 lines written for this demonstration. It is not
   a Safe, it has not been audited, and it does not remove a failure mode so much as move it. One
@@ -813,7 +819,7 @@ web/
 ## Run it
 
 ```bash
-# Contracts, then the SDK's ABI check against the build they produce: 299 tests, 31 suites,
+# Contracts, then the SDK's ABI check against the build they produce: 308 tests, 32 suites,
 # 14 invariants over a stateful fuzz campaign, and the comparison that only works once built.
 ./contracts/script/test.sh
 

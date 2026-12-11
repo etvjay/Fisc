@@ -44,7 +44,7 @@ intending it.
 
 | Part | State | Evidence |
 |---|---|---|
-| Contracts (`contracts/src/`, `contracts/test/`, `contracts/script/`) | **Working and tested.** 299 tests across 31 suites, plus 14 invariants over a stateful fuzz campaign. | `forge test` output in [Testing](#testing) |
+| Contracts (`contracts/src/`, `contracts/test/`, `contracts/script/`) | **Working and tested.** 308 tests across 32 suites, plus 14 invariants over a stateful fuzz campaign. | `forge test` output in [Testing](#testing) |
 | Northstar scenario, local chain | **Runs end to end.** Treasury 100 tUSD8 → settles 15 → 85, refuses 30 on the per-tx cap, refuses again after revocation. | [Reproduce](#reproduce) |
 | Live Aevum deployment | **Deployed, verified, and exercised.** Nine contracts on Aevum testnet 44005, every one `is_verified: true` with `solc 0.8.24`. A real 1.0 tUSD8 settlement, a real revocation, and **two real refusals** are onchain: `MandateRevoked(1)` and a 2.0 tUSD8 payment refused against the 1.0 tUSD8 cap, which the revert prints in base units as `PerTxCapExceeded(2000000, 1000000)`. Both were sent by the appointed execution key with a valid controller signature — see [the precise reading](#read-the-refusals-precisely). Two earlier hashes are withdrawn as cap evidence because they reverted at the caller check; that is explained in the same section and must not be confused with the live refusals. | [Deployed addresses](#deployed-addresses) |
 | AI CFO runtime (LLM → policy engine → executor) | **Built and tested** (182 tests, 52 suites). In `cfo-runtime/`. | Component status below |
@@ -59,7 +59,7 @@ The submission is three packages, all in this repository.
 
 | Package | Contains | State |
 |---|---|---|
-| `contracts/` | Identity, treasury, appointment, mandate, obligation, settlement | **Tested and deployed.** 299 Forge tests, 31 suites, 14 invariants; twelve verified modules on Aevum testnet 44005 as the v4 set. |
+| `contracts/` | Identity, treasury, appointment, mandate, obligation, settlement | **Tested and deployed.** 308 Forge tests, 32 suites, 14 invariants; twelve verified modules on Aevum testnet 44005 as the v4 set. |
 | `cfo-runtime/` | Context builder → LLM intent → **deterministic policy engine** → executor, plus a local HTTP server | **Runs standalone.** Verified on 2026-12-10: `pnpm verify` → **182 tests, 182 pass, 0 fail**, 52 suites; `pnpm demo` reproduces the transcript quoted below with no network, no model key and no chain access. |
 | `web/` | Six-screen console: company overview, people and agents, treasury, obligations, approvals, activity and evidence | **Built and committed.** Reads the live chain over JSON-RPC in the browser, on either deployment: `?deployment=v2` reads the v2 set (governance, authority classes, participation, evidence registry) and the default reads v1; `?company=1` shows the revoked exhibit on both. It never holds a key and never signs. See `web/README.md`. |
 

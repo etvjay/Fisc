@@ -25,7 +25,7 @@ does not produce the output printed here, stop and fix the tree rather than reco
 export PATH="$HOME/.foundry/bin:$PATH"
 R=https://rpc-test.qday.info
 
-./contracts/script/test.sh                                    # 299 tests, 31 suites, abi:check ok
+./contracts/script/test.sh                                    # 308 tests, 32 suites, abi:check ok
 cast call 0x9217a8d8bfeB9f9Cc6959BA9CDce28366B1e4f0f "remainingOf(uint256)(uint256)" 1 --rpc-url $R
 cast call 0x00f84DBC83D072f1E2B9BBe5d46A0Cadb2bbB177 "controllerOf(uint256)(address)" 1 --rpc-url $R
 cast call 0x736314CbbfDfaE89869Fdf8837992835fb4b7B75 "phaseOf(uint256)(uint8)" 1 --rpc-url $R
