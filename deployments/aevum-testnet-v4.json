@@ -278,7 +278,8 @@
           {
             "tx": "0x57514735dff048818201c2f0d5fc166ad9231e5fe2553e0fe3d3168066a2562c",
             "status": 1,
-            "block": 5370158
+            "block": 5370158,
+            "gasUsed": 55872
           }
         ],
         "reconcile": {
@@ -419,6 +420,7 @@
       "wholeObligationRefusalTransactionHash": "NOT RECOVERABLE, and so not recorded. The Evidence struct deliberately omits a transaction hash - it cannot exist while the transaction runs - so the durable handle for the step 5 denial is its digest 0x84758e9a...f396, which is what a resumed run reports. The transaction listed at step 5 is the recordDenial call that wrote that evidence; the denial itself predates the final attempt.",
       "unchangedAssumption": "The acquisition consideration is a non-cash exchange (asset zero, amount zero). No tUSD8 moved for it and none is claimed to."
     },
-    "gasUsedTotal": 4133284
+    "gasUsedTotal": 6654684,
+    "gasUsedTotalMethod": "sum of every gasUsed in scenario.steps, recomputed from this record; includes the two-entry timelock pair at step 4a and the step 8e revocation"
   }
 }
