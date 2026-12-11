@@ -3,10 +3,11 @@
 Six brief documents, every normative statement checked against the code in this repository. Three
 states are distinguished throughout:
 
-- **Deployed** — implemented and running on Aevum testnet as v2.
-- **Deployed (v3)** — implemented in the v3 set, which is live on Aevum and has run its scenario:
-  fifteen contracts, five evidence records, two settlements, three refusals. Addresses and steps in
-  [`deployments/aevum-testnet-v3.json`](../deployments/aevum-testnet-v3.json).
+- **Deployed** — implemented and running on the live set. Since 2026-12-10 that is **v4**: twelve
+  modules, five companies, one completed acquisition and one recovery rotation. Addresses, scenario and
+  transaction hashes in [`deployments/aevum-testnet-v4.json`](../deployments/aevum-testnet-v4.json).
+- **Deployed (earlier sets)** — implemented in v1, v2 or v3, all of which stay live on Aevum as
+  recorded exhibits. Where a statement depends on the difference, it names the set.
 - **Absent** — not implemented anywhere.
 
 Where two brief documents disagree with each other, both are quoted, because a build cannot conform to
@@ -17,11 +18,11 @@ a contradiction.
 | Document | State |
 |---|---|
 | `WHITEPAPER.md` | Its ten-step MVP protocol is deployed and exercised. Its threat-model controls: 9 of 11 deployed, 1 code-only, 1 absent. |
-| `ARCHITECTURE.md` | 13 of 13 modules implemented; the thirteenth (`AcquisitionManager`, the brief's own P2) is built and tested but not in the live v3 deployment record. 10 of 12 required protections deployed. All nine §12 acceptance criteria hold. |
-| `SPEC.md` | Requirements FR-01 to FR-11 deployed. Seven of the eight domain-model gaps are closed in deployed v3; `bytes32` ids remain a documented deviation. Section 8's seventeen acceptance tests exist and pass. |
+| `ARCHITECTURE.md` | 13 of 13 modules deployed: `AcquisitionManager` (§3.13, the brief's own P2) is in the live v4 set and has completed an acquisition on it. 10 of 12 required protections deployed. All nine §12 acceptance criteria hold. |
+| `SPEC.md` | Requirements FR-01 to FR-11 deployed. Seven of the eight domain-model gaps are closed in deployed v4 (they closed at v3 and v4 carries them); `bytes32` ids remain a documented deviation. Section 8's seventeen acceptance tests exist and pass. |
 | `SYSTEM_DESIGN.md` | Explicitly illustrative ("sketches clarify boundaries only"), so exact struct fidelity is not required. All 20 payment-algorithm steps and all 14 approval fields are enforced. Two gaps: no payment-request entity, no reconciliation outcome in evidence. |
 | `PRODUCT.md` | All thirteen MVP capabilities, all seven success criteria and all five MVP screens deployed. |
-| `00-CURRENT-BASELINE.md` | Module map 9/9 P0 and 2/2 P1. Security invariants 15 of 16. MVP scope met; the demo's 100-unit figures are met only on a local chain, not live. |
+| `00-CURRENT-BASELINE.md` | Module map 9/9 P0, 2/2 P1 and 1/1 P2. Security invariants 16 of 16 have an enforcement point, one of them bounded (see §14 below). MVP scope met; the demo's 100-unit figures are met only on a local chain, not live. |
 
 ## WHITEPAPER.md
 
@@ -39,9 +40,11 @@ manifest can be replaced by the factory and versions bump, but there is no gover
 
 ## ARCHITECTURE.md
 
-**Section 3, module responsibilities.** Thirteen of thirteen implemented. `AcquisitionManager` (§3.13),
-which the brief's own module map rates P2, is built and tested in `contracts/test/Acquisition.t.sol`;
-its address is not in the live v3 deployment record, and `SystemBootstrap`/`DeployV3` now deploy it.
+**Section 3, module responsibilities.** Thirteen of thirteen deployed. `AcquisitionManager` (§3.13),
+which the brief's own module map rates P2, is in the live v4 set at
+[`0x7363…7B75`](https://explorer-test.qday.info/address/0x736314CbbfDfaE89869Fdf8837992835fb4b7B75);
+its scenario proposed, approved, reconciled, froze authorities, took the handover and completed, and the
+gate refused a nominee the approval did not name with a mined status-0 transaction.
 
 **Section 5, data placement.** Conforms throughout: ids, configuration, counters, obligation core,
 approvals and settlements onchain; documents and AI context offchain behind hashes; policy versions
@@ -102,9 +105,9 @@ appointment has active/revoked but not Pending, Suspended or Expired. 5.5, 5.6 a
 
 **On `Funded`.** SPEC 5.6 requires `Proposed → Approved → Funded → Settled` for the MVP.
 SYSTEM_DESIGN §8 says the MVP states are `Proposed → Approved → Settled` with `Cancelled`. **The two
-brief documents contradict each other**, and the deployed system follows SYSTEM_DESIGN. Undeployed v3
-implements `Funded` as an attestation of solvency rather than a gate, which satisfies SPEC without
-becoming a button a human must press before a payment the agent is entitled to make alone.
+brief documents contradict each other**, and the deployed system follows SYSTEM_DESIGN. The live sets
+from v3 on implement `Funded` as an attestation of solvency rather than a gate, which satisfies SPEC
+without becoming a button a human must press before a payment the agent is entitled to make alone.
 
 **Section 8, acceptance tests.** All seventeen exist as named tests, AC-01 to AC-17.
 
@@ -156,14 +159,17 @@ execution, no shared treasury pool.
 
 ## 00-CURRENT-BASELINE.md
 
-**Section 11, module map.** 9 of 9 P0, 2 of 2 P1, 1 of 1 P2 (`AcquisitionManager`, built and tested,
-not in the live deployment).
+**Section 11, module map.** 9 of 9 P0, 2 of 2 P1 and 1 of 1 P2 (`AcquisitionManager`, deployed in the
+v4 set at `0x7363…7B75`).
 
-**Section 14, security invariants.** 16 of 16 have an enforcement point. The sixteenth — "a control
-change requires the company's approved transition path" — is enforced for an approved acquisition
-inside its window: only the acquirer it names may accept, and every rotation that skips one is marked
-`ControlChangeOutsideAcquisition`. It does not make founder-initiated recovery impossible, which is the
-same bound `docs/SECURITY.md` records for the rotation timelock.
+**Section 14, security invariants.** 16 of 16 have an enforcement point on the live set. The sixteenth
+— "a control change requires the company's approved transition path" — is enforced for an approved
+acquisition inside its window: only the acquirer it names may accept, and every rotation that skips one
+is marked `ControlChangeOutsideAcquisition`. The v4 run proved both sides of that sentence on chain: the
+named acquirer's `acceptFounder` succeeded and a different nominee's was mined with status 0, reverting
+`AcquisitionNomineeMismatch`; company 2's rotation without an approved deal succeeded and was marked. It
+does not make founder-initiated recovery impossible, which is the same bound `docs/SECURITY.md` records
+for the rotation timelock.
 
 **Section 15.2, MVP scope.** Every line met, including participants-as-a-registry, which v3 added and
 deployed.
@@ -181,8 +187,9 @@ Aevum, and it is a funding limit rather than a design choice.
 
 ## What this means
 
-The brief's architecture, authority model, invariants, flows, services and screens are implemented. The
-residual gaps are one family — domain-model fields and entities (SPEC 4.1, 4.4, 4.7, 4.9, 4.12) — plus
-one structural item: a payment-request entity. The first family is built, deployed and exercised. The
-acquisition path and the two versioning fields are built and tested; no live deployment record carries
-an acquisition address, so on-chain they are unproven. None of it is claimed beyond what the chain shows.
+The brief's architecture, authority model, invariants, flows, services and screens are implemented. One
+structural item remains: a payment-request entity (SYSTEM_DESIGN §8), which does not exist as a modelled
+object — the offchain lifecycle survives only as runtime return values. Everything else is built and
+exercised: the domain-model fields closed at v3, and the acquisition path, the two versioning fields,
+partial settlement, recurring schedules and multi-asset mandates all run on the live v4 set. What is
+claimed is what the chain shows plus what the suites prove; nothing in this document rests on intent.

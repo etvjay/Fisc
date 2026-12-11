@@ -16,7 +16,7 @@ That separation is the product's claim, so it is pinned by tests rather than sta
 ## SDK
 
 ```bash
-cd sdk && pnpm install && pnpm verify     # typecheck + ABIs + 80 tests, no network, no key
+cd sdk && pnpm install && pnpm verify     # typecheck + ABIs + 82 tests, no network, no key
 ```
 
 ```ts

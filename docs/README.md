@@ -22,7 +22,7 @@ denied intent with a readable reason — not a payment.
 Built for the **Aevum Builder Challenge #1** (QDay) on the Aevum EVM testnet, chain ID `44005`,
 settling the `tUSD8` stablecoin.
 
-**Live now:** nine verified contracts on Aevum testnet — [addresses](#deployed-addresses) ·
+**Live now:** the v4 set, twelve modules on Aevum testnet, with four earlier sets still live as exhibits — [addresses](../README.md#v4-is-live-on-aevum-testnet) ·
 [a one-page project page](docs/demo.html) generated from the runs quoted in this README.
 
 ---
@@ -35,7 +35,7 @@ intending it.
 
 | Part | State | Evidence |
 |---|---|---|
-| Contracts (`contracts/src/`, `contracts/test/`, `contracts/script/`) | **Working and tested.** 272 tests across 27 suites, plus 14 invariants over a stateful fuzz campaign. | `forge test` output in [Testing](#testing) |
+| Contracts (`contracts/src/`, `contracts/test/`, `contracts/script/`) | **Working and tested.** 285 tests across 29 suites, plus 14 invariants over a stateful fuzz campaign. | `forge test` output in [Testing](#testing) |
 | Northstar scenario, local chain | **Runs end to end.** Treasury 100 tUSD8 → settles 15 → 85, refuses 30 on the per-tx cap, refuses again after revocation. | [Reproduce](#reproduce) |
 | Live Aevum deployment | **Deployed, verified, and exercised.** Nine contracts on Aevum testnet 44005, every one `is_verified: true` with `solc 0.8.24`. A real 1.0 tUSD8 settlement, a real revocation, and **two real refusals** are onchain: `MandateRevoked(1)` and a 2.0 tUSD8 payment refused against the 1.0 tUSD8 cap, which the revert prints in base units as `PerTxCapExceeded(2000000, 1000000)`. Both were sent by the appointed execution key with a valid controller signature — see [the precise reading](#read-the-refusals-precisely). Two earlier hashes are withdrawn as cap evidence because they reverted at the caller check; that is explained in the same section and must not be confused with the live refusals. | [Deployed addresses](#deployed-addresses) |
 | AI CFO runtime (LLM → policy engine → executor) | **Built and tested** (182 tests, 52 suites). In `cfo-runtime/`. | Component status below |
@@ -50,7 +50,7 @@ The submission is three packages, all in this repository.
 
 | Package | Contains | State |
 |---|---|---|
-| `contracts/` | Identity, treasury, appointment, mandate, obligation, settlement | **Tested and deployed.** 272 Forge tests, 27 suites, 14 invariants; nine verified contracts on Aevum testnet 44005. |
+| `contracts/` | Identity, treasury, appointment, mandate, obligation, settlement | **Tested and deployed.** 285 Forge tests, 29 suites, 14 invariants; twelve verified modules on Aevum testnet 44005 as the v4 set. |
 | `cfo-runtime/` | Context builder → LLM intent → **deterministic policy engine** → executor, plus a local HTTP server | **Runs standalone.** Verified on 2026-12-10: `pnpm verify` → **182 tests, 182 pass, 0 fail**, 52 suites; `pnpm demo` reproduces the transcript quoted below with no network, no model key and no chain access. |
 | `web/` | Six-screen console: company overview, people and agents, treasury, obligations, approvals, activity and evidence | **Built and committed.** Reads the live chain over JSON-RPC in the browser, on either deployment: `?deployment=v2` reads the v2 set (governance, authority classes, participation, evidence registry) and the default reads v1; `?company=1` shows the revoked exhibit on both. It never holds a key and never signs. See `web/README.md`. |
 
@@ -261,10 +261,10 @@ forge test --match-contract InvariantsTest -vv
 python3 script/check-opcodes.py
 ```
 
-Captured from a run on this tree (2026-12-10, `c4ca5c5`):
+Captured from a run on merged `main` (2026-12-11, `abe11df`):
 
 ```
-Ran 27 test suites in 33.43s (33.41s CPU time): 272 tests passed, 0 failed, 0 skipped (272 total tests)
+Ran 29 test suites in 69.79s (69.66s CPU time): 285 tests passed, 0 failed, 0 skipped (285 total tests)
 InvariantsTest invariants (runs: 256, calls: 16384, reverts: 0)
 OK: 14 artifacts contain no post-Shanghai opcodes
 ```
@@ -330,7 +330,7 @@ writes the table to `out/live-northstar.md`. A denial you can look up is stronge
 denial you were told about.
 
 The deployment itself is live and the scenario has run against it — see
-[Deployed addresses](#deployed-addresses) for the nine verified contracts and the transaction table.
+[Deployed addresses](../README.md#v4-is-live-on-aevum-testnet) for the live twelve-module set and the run's transaction table.
 It is scaled to the faucet's 5 tUSD8 drip: treasury 5, per-tx cap 1.0, a 1.0 settlement and a 2.0
 refusal.
 
@@ -724,9 +724,10 @@ Ran  2 tests for test/invariants/Schedule.t.sol:ScheduleInvariantsTest
 Ran  3 tests for test/invariants/SettlementDepth.t.sol:SettlementDepthInvariantsTest
 Ran  5 tests for test/TimeLib.t.sol:TimeLibTest
 Ran 13 tests for test/V3Surface.t.sol:V3SurfaceTest
+Ran  9 tests for test/V4LiveRevertParse.t.sol:V4LiveRevertParseTest
+Ran  4 tests for test/V4LiveRpcParams.t.sol:V4LiveRpcParamsTest
 Ran 11 tests for test/Versions.t.sol:VersionsTest
-
-Ran 27 test suites in 33.43s (33.41s CPU time): 272 tests passed, 0 failed, 0 skipped (272 total tests)
+Ran 29 test suites in 69.79s (69.66s CPU time): 285 tests passed, 0 failed, 0 skipped (285 total tests)
 ```
 
 | Suite | What it pins down |

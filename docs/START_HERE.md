@@ -18,7 +18,8 @@ can withdraw the agent's authority in one transaction. The words are defined in
 4. These three commands are enough to judge the build. Nothing above spends funds or needs a wallet.
 
 If you want to read the live chain rather than a local run, the commands are in the README under
-**Start here**, and they are read-only `cast call`s against `https://rpc-test.qday.info`.
+**Start here**, and they are read-only `cast call`s against `https://rpc-test.qday.info`. The live set
+is v4: twelve modules, five companies, one completed acquisition and one recovery rotation.
 
 ## What each command proves, and what it does not
 
@@ -27,7 +28,7 @@ If you want to read the live chain rather than a local run, the commands are in 
 | `forge test` | Every enforcement rule holds under unit, fuzz and invariant testing; a broken rule fails a named test | That the deployed bytecode is the tested bytecode — see the note below |
 | `pnpm verify` | The policy engine denies every intent that disagrees with chain state; a hijacked or injected model cannot reach a payment | That the model is trustworthy. The design does not depend on it |
 | `pnpm demo` | The whole loop runs offline and deterministically: context → intents → policy → allow/deny with reasons | Anything about the live chain |
-| `cast call` reads in the README | The deployment is real and in the state described: halted company 1, live company 2, 4.0 tUSD8 in each treasury | That a payment would succeed. A successful `eth_call` of a settlement is a prediction, not a settlement |
+| `cast call` reads in the README | The deployment is real and in the state described: five companies, obligation 1 fully settled in four slices, company 1's controller the acquirer that completed the acquisition | That a payment would succeed. A successful `eth_call` of a settlement is a prediction, not a settlement |
 | The evidence table in the README | Specific transactions happened, with those senders, at those blocks, with those gas costs | That the business reason behind them was sound. A settlement is not proof an invoice was honest |
 
 ## What is skipped, and why
@@ -41,7 +42,7 @@ If you want to read the live chain rather than a local run, the commands are in 
 
 ## Where the truth is kept
 
-- Every address and evidence hash, machine-readable: [`../deployments/aevum-testnet.json`](../deployments/aevum-testnet.json).
+- Every address and evidence hash, machine-readable: [`../deployments/aevum-testnet-v4.json`](../deployments/aevum-testnet-v4.json) for the live set, and the v1, v2 and v3 records beside it for the earlier exhibits.
 - The decision ledger — why each consequential call was made, the evidence it rested on, the cost to
   reverse it, and the guard left behind: [`../contracts/DECISIONS.md`](../contracts/DECISIONS.md).
 - The threat model and the known gaps: [`SECURITY.md`](SECURITY.md).

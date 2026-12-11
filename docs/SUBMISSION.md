@@ -13,9 +13,9 @@ marked **pending** say what fills them and who must act.
 
 | # | Requirement (challenge wording) | Status | Evidence |
 |---|---|---|---|
-| 1 | **Open-source codebase** — a public GitHub repository with clean, readable code | **Repo ready, not published** | The tree is complete and builds from a clean checkout; it has no remote yet. `gh repo create` returns *Resource not accessible by integration* for this account, and `git clone https://git.capy.ai/etvjay/programmable-company-os.git` fails because the repo does not exist. **Needs:** Victory creates the repository (or grants `repo` scope) and pushes. MIT licensed — [LICENSE](../LICENSE) — with third-party attribution in [NOTICE](../NOTICE). |
-| 2 | **Aevum blockchain integration** — evidence the app uses QDay infrastructure | **Done** | Nine contracts deployed on Aevum testnet 44005, all `is_verified: true` on the Blockscout v2 explorer with `solc 0.8.24`. Read back from chain: `registry.treasuryOf(1)`, `executionModuleOf(1)`, `controllerOf(1)`, `controlVersion(1)` → 4 after the revoke, `tUSD8.balanceOf(treasury)` → `4000000` base units (4.0 tUSD8) after the settlement. Chain facts are read live: `eth_chainId` → `44005`, gas ~1 gwei, `cdk-erigon/2.0-qday-v2.61.19-validium`, `tUSD8.decimals()` → `6`. Addresses in [README § Deployed addresses](../README.md#deployed-addresses). |
-| 3 | **Live deployment** — a working demo, prototype interface, or packaged Docker image | **Done** | Nine verified contracts on Aevum 44005, and the scenario ran against them: a 1.0 tUSD8 payment settled (treasury 5.0 → 4.0, contractor +1.0), a 2.0 payment was refused on the per-tx cap as a **mined status-0 transaction**, the mandate was revoked, and the next payment was refused the same way. Ten evidence hashes, each re-read from chain via `eth_getTransactionReceipt`: [`deployments/aevum-testnet.json`](../deployments/aevum-testnet.json). |
+| 1 | **Open-source codebase** — a public GitHub repository with clean, readable code | **Done** | Public at [`github.com/etvjay/Fisc`](https://github.com/etvjay/Fisc); the tree builds from a clean clone and every command in [START_HERE.md](START_HERE.md) runs without keys or network. Merged pull requests, each with its diff and review on the PR. MIT licensed — [LICENSE](../LICENSE) — with third-party attribution in [NOTICE](../NOTICE). |
+| 2 | **Aevum blockchain integration** — evidence the app uses QDay infrastructure | **Done** | Twelve contracts deployed on Aevum testnet 44005 as the v4 set, plus three earlier sets still live as exhibits. Chain facts are read live: `eth_chainId` → `44005`, gas ~1 gwei, `cdk-erigon/2.0-qday-v2.61.19-validium`, `tUSD8.decimals()` → `6`, `registry.companyCount()` → `5`, `governance.acquisition()` → the manager the gate consults. Addresses in [README § v4 is live](../README.md#v4-is-live-on-aevum-testnet). |
+| 3 | **Live deployment** — a working demo, prototype interface, or packaged Docker image | **Done** | The v4 scenario ran on chain on 2026-12-10: a 0.20 tUSD8 obligation settled in four 0.05 slices (`remainingOf(1)` → `0`, treasury empty), an acquisition completed (controller moved to the acquirer), a recovery rotation moved company 2's controller, and a nominee the approval did not name was **mined with status 0**, reverting `AcquisitionNomineeMismatch`. Hashes and blocks in [`deployments/aevum-testnet-v4.json`](../deployments/aevum-testnet-v4.json) and the [README](../README.md#what-the-v4-run-did). The v1 refusal table is kept too, because a revocation needs a halted company. |
 | 4 | **Project documentation** — problem, architecture, core workflows, technologies | **Done** | [README.md](../README.md) — problem, mermaid trust-boundary diagram, environment table, copy-paste repro, per-technology integration, known constraints, roadmap. [SECURITY.md](../SECURITY.md) — threat model. [docs/DEMO.md](DEMO.md) — the recording script. This file. |
 
 ## Eligibility
@@ -23,10 +23,10 @@ marked **pending** say what fills them and who must act.
 | Rule | State |
 |---|---|
 | Code written during the build window (Nov 16 – Dec 11) | Yes. Built 2026-12-10. |
-| Smart contracts run on Aevum Testnet with test tokens only | Yes. Nine verified contracts on Aevum 44005; treasury funded with 5 tUSD8 from the faucet. Test tokens only. |
+| Smart contracts run on Aevum Testnet with test tokens only | Yes. Twelve v4 modules on Aevum 44005 plus the earlier sets; every tUSD8 in them came from the faucet and none of it is money. |
 | Permissive licence (MIT or Apache 2.0) | MIT — [LICENSE](../LICENSE). |
 | Open-source work credited, dependencies listed with licences | [NOTICE](../NOTICE), and [contracts/VERSIONS.md](../contracts/VERSIONS.md) pins every dependency at a commit. |
-| Submissions close **2026-12-11 08:00 UTC** | ~17h from the last update to this file (2026-12-10 14:45 UTC). |
+| Submissions close **2026-12-11 08:00 UTC** | Deadline confirmed against the submission page. |
 | A team member attends the live demo on **Dec 15, 06:00 UTC** | A pre-recorded video cannot substitute. Someone must be on the call. |
 
 ---
@@ -83,12 +83,14 @@ and still cannot pay the attacker.
 
 ### 5. Technical quality and platform integration — 15 points
 
-**Where.** 272 tests across 27 suites, including a stateful invariant campaign: 256 runs × 64 depth,
+**Where.** 285 tests across 29 suites on merged `main` (`abe11df`), including a stateful invariant campaign: 256 runs × 64 depth,
 16,384 calls, 14 invariants across four invariant suites — settled spend never exceeds the caps,
 settled amount never exceeds the approved amount, a request id settles at most once, funds are
 conserved, per-asset counters equal their own charges, a schedule respects its cap and window, and the
-rest — with zero violations. A reentrancy test with a hostile ERC-20. An opcode gate proving no post-Shanghai bytecode. The whole
-scenario executed on `anvil --hardfork shanghai`, not merely compiled for it.
+rest — with zero violations. A reentrancy test with a hostile ERC-20. An opcode gate proving no
+post-Shanghai bytecode. And the capability scenario ran on the live chain, not only on
+`anvil --hardfork shanghai`: partial settlement, a recurring schedule, an acquisition from propose to
+complete, and a recovery rotation.
 
 **Honest weakness.** No fuzz target for signature malleability; no gas report; no coverage number in
 the README because none has been measured.
@@ -140,10 +142,10 @@ export ANVIL_PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784
 forge script script/Northstar.s.sol --rpc-url http://127.0.0.1:8545 --broadcast
 ```
 
-Captured from a run on this tree (2026-12-10, `c4ca5c5`):
+Captured from a run on merged `main` (2026-12-11, `abe11df`):
 
 ```
-Ran 27 test suites in 33.43s (33.41s CPU time): 272 tests passed, 0 failed, 0 skipped (272 total tests)
+Ran 29 test suites in 69.79s (69.66s CPU time): 285 tests passed, 0 failed, 0 skipped (285 total tests)
 InvariantsTest invariants (runs: 256, calls: 16384, reverts: 0)
 OK: 14 artifacts contain no post-Shanghai opcodes
 ```
