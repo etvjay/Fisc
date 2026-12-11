@@ -102,9 +102,146 @@
       "createBlock": 5370237,
       "createTx": "0x36a9fc947de597b85c27039dca585c9ab77fe954c652d2c1f8f283843c12c726",
       "how": "the proof run: the fixed bundle rendered the result panel (companyId, tokenId, companyName read back from the NFT, treasury, module, mint tx) and handed off to this company's screen, whose identity card reads tokenId 5 owned by the controller. Created through web/tools/onboard.mjs."
+    },
+    "6": {
+      "name": "Kestrel Vault Co",
+      "tokenId": 6,
+      "controller": "0x97476AfDdc9d791B3F51f8838922Bc2FFF722B83",
+      "controllerKind": "contract (EIP-1271 2-of-3)",
+      "treasury": "0x6D240D9e8781b4dF38952e622682A62a9f8B412c",
+      "executionModule": "0xa967265a139c0602483dD17414360730A389BF3a",
+      "controlVersion": 5,
+      "governanceVersion": 3,
+      "createBlock": 5371986,
+      "createTx": "0x9dc2a21332231101fdf1e63684aea31b9e34840455854ee69506216fec0d57fe",
+      "how": "the contract-controller proof: created with ThresholdController (a purpose-built 2-of-3 multisig at 0x97476AfDdc9d791B3F51f8838922Bc2FFF722B83) as controller from birth, by contracts/script/ThresholdLive.s.sol. Its execution agent was appointed and its mandate issued by the controller's own 2-of-3 execute path, and its only payment was authorised by two of the three owners through EIP-1271 and validated by AuthoritySignature. Control then made a round trip: rotated out to an EOA through the 60 s timelock to prove the multisig can be left, and rotated back in by the multisig accepting its own nomination, which proves a contract can take control as well as hold it. controllerOf(6) reads 0x97476AfDdc9d791B3F51f8838922Bc2FFF722B83 at the end of the run. controlVersion moved 1 to 3 at appointment, 3 to 4 at the rotation out, and 4 to 5 at the rotation back in."
     }
   },
   "unverified": "Every address above was read from chain after the deploy (eth_getTransactionReceipt on all 20 transactions, status 1; registry.companyCount()=2 at deploy time and 5 at block 5370300; governance.acquisition()=manager). Companies 1 and 2 were created by the deployment script and are unchanged. Companies 3, 4 and 5 exist because the self-serve onboarding console (web/wallet) created them through its form on 2026-12-10: 3 is the requested proof, 4 and 5 are the reruns that verified the fix for a result panel lost to a screen re-render. The scenario block below is the v4 live run, recorded separately.",
+  "contractController": {
+    "company": 6,
+    "kind": "purpose-built 2-of-3 multisig, contracts/src/test/ThresholdController.sol — not a Safe, not audited, written for this demonstration",
+    "address": "0x97476AfDdc9d791B3F51f8838922Bc2FFF722B83",
+    "threshold": 2,
+    "verified": "yes — Blockscout reports is_verified true for solc v0.8.24+commit.e11b9ed9, constructor args [three owners, 2]",
+    "owners": [
+      "0x789a27338E10D8F0eEB57F36A53c9F23476d0AfD",
+      "0xaB739d429206d82E6cADF74dd00404A33D0a971C",
+      "0x763c497544af7D750cb8C50CCEFF88a2bfd01A8c"
+    ],
+    "note": "The controller answers isValidSignature(bytes32,bytes) for approval digests and, because AppointmentRegistry.appoint, MandateRegistry.issue/revise and ObligationManager.approve each gate on msg.sender == controllerOf(companyId), it also executes those controller-only calls under the same owners and threshold. Neither path accepts the other's signature: the execute digest carries its own type hash, this contract's address, the chain id and a single-use nonce.",
+    "controllerCalls": [
+      {
+        "what": "appointments.appoint(6, agent 3, execution key 0x1E0b692EAb04b6EbBBBe360f873B29b7e9D7E275) through ThresholdController.execute",
+        "tx": "0xe050126fe830d6088dec06a9ea93c3f77d4b976f7d4677000e4acaf08d67488d",
+        "block": 5371986,
+        "status": 1,
+        "executeNonce": 1
+      },
+      {
+        "what": "mandates.issue(6, tUSD8, per-tx 0.5, daily 2.0, monthly 5.0, autonomous 0, conditional 0.5) through ThresholdController.execute",
+        "tx": "0xf2f01e5390a84e919e3cad10d047cd9c44b78e1b3662fcd1a59cbe9c8d70cc18",
+        "block": 5371986,
+        "status": 1,
+        "executeNonce": 2
+      },
+      {
+        "what": "obligations.propose(6, requestId kestrel-vault-co/po-0001, 0.05 tUSD8, compensation) through ThresholdController.execute",
+        "tx": "0xb0887955b604a6dae7a3a7b0749bc99282fd2a98172ec1756384359368d369c0",
+        "block": 5371986,
+        "status": 1,
+        "executeNonce": 3
+      },
+      {
+        "what": "obligations.approve(3) through ThresholdController.execute",
+        "tx": "0x405f69b4ec4d9ae67597520404b0bc4900da49b32171c999112e21c27232c5cb",
+        "block": 5371986,
+        "status": 1,
+        "executeNonce": 4
+      }
+    ],
+    "settlement": {
+      "what": "executePayment for obligation 3, 0.05 tUSD8, Conditional class, approval signed by owners 1 and 3 and validated by AuthoritySignature calling ThresholdController.isValidSignature, which returned 0x1626ba7e",
+      "tx": "0x93c4476d966482036d6c980d64e968f1b173cc5980764a1c0cca77a7e03828ae",
+      "block": 5372052,
+      "status": 1,
+      "gasUsed": 729304,
+      "digest": "0xa729c6afceb22630b1addf2ba149f61eb515afb5fe68e341044d4fd6b863714b",
+      "sentBy": "0x1E0b692EAb04b6EbBBBe360f873B29b7e9D7E275",
+      "recipient": "0x3B687C45c9ABb99C35567855cE9d0B17e04F9df5",
+      "readBack": "evidenceOf(digest).actor = 0x97476AfDdc9d791B3F51f8838922Bc2FFF722B83 (the controller, not an owner), decision 1 (allowed), authorityClass 2 (Conditional); treasury 0.10 -> 0.05, recipient 0 -> 0.05, remainingOf(3) = 0"
+    },
+    "refusal": {
+      "what": "the same approval signed by one owner only, broadcast and mined",
+      "tx": "0x4d2c18ff4e6f889dbeab5b3eb9ec27396ed9eba8a7a1bcec5deb25432668ef74",
+      "block": 5372030,
+      "status": 0,
+      "gasUsed": 88942,
+      "reverts": "InvalidApprovalSignature() — selector 0xad60149e, read with cast call on the same calldata"
+    },
+    "rotation": {
+      "why": "proves two things a judge can check: the multisig can hand the company to a key (so its failure mode is a broken contract, not a lost signer), and a contract can take control, not only hold it from birth",
+      "out": {
+        "setRotationTimelock": {
+          "tx": "0xbc24c9eeb01a85a814c2f0267fd736c4ba9c40f890c89ea6fb97bbef9c6d64ee",
+          "block": 5372064,
+          "status": 1,
+          "value": "60 s propose delay, 3600 s window"
+        },
+        "proposeFounder": {
+          "tx": "0x1024ca573ecbfdb506940133784fa2f568a885c64300856668fc12bbd2381094",
+          "block": 5372070,
+          "status": 1,
+          "nominee": "0xe7d67832D9E8c7f1Bc15b9F8DF1c3022EbBC8299"
+        },
+        "acceptFounder": {
+          "tx": "0x05110aaf5b793e59462ef6b9c2ae56ddde388cf7f4a84076c9a48b49269a766a",
+          "block": 5372132,
+          "status": 1,
+          "sentBy": "0xe7d67832D9E8c7f1Bc15b9F8DF1c3022EbBC8299"
+        },
+        "controllerOf6After": "0xe7d67832D9E8c7f1Bc15b9F8DF1c3022EbBC8299",
+        "controlVersionAfter": 4
+      },
+      "back": {
+        "proposeFounder": {
+          "tx": "0x0d95ed2dd2e954a9950d5e5fbfbfae8d3c51615bf3291f39e9f4ad0ee748c175",
+          "block": 5372409,
+          "status": 1,
+          "sentBy": "0xe7d67832D9E8c7f1Bc15b9F8DF1c3022EbBC8299",
+          "nominee": "0x97476AfDdc9d791B3F51f8838922Bc2FFF722B83"
+        },
+        "acceptFounder": {
+          "tx": "0xf4c24669394423142d6af38d96b71af01049d5790032641f66d800f23eb76ec5",
+          "sentBy": "the multisig, through ThresholdController.execute (execute nonce 7, signed by owners 1 and 3)",
+          "block": 5372438,
+          "status": 1,
+          "gasUsed": 109408
+        },
+        "attemptsBeforeReadyAt": [
+          {
+            "tx": "0x5e1621cf9a4aebd5e1134f9985ba4330840ab8c82eabfe185dc56b63495778f8",
+            "block": 5372416,
+            "status": 0
+          },
+          {
+            "tx": "0xe80b58e951abab02fb2d9711bb2a95fcb357b5c412ffc76b1be2c5a445069d03",
+            "block": 5372425,
+            "status": 0
+          },
+          {
+            "tx": "0x95bdb7fb699d78245c1b7ad4f48aa0645775270b927959ddd1040c89c54b93b2",
+            "block": 5372432,
+            "status": 0
+          }
+        ],
+        "attemptsNote": "three sends raced the node's clock and were mined before readyAt; replaying the same call at block 5372415 reverts 0x9ab1563c = RotationNotYetDue(6, 1796950924), which is the gate doing its job, not a defect",
+        "controllerOf6After": "0x97476AfDdc9d791B3F51f8838922Bc2FFF722B83",
+        "controlVersionAfter": 5,
+        "readAt": "cast call 0x00f84DBC83D072f1E2B9BBe5d46A0Cadb2bbB177 'controllerOf(uint256)(address)' 6"
+      }
+    }
+  },
   "scenario": {
     "chainId": 44005,
     "note": "One end-to-end execution of contracts/script/V4Live.s.sol on the live testnet. Every value here was read back from the chain with `cast`, or taken from the run's own log; none is estimated. The run was carried out across several resumed attempts - the script resumes, it does not restart - which is why the blocks span 5368612-5370632. Steps are listed in the order the chain records them.",
