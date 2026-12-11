@@ -12,7 +12,7 @@
  *   node web/tools/wallet-check.mjs                 # all scenarios, no screenshots
  *   node web/tools/wallet-check.mjs --shots=<dir>   # plus one PNG per scenario
  *
- * Requires the bundle: `cd web/wallet && npm ci && npm run build`. The check says so if it is absent.
+ * Requires the bundle: `cd web/wallet && pnpm install --frozen-lockfile && pnpm build`. The check says so if it is absent.
  * Chromium must be on PATH, as for render-check.
  */
 import { access, mkdir } from 'node:fs/promises';
@@ -150,7 +150,7 @@ async function main() {
   try {
     await access(join(WEB_ROOT, 'dist', 'wallet.js'));
   } catch {
-    console.error('web/dist/wallet.js is missing. Build it first:\n  cd web/wallet && npm ci && npm run build');
+    console.error('web/dist/wallet.js is missing. Build it first:\n  cd web/wallet && pnpm install --frozen-lockfile && pnpm build');
     process.exit(2);
   }
 

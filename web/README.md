@@ -110,7 +110,7 @@ page above; the sidebar says there is no signer and every screen still reads.
 | Company overview | A founder-controls card after the identity block: treasury address with copy, the exact funding state, and appoint-an-agent — execution key → if the address has no `AgentIdentity`, register it first → `appoint` → appointment status read back from `AppointmentRegistry` |
 
 ```bash
-cd web/wallet && npm ci && npm run build      # writes web/dist/wallet.js + web/dist/wallet.css
+cd web/wallet && pnpm install --frozen-lockfile && pnpm build      # writes web/dist/wallet.js + web/dist/wallet.css
 python3 -m http.server 8080 --directory web   # then open http://localhost:8080/
 ```
 
@@ -129,7 +129,8 @@ in words.
 empty and the console says so, with the address to receive a transfer — it never implies a visitor can
 fund themselves.
 
-Checks (Chromium on `PATH`, as for the render check):
+Checks (Chromium on `PATH`, as for the render check; `pnpm install` at the repository root first, because
+`wallet-check.mjs` imports `viem` from `web/tools`):
 
 ```bash
 node web/tools/wallet-check.mjs --shots=/tmp/wallet-shots   # four wallet states + contrast, 19 assertions
