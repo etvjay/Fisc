@@ -211,9 +211,14 @@ propose a transfer to themselves, cancel the honest founder's proposal, and acce
 two-day delay buys whoever is watching a window to notice; it is not a recovery path.
 
 **Malicious or buggy token.** `tUSD8` is a FiatToken-style contract, not a plain ERC-20. The contracts
-use `SafeERC20` and reentrancy guards. A fee-on-transfer token would deliver less than the obligation
-amount while the counter charges the full amount — conservative (never a cap breach) but the recipient
-would be short. Not tested; see gaps.
+use `SafeERC20` and reentrancy guards, and `CompanyTreasury.execute` does not trust a transfer to have
+moved what it was asked to: it measures the recipient's balance delta and the treasury's own. A token
+that takes a fee out of the amount in flight delivers short and the settlement reverts
+`TransferShortfall(asset, recipient, requested, received)`; a token that charges the fee to the sender
+makes the treasury lose more than the caps counted and it reverts `TransferOverdraw(asset, requested,
+debited)`. Both unwinds are atomic, so a refused settlement charges no cap, consumes no nonce and marks
+nothing settled. A paused or blocklisting token makes `transfer` revert, and the same unwinding applies.
+The guard is a delta, not a proof: a rebasing token could satisfy it while delivering short. See gaps.
 
 **Reorgs.** A settlement mined and then reorged out would leave offchain evidence referencing a hash
 that no longer exists. The runtime records the transaction hash and marks a timeout as `unknown` with
@@ -240,7 +245,9 @@ covered.
 | **Single-founder governance.** | One controller, no board, no voting, no separation of duties. | Deliberate scope. |
 | **No independent audit.** | The internal review found four real defects. An external one would find more. | Not done. Do not point this at meaningful money. |
 | **Revocation is not a mid-payment freeze.** | An approval signed before the revoke and mined before it still settles. | Correct semantics, but state it plainly. |
-| **Fee-on-transfer / blacklist / pause semantics untested.** | A paused or blacklisting token would make settlement revert (safe) or deliver short (conservative). | Untested. |
+| **Fee-on-transfer and blocklist tokens are refused at the transfer.** `CompanyTreasury.execute` measures both balance deltas and reverts `TransferShortfall` or `TransferOverdraw`; a blocklisted or paused token makes `transfer` itself revert. | The settlement unwinds atomically, so no cap is charged and nothing is marked settled. The cost is that such a token cannot be used for payment at all — the company must be paid out in a token that delivers what it sends. | Tested against `FeeOnTransferERC20` and `BlocklistERC20` in `contracts/test/`. |
+| **`checkPayment` cannot predict a token-level refusal.** The preflight is a view; a fee is a property of the token, not of anything it can read. | An agent's preflight can pass for a payment that then reverts at settlement. The revert is the control; `recordDenial` refuses to attest a denial it cannot reproduce (`DenialWouldSucceed`), so the refusal is a status-0 transaction rather than an evidence record. | By construction, pinned by `test_a_token_level_shortfall_cannot_be_recorded_as_a_denial`. |
+| **Rebasing tokens are unhandled.** The guard compares balance deltas, so a token that rewrites balances during the transfer could show a delta that hides a short delivery. | A rebasing token is a token whose balance is not a record of what was sent. | Untested; do not pay out in one. |
 | **Model output is non-deterministic.** | The same memo may be complied with on one call and not another. | By design points 3 and 4 make the outcome invariant. |
 | **The runtime's live model path was tested against fixtures and a provider probe, not in a full live settle.** | The adapter is sound; the end-to-end live path is not proven. | Pending credentials on the runtime's machine. |
 

@@ -27,7 +27,7 @@ The fastest way to judge this project needs no keys, no wallet and no network:
 ```bash
 git clone https://github.com/etvjay/Fisc.git && cd Fisc
 pnpm install --frozen-lockfile               # one lockfile at the root covers every JS package
-./contracts/script/test.sh                   # 285 tests, 29 suites, 14 invariants, then the SDK ABI check
+./contracts/script/test.sh                   # 299 tests, 31 suites, 14 invariants, then the SDK ABI check
 (cd cfo-runtime && pnpm verify)              # 182 tests, 52 suites
 (cd cfo-runtime && pnpm demo)                # the whole Northstar scenario, offline
 ```
@@ -641,7 +641,7 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
 
 ## What is not shown
 
-- **No audit and no formal verification.** What exists is 285 contract tests, 182 runtime tests, 150 service tests, 82 SDK tests, 14 invariants over a stateful fuzz
+- **No audit and no formal verification.** What exists is 299 contract tests, 182 runtime tests, 150 service tests, 82 SDK tests, 14 invariants over a stateful fuzz
   campaign, and an internal adversarial review that found and fixed four real defects. None of that is
   an audit, and nothing here is production software. It is a testnet prototype on test tokens.
 - **A contract can hold the company, but the EIP-1271 path is only tested against mocks.**
@@ -679,9 +679,22 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
   number with the block it is current to, and re-reads balances from the chain. It folds the recurring
   schedules, each run's obligation and the governance-version bumps as well: a clean index of the v4
   chain to block 5371550 reports **97 events, 0 unrecognised**. Chain state remains the source of truth.
-- **Fee-on-transfer and blacklist tokens are untested.** A fee-on-transfer token would deliver less
-  than the obligation amount while the counter charges the full amount — conservative, never a cap
-  breach, but the recipient would be short.
+- **Fee-on-transfer and blocklist tokens are refused, not settled around.** `CompanyTreasury.execute`
+  measures both sides of the transfer: the recipient must gain the amount the module charged the
+  mandate, and the treasury must lose no more than it. A token that takes a fee out of the amount in
+  flight delivers short and reverts `TransferShortfall(asset, recipient, requested, received)`; a
+  token that charges the fee to the sender makes the treasury overpay and reverts
+  `TransferOverdraw(asset, requested, debited)`. Either way the whole settlement reverts, so no cap is
+  charged and nothing is recorded as settled. A blocklisted sender or recipient makes the token itself
+  revert, which unwinds the settlement the same way. Tested against 6-decimal fee-charging and
+  blocklisting mocks in `contracts/test/FeeOnTransfer.t.sol` and `contracts/test/Blocklist.t.sol`. One
+  consequence worth knowing: `checkPayment` is a view and cannot predict a token-level refusal, so a
+  shortfall is discovered at settlement, not at preflight.
+- **Settling for what actually arrived was rejected.** A company that owes X and delivers X-minus-fee
+  has not settled its obligation, and recording the smaller figure would put a number in the ledger
+  that neither party agreed to. It would also make `markSettled` mean "partly paid" without changing
+  `ObligationSettled`, whose shape is frozen, so every offchain reader would still read a completed
+  slice.
 - **The live runs are scaled down from the spec.** The design documents' demo is 100 tUSD8, a 20 tUSD8
   per-tx mandate, 15 paid, 30 refused, ending at 85 tUSD8. The v1 live run used 5.0 / 1.0 / 1.0 because
   the faucet could not be asked again, and the v4 run used 0.20 in four 0.05 slices, for the same
@@ -765,7 +778,7 @@ web/
 ## Run it
 
 ```bash
-# Contracts, then the SDK's ABI check against the build they produce: 285 tests, 29 suites,
+# Contracts, then the SDK's ABI check against the build they produce: 299 tests, 31 suites,
 # 14 invariants over a stateful fuzz campaign, and the comparison that only works once built.
 ./contracts/script/test.sh
 

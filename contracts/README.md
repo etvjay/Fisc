@@ -154,9 +154,12 @@ checkpoint still anchoring the set, and a seven-of-eleven partial deploy finishe
 - **The reference design docs** (`SYSTEM_DESIGN.md`, `SPEC.md`) were not present on the build machine.
   This implements the interfaces in the task brief; if the docs name different events or error codes,
   they will need reconciling.
-- The `tUSD8` mock is a plain ERC-20. Behaviour of the real token under fee-on-transfer or
-  pause/blacklist semantics is untested. A fee-on-transfer token would let a payment deliver less than
-  the obligation amount while the counter charges the full amount (conservative, never a cap breach).
+- The `tUSD8` mock is a plain ERC-20. Fee-on-transfer and blocklist behaviour is covered against
+  dedicated mocks instead: `CompanyTreasury.execute` measures the recipient's balance delta and its
+  own, reverting `TransferShortfall` when the payee would receive less than the amount the mandate was
+  charged and `TransferOverdraw` when the treasury would lose more, and a blocklisting token makes the
+  transfer itself revert. All three unwind the settlement. Not covered: rebasing tokens, whose
+  balances change without a transfer.
 - **Controllers must be EOAs.** Signature checks use `ECDSA.recover` with no EIP-1271 support, so a
   smart-contract controller (a Safe, say) cannot authorise payments. This is a deliberate scope
   decision, not an accident, but it means a contract-controlled company is not supported.
