@@ -3,42 +3,51 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Fisc — the company account that cannot pay outside its mandate</title>
+<title>Fisc — a company account with rules of its own</title>
 <meta name="description" content="A company onchain with an AI CFO: a soulbound identity, an isolated treasury, a mandate that bounds the agent. One refused payment is shown from both sides — what the agent asked for, and what the contract did — with the transaction that proves it." />
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111111'/%3E%3Cpath d='M11 9h11v3h-7v4h6v3h-6v6h-4z' fill='%23ffffff'/%3E%3C/svg%3E" />
+<link rel="icon" href="assets/charter/favicon.svg" type="image/svg+xml" />
+<link rel="alternate icon" href="assets/charter/favicon.ico" />
 <link rel="stylesheet" href="css/tokens.css" />
 <link rel="stylesheet" href="css/landing.css" />
+<link rel="stylesheet" href="css/charter-landing.css" />
+<link rel="stylesheet" href="css/charter-handoff.css" />
+<script src="js/charter-handoff.js"></script>
+<script src="js/charter-landing.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
 <header class="site-head">
   <div class="site-head-inner">
-    <a class="wordmark" href="./">Fisc<span> company os</span></a>
+    <a class="wordmark" href="./"><img src="assets/charter/mark-ink.svg" width="24" height="24" alt="" />Fisc<span> company os</span></a>
     <nav class="site-nav" aria-label="Primary">
-      <a href="#limits">What is not proven</a>
-      <a href="#refusal">The refusal</a>
-      <a href="#how">The mechanism</a>
-      <a href="#records">Records</a>
+      <a href="#company">The company</a>
+      <a href="#how">How it works</a>
+      <a href="#evidence">Verify</a>
     </nav>
-    <a class="btn btn-dark" data-console href="console.html#/overview">Open the console</a>
+    <a class="btn btn-dark" href="console.html#/demo">Public walkthrough <span aria-hidden="true">↗</span></a>
   </div>
 </header>
 
 <main id="main">
 
-  <!-- 1–2. H1 is a condition, not a company name. The subtitle carries what it is, who it is for,
-       and the differentiator in one sentence. -->
   <div class="band hero-band">
     <section class="hero" aria-labelledby="hero-heading" data-contrast-bg="#1F7A72">
-      <p class="hero-eyebrow">Programmable company · Aevum testnet, chain 44005</p>
-      <h1 id="hero-heading">A company account that cannot pay outside its mandate.</h1>
-      <p class="hero-sub">Fisc puts a company onchain — a soulbound identity, an isolated treasury, an appointed AI CFO and the mandate that bounds it — for teams that want an agent to pay what the company owes without trusting the agent's judgement. The model proposes. A policy engine and the contract re-derive every field. The treasury pays only what survives both.</p>
-      <div class="hero-actions">
-        <a class="btn btn-light" href="#refusal">See the refused payment</a>
-        <a class="btn btn-ghost" data-console href="console.html#/overview">Open the console</a>
+      <p class="hero-eyebrow">Programmable company OS</p>
+      <h1 id="hero-heading"><span>A company account</span> <span>with rules of its own.</span></h1>
+      <p class="hero-sub">Give your company its own treasury. Appoint an AI CFO to propose payments while the controller sets the rules.</p>
+      <div class="hero-actions charter-actions">
+        <a class="btn btn-light" href="console.html#/demo">Explore the walkthrough <span aria-hidden="true">↗</span></a>
+        <a class="btn btn-ghost" href="#how">See how it works</a>
+      </div>
+      <div class="charter-assembly" aria-label="The elements of a Fisc company">
+        <span class="charter-stamp" data-charter-handoff><img src="assets/charter/mark-ink.svg" width="20" height="20" alt="" />Company charter</span>
+        <ul>
+          <li>Soulbound identity</li><li>Controller</li><li>Isolated treasury</li><li>Mandate</li><li>Appointed CFO</li>
+        </ul>
       </div>
     </section>
+    <p class="charter-signal"><a href="#limits">Aevum testnet</a><span>No wallet required</span><span>Recorded walkthrough</span></p>
   </div>
 
   <!-- 6. The limits sit directly under the claim, at the same weight, with a label naming what is
@@ -72,6 +81,109 @@
     </div>
   </section>
 
+  <section class="charter-wrap charter-section" id="company" aria-labelledby="company-heading">
+    <header class="charter-heading">
+      <p class="charter-kicker">The company</p>
+      <h2 id="company-heading">More than an operating wallet.</h2>
+      <p>A key can sign. A company account can also show who was appointed, what they can spend, and what happened next.</p>
+    </header>
+    <div class="charter-grid">
+      <article class="card charter-proof">
+        <span class="proof-index" data-reveal aria-hidden="true">01</span><h3>2-of-3 control</h3><p>A threshold controller validated a payment with EIP-1271 on testnet.</p>
+      </article>
+      <article class="card charter-proof">
+        <span class="proof-index" data-reveal aria-hidden="true">02</span><h3>Four signed payments</h3><p>Four 0.05 tUSD8 settlements cleared one Northstar obligation.</p>
+      </article>
+      <article class="card charter-proof">
+        <span class="proof-index" data-reveal aria-hidden="true">03</span><h3>A schedule ran</h3><p>It created an obligation. It did not move funds.</p>
+      </article>
+    </div>
+    <article class="card charter-feature">
+      <div class="feature-copy">
+        <p class="charter-kicker">Featured · Authority</p>
+        <h2>Set the rules before money moves.</h2>
+        <p>The controller sets the limit. The CFO may submit a request, but only the contract can let the treasury pay it.</p>
+        <a class="btn charter-outline" href="console.html#/demo/refusal">Walk through the refusal <span aria-hidden="true">↗</span></a>
+      </div>
+      <figure class="feature-plate" data-reveal>
+        <figcaption class="charter-kicker">Re-enactment · Company 8 · Recorded testnet run</figcaption>
+        <ol class="feature-flow">
+          <li><span class="stage-label">01 · Controller</span><strong>Sets the per-payment limit</strong><span class="demo-chip">20 tFISC</span></li>
+          <li><span class="stage-label">02 · CFO</span><strong>Submits the payment request</strong><span class="demo-chip">30 tFISC</span></li>
+          <li><span class="stage-label">03 · Contract</span><strong>Refuses the payment</strong><span class="demo-chip denied">No funds moved</span></li>
+        </ol>
+        <p class="feature-note">The status-0 receipt does not name a reason. A historical replay identifies <code>PerTxCapExceeded</code>.</p>
+      </figure>
+    </article>
+  </section>
+
+  <section class="charter-wrap charter-section" id="how" aria-labelledby="how-heading">
+    <header class="charter-heading">
+      <p class="charter-kicker">The lifecycle</p>
+      <h2 id="how-heading">From charter to payment.</h2>
+      <p>Start with an identity. Delegate a role. Keep a record of each decision that affects the treasury.</p>
+    </header>
+    <div class="charter-scenes">
+      <details class="card charter-scene">
+        <summary>
+          <span class="scene-art" aria-hidden="true"><span class="scene-preview" data-reveal><b>Company charter</b><span>Soulbound identity <em>Treasury linked</em></span></span></span>
+          <span class="scene-copy"><span class="charter-kicker">01 · Founder</span><strong>Charter the company</strong><span>Give it an identity and a treasury of its own.</span></span>
+          <span class="scene-disclosure" aria-hidden="true"></span>
+        </summary>
+        <p>The factory gives the company a permanent ID, non-transferable identity and a registry entry naming its treasury and control modules. Creating a company does not fund it.</p>
+      </details>
+      <details class="card charter-scene">
+        <summary>
+          <span class="scene-art" aria-hidden="true"><span class="scene-preview" data-reveal><b>Appointment</b><span>Controller <em>Execution key</em></span></span></span>
+          <span class="scene-copy"><span class="charter-kicker">02 · Controller</span><strong>Appoint the CFO</strong><span>Scope the execution key to one company and control epoch.</span></span>
+          <span class="scene-disclosure" aria-hidden="true"></span>
+        </summary>
+        <p>The controller names an agent and an execution key. That key can submit a payment. It cannot appoint an agent or grant itself more spending authority.</p>
+      </details>
+      <details class="card charter-scene">
+        <summary>
+          <span class="scene-art" aria-hidden="true"><span class="scene-preview" data-reveal><b>Mandate</b><span>Per-payment limit <em>Controller sets</em></span></span></span>
+          <span class="scene-copy"><span class="charter-kicker">03 · Controller</span><strong>Write the mandate</strong><span>Set spending limits the agent cannot raise.</span></span>
+          <span class="scene-disclosure" aria-hidden="true"></span>
+        </summary>
+        <p>The mandate sets per-transaction, daily and monthly limits, a validity window and the authority needed for each payment. The agent reads these rules; the contract enforces them.</p>
+      </details>
+      <details class="card charter-scene">
+        <summary>
+          <span class="scene-art" aria-hidden="true"><span class="scene-preview" data-reveal><b>Obligation <em>v4 record</em></b><span>Before settlement <em>0.2 tUSD8 due</em></span><span>After four payments <em class="positive">0 tUSD8 due</em></span></span></span>
+          <span class="scene-copy"><span class="charter-kicker">04 · CFO and contract</span><strong>Submit and settle</strong><span>Approval alone moves nothing. Each payment is checked.</span></span>
+          <span class="scene-disclosure" aria-hidden="true"></span>
+        </summary>
+        <p>The approval binds one exact payee, amount, obligation, mandate version, nonce and deadline. The execution module re-derives the fields; when the checks pass, the treasury pays.</p>
+      </details>
+      <details class="card charter-scene">
+        <summary>
+          <span class="scene-art" aria-hidden="true"><span class="scene-preview" data-reveal><b>Schedule ran <em>v4 record</em></b><span>New obligation <em>0.01 tUSD8</em></span><span>Treasury movement <em>None</em></span></span></span>
+          <span class="scene-copy"><span class="charter-kicker">05 · Recurring obligations</span><strong>Set up the next payment</strong><span>A run created an obligation without paying it.</span></span>
+          <span class="scene-disclosure" aria-hidden="true"></span>
+        </summary>
+        <p>A run materializes an ordinary obligation. A separate approved settlement is still required. The v4 run created an obligation of 0.01 tUSD8 with no treasury or payee balance change.</p>
+      </details>
+    </div>
+    <p class="charter-signal"><span>Recorded on Aevum testnet</span><span>tUSD8 settlement</span><span>EIP-1271 approval</span></p>
+  </section>
+
+  <section class="charter-wrap charter-section" id="evidence" aria-labelledby="evidence-heading">
+    <header class="charter-heading">
+      <p class="charter-kicker">Public record</p>
+      <h2 id="evidence-heading">Read the evidence.</h2>
+      <p>Open a testnet record and see what it proves, where it came from, and what it does not prove.</p>
+    </header>
+    <div class="charter-grid">
+      <article class="card charter-proof"><p class="charter-kicker">Northstar Labs · v4</p><h3>The payment that did not move</h3><p>What the record says and how a replay identifies the gate.</p><a class="charter-link" href="?deployment=v4&amp;company=1#refusal">Inspect denial <span aria-hidden="true">↗</span></a></article>
+      <article class="card charter-proof"><p class="charter-kicker">Kestrel Vault Co · v4</p><h3>Two owners signed</h3><p>One 0.05 tUSD8 settlement from a company with a contract controller.</p><a class="charter-link" href="https://explorer-test.qday.info/tx/0x93c4476d966482036d6c980d64e968f1b173cc5980764a1c0cca77a7e03828ae" target="_blank" rel="noopener">Inspect approval <span aria-hidden="true">↗</span></a></article>
+      <article class="card charter-proof"><p class="charter-kicker">Northstar Labs · v4</p><h3>A schedule ran, not a payment</h3><p>One new obligation, with treasury and payee balances unchanged.</p><a class="charter-link" href="https://explorer-test.qday.info/tx/0xb240bb8b5dc21e0f313d7d2f20bc1c110f040c0460afa088d5026c31983cde96" target="_blank" rel="noopener">Inspect schedule <span aria-hidden="true">↗</span></a></article>
+    </div>
+    <p class="charter-limits"><b>Build limits.</b> Testnet only; no audit and no public tUSD8 mint. The separate walkthrough uses tFISC. <a href="#limits">Read what is not proven.</a></p>
+  </section>
+
+  <details class="technical-record" id="technical-record">
+    <summary class="charter-wrap">Open live refusal, chain reads and build checks</summary>
   <!-- 3. Numbers with provenance. Build facts only, each naming the command that produced it. -->
   <section class="stats-band" id="numbers" aria-labelledby="numbers-heading">
     <div class="wrap">
@@ -165,58 +277,6 @@
     </div>
   </section>
 
-  <!-- 4. The mechanism as numbered verbs, each naming who acts. -->
-  <section class="section" id="how" aria-labelledby="how-heading">
-    <div class="wrap">
-      <div class="section-head">
-        <h2 id="how-heading"><span class="grey">Five acts make a payment,</span>and the agent is one of them.</h2>
-        <p class="sub">Company → appointment → mandate → obligation → settlement. The cap is set in the third act by someone who is not the agent, and re-checked in the fifth by the contract.</p>
-      </div>
-      <ol class="acts">
-        <li class="card act">
-          <span class="n" aria-hidden="true">01</span>
-          <div>
-            <h3>A founder charters the company.</h3>
-            <p>The company is a soulbound identity token, a registry entry, an isolated treasury and a governor. It has a permanent id and a manifest naming every contract that is part of it — no proxy that can be swapped underneath it.</p>
-            <p class="who">acts: <span>the founder</span></p>
-          </div>
-        </li>
-        <li class="card act">
-          <span class="n" aria-hidden="true">02</span>
-          <div>
-            <h3>The controller appoints an agent.</h3>
-            <p>An appointment names an agent and one execution key, for one company, at one control epoch. The key can submit a payment. It cannot appoint, issue, revise or widen anything.</p>
-            <p class="who">acts: <span>the controller</span></p>
-          </div>
-        </li>
-        <li class="card act">
-          <span class="n" aria-hidden="true">03</span>
-          <div>
-            <h3>The controller issues the mandate.</h3>
-            <p>Per-transaction, daily and monthly caps, an authority class for each band, a validity window, and the control epoch it was signed under. The agent reads the mandate. It has no call that changes it.</p>
-            <p class="who">acts: <span>the controller</span></p>
-          </div>
-        </li>
-        <li class="card act">
-          <span class="n" aria-hidden="true">04</span>
-          <div>
-            <h3>The CFO proposes what the company owes.</h3>
-            <p>An obligation names a payee, an asset, an amount and a request id. The controller approves it. Approval is a record of the debt: it reserves no money and moves none.</p>
-            <p class="who">acts: <span>the CFO</span></p>
-          </div>
-        </li>
-        <li class="card act">
-          <span class="n" aria-hidden="true">05</span>
-          <div>
-            <h3>The CFO submits the settlement; the contract decides.</h3>
-            <p>The approval is signed for one exact payment — this payee, this amount, this obligation, this mandate version, one nonce, one deadline. The execution module re-derives every field, and the treasury pays, or the call reverts and the refusal is recorded. That is the act above.</p>
-            <p class="who">acts: <span>the CFO</span> · <span>refused by: the execution module</span></p>
-          </div>
-        </li>
-      </ol>
-    </div>
-  </section>
-
   <!-- 7. Records: six reads, each naming the call that produced it. -->
   <section class="section alt" id="records" aria-labelledby="records-heading">
     <div class="wrap">
@@ -272,14 +332,16 @@
     </div>
   </section>
 
+  </details>
+
   <!-- 8. Two doors: one to act, one to check. -->
-  <div class="wrap doors-band">
+  <div class="charter-wrap charter-doors">
     <h2 class="sr-only">Two doors</h2>
     <div class="doors">
-      <a class="card door dark" data-console href="console.html#/overview">
+      <a class="card door dark" data-console href="console.html#/start">
         <p class="door-kicker">Door one · self-serve</p>
         <h3>Open the console and read the company yourself.</h3>
-        <p>Seven screens over the same read layer: the treasury, what is owed, who holds the keys, the approvals, the schedules, and the refusal beside the rule that caused it. Read-only, no wallet, no key in the browser.</p>
+        <p>Explore seven live reading screens without a wallet, or open the separate company creation form. Creating a company requires the controller’s wallet.</p>
         <span class="go">console.html →</span>
       </a>
       <div class="card door">
@@ -295,17 +357,28 @@
       </div>
     </div>
   </div>
+
+  <div class="band charter-close">
+    <section class="hero" id="closing" aria-labelledby="closing-heading" data-contrast-bg="#1F7A72">
+      <p class="hero-eyebrow">Public walkthrough</p>
+      <h2 id="closing-heading">See where the rules hold.</h2>
+      <p class="hero-sub">Walk through a recorded case without connecting a wallet or sending a transaction.</p>
+      <div class="hero-actions charter-actions"><a class="btn btn-light" href="console.html#/demo">Start the walkthrough <span aria-hidden="true">↗</span></a><a class="btn btn-ghost" data-console href="console.html#/start">Open the console</a></div>
+      <span class="charter-stamp closing-stamp" data-charter-handoff><img src="assets/charter/mark-ink.svg" width="20" height="20" alt="" />Company charter</span>
+    </section>
+  </div>
 </main>
 
 <footer class="site-foot">
   <div class="site-foot-inner">
     <div>
-      <a class="wordmark" href="./">Fisc<span> company os</span></a>
+      <a class="wordmark" href="./"><img src="assets/charter/mark-reverse.svg" width="24" height="24" alt="" />Fisc<span> company os</span></a>
       <p class="blurb">A programmable company on Aevum testnet: an identity token, an isolated treasury, an appointed spender and a mandate that bounds it.</p>
     </div>
     <div class="foot-col">
       <h3>This deployment</h3>
       <ul>
+        <li><a href="console.html#/demo">Public walkthrough</a></li>
         <li><a data-console href="console.html#/overview">Company overview</a></li>
         <li><a data-console href="console.html#/approvals">Approvals and refusals</a></li>
         <li><a data-console href="console.html#/activity">Activity and evidence</a></li>

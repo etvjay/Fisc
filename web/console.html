@@ -1,19 +1,24 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-console-mode="loading">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Fisc — company console</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23111111'/%3E%3Cpath d='M11 9h11v3h-7v4h6v3h-6v6h-4z' fill='%23ffffff'/%3E%3C/svg%3E" />
+<link rel="icon" href="assets/charter/favicon.svg" type="image/svg+xml" />
+<link rel="alternate icon" href="assets/charter/favicon.ico" />
 <link rel="stylesheet" href="css/tokens.css" />
 <link rel="stylesheet" href="css/console.css" />
-<link rel="stylesheet" href="dist/wallet.css" />
+<link rel="stylesheet" href="css/charter-demo.css" />
+<link rel="stylesheet" href="css/charter-handoff.css" />
+<script src="js/charter-handoff.js"></script>
+<script src="js/console-entry.js" defer blocking="render"></script>
 </head>
 <body>
 <a class="skip" href="#screen">Skip to the screen</a>
-<div class="app">
+<div id="demo-shell"></div>
+<div class="app" id="live-console">
   <aside>
-    <a class="brand" href="index.html">Fisc<small>company console · chain 44005</small></a>
+    <a class="brand console-brand" href="index.html"><img src="assets/charter/mark-ink.svg" width="22" height="22" alt="" /><span>Fisc<small>company console · chain 44005</small></span></a>
     <nav id="nav" aria-label="Console screens">
       <a href="#/overview" data-screen="overview">Company overview <span class="n">01</span></a>
       <a href="#/people" data-screen="people">People &amp; agents <span class="n">02</span></a>
@@ -27,12 +32,13 @@
       <div role="status" aria-live="polite"><span class="dot" id="chaindot"></span><span id="chainstate">reading chain…</span></div>
       <div class="mono" id="headline" style="margin-top:6px">Aevum testnet · 44005</div>
       <div style="margin-top:10px"><a href="?company=1#/overview" id="exhibitlink">revoked exhibit →</a></div>
+      <div style="margin-top:4px"><a href="#/demo">Recorded walkthrough</a> · <a href="#/start">Console entry</a></div>
       <div style="margin-top:4px">reads only · holds no key · <a href="index.html">overview page</a></div>
     </div>
   </aside>
   <main>
     <div id="banners"></div>
-    <div id="screen" aria-busy="true" aria-live="polite">
+    <div id="screen" tabindex="-1" aria-busy="true" aria-live="polite">
       <p class="sk-line h1" aria-hidden="true"></p>
       <p class="sk-line lede" aria-hidden="true"></p>
       <p class="sk-line lede" style="width:52%;margin-bottom:26px" aria-hidden="true"></p>
@@ -48,22 +54,6 @@
   </main>
 </div>
 
-<script src="js/keccak.js"></script>
-<script src="js/abi.js"></script>
-<script src="js/config.js"></script>
-<script src="js/chain.js"></script>
-<script src="js/api.js"></script>
-<script src="js/ui.js"></script>
-<script src="js/screens/overview.js"></script>
-<script src="js/screens/people.js"></script>
-<script src="js/screens/treasury.js"></script>
-<script src="js/screens/obligations.js"></script>
-<script src="js/screens/schedules.js"></script>
-<script src="js/screens/approvals.js"></script>
-<script src="js/screens/activity.js"></script>
-<script src="js/app.js"></script>
-<!-- The write side: connect a wallet, create a company, appoint an agent. Built by web/wallet into one
-     bundle. Without it this script 404s, and every screen above keeps reading the chain read-only. -->
-<script src="dist/wallet.js" defer></script>
+<noscript><main><h1>Read the recorded company</h1><p>JavaScript runs the walkthrough controls. You can still read the <a href="https://github.com/etvjay/Fisc/blob/0c53f93820ba8eadea7a18f9bf33851954341d98/deployments/aevum-testnet-spec-44005.json">pinned Aevum testnet record</a> without a wallet.</p><p><a href="index.html">Back to the landing page</a></p></main></noscript>
 </body>
 </html>
