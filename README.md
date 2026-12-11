@@ -262,8 +262,10 @@ onboarding-form artefacts described below.
 ### What the v4 run did
 
 The scenario ran against this set on 2026-12-10 in 26 recorded steps across blocks 5368612–5370632,
-consuming 6,505,714 gas across 28 transactions (the sum of the per-step `gasUsed` in
-`scenario.steps`, which anyone can recompute from the file). Every value below is from
+consuming **6,654,684 gas across 31 transactions** — the sum of every `gasUsed` in `scenario.steps`,
+including the four settlement slices, the `reconcile` call, the two-entry `setRotationTimelock` pair at
+step 4a (46,549 each) and the revocation at step 8e (55,872). Those last three are counted in the total
+and are not rows in the table below. Every value here is from
 [`deployments/aevum-testnet-v4.json`](deployments/aevum-testnet-v4.json) → `scenario`, which was
 written from receipts and `cast` reads, not from the script's log. The end state was re-read at block
 5370649.
