@@ -1,4 +1,4 @@
-/* The shell: picks the company, loads state once, routes between the six screens.
+/* The shell: picks the company, loads state once, routes between the seven screens.
  *
  * `?company=1` is the revoked exhibit and the default is the live company. Both are required to keep
  * working: the exhibit is the evidence that revocation is real, and it is only evidence while the
@@ -20,7 +20,7 @@
   var attemptsPromise = null;
 
   /* One line at the foot of each screen, so a first-time reader has a path through the console
-   * rather than a wall of six equal tabs. It names the screen that answers the next question. */
+   * rather than a wall of seven equal tabs. It names the screen that answers the next question. */
   var NEXT_STEPS = {
     overview: '<p class="next-step">Next: <a href="#/approvals">Approvals</a> — the recorded attempts, ' +
       'including the ones the contract refused and why.</p>',
@@ -28,8 +28,11 @@
       'reach, and the caps that bound them.</p>',
     treasury: '<p class="next-step">Next: <a href="#/obligations">Obligations</a> — what the treasury owes, ' +
       'and which of it is blocked.</p>',
-    obligations: '<p class="next-step">Next: <a href="#/approvals">Approvals</a> — an approval binds one of ' +
+    obligations: '<p class="next-step">Next: <a href="#/schedules">Schedules</a> — the standing instructions that ' +
+      'materialise obligations on a calendar, or <a href="#/approvals">Approvals</a> — an approval binds one of ' +
       'these obligations to one exact payment.</p>',
+    schedules: '<p class="next-step">Next: <a href="#/obligations">Obligations</a> — the debt each run created, and ' +
+      'which of those have settled.</p>',
     approvals: '<p class="next-step">Next: <a href="#/activity">Activity &amp; evidence</a> — every event ' +
       'this company emitted, with the transaction that carried it.</p>',
     activity: '<p class="next-step">Next: <a href="#/overview">Company overview</a> — back to the claim, ' +
