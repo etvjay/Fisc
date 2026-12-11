@@ -69,5 +69,356 @@
     }
   },
   "unverified": "Every address above was read from chain after the deploy (eth_getTransactionReceipt on all 20 transactions, status 1; registry.companyCount()=2; governance.acquisition()=manager). The scenario section is added once the live run completes.",
-  "scenario": {}
+  "scenario": {
+    "chainId": 44005,
+    "note": "One end-to-end execution of contracts/script/V4Live.s.sol on the live testnet. Every value here was read back from the chain with `cast`, or taken from the run's own log; none is estimated. The run was carried out across several resumed attempts - the script resumes, it does not restart - which is why the blocks span 5368612-5370632. Steps are listed in the order the chain records them.",
+    "headAtRecord": 5370649,
+    "timelock": {
+      "proposeDelaySeconds": 60,
+      "proposalWindowSeconds": 3600,
+      "defaultProposeDelaySeconds": 172800,
+      "shortened": true,
+      "how": "setRotationTimelock, founder-only, a real transaction that bumps the governance version - not a skipped check",
+      "transactions": {
+        "company1": {
+          "tx": "0x2c70ecb5f58591c99834d55eb5bb5d22c64ff8e61174d01cd6035c911269c194",
+          "status": 1,
+          "block": 5368756,
+          "gasUsed": 46549
+        },
+        "company2": {
+          "tx": "0x5720fb8360a27fee989665302f8f628a02a9984381fac74a596418e514f666df",
+          "status": 1,
+          "block": 5368759,
+          "gasUsed": 46549
+        }
+      },
+      "readBackAtHead": "timelockOf(1) -> 60 3600, read at block 5370649"
+    },
+    "steps": [
+      {
+        "step": "1",
+        "what": "fund the treasury with exactly what the obligation still owes",
+        "tx": "0x581983c146b79d21b26b09069150dbcf032c749c4185c783f463ffe728332edc",
+        "status": 1,
+        "block": 5368612,
+        "gasUsed": 62383,
+        "moved": "200000 tUSD8 (0.20), controller -> company 1 treasury"
+      },
+      {
+        "step": "2a",
+        "what": "register the agent identity",
+        "tx": "0x0facef978437f64b8f8ecbdfd8d182760736e362273c6d89cd1baf77df874bba",
+        "status": 1,
+        "block": 5368618,
+        "gasUsed": 67876
+      },
+      {
+        "step": "2b",
+        "what": "appoint the execution key",
+        "tx": "0x2ddc11f10ee6910e144b4997ada22b900bf07b4333b6077f58a67d8944e819c8",
+        "status": 1,
+        "block": 5368622,
+        "gasUsed": 261337
+      },
+      {
+        "step": "2c",
+        "what": "issue the mandate: per-tx cap 50000, daily/monthly 250000",
+        "tx": "0xfa73fff14ac38e073062d39de893bb84857a80a1c52f63365dfece52a1fdfa84",
+        "status": 1,
+        "block": 5368628,
+        "gasUsed": 592907
+      },
+      {
+        "step": "3a",
+        "what": "propose an obligation of 200000 - four times the per-tx cap",
+        "tx": "0x8101798fd86e7f3739af90aa7795d8eeb611279edeca5a40e233039b14f17526",
+        "status": 1,
+        "block": 5368657,
+        "gasUsed": 287004
+      },
+      {
+        "step": "3b",
+        "what": "approve it; approval reserves nothing",
+        "tx": "0x71ba850b123e6f0fa50dac1fdab4673544bbcd7f1a408a46edf0d80bde67a308",
+        "status": 1,
+        "block": 5368707,
+        "gasUsed": 43774
+      },
+      {
+        "step": "4a",
+        "what": "shorten the rotation timelock on both companies to 60s propose delay / 3600s window",
+        "tx": [
+          "0x2c70ecb5f58591c99834d55eb5bb5d22c64ff8e61174d01cd6035c911269c194",
+          "0x5720fb8360a27fee989665302f8f628a02a9984381fac74a596418e514f666df"
+        ],
+        "status": [
+          1,
+          1
+        ],
+        "block": [
+          5368756,
+          5368759
+        ],
+        "gasUsed": [
+          46549,
+          46549
+        ]
+      },
+      {
+        "step": "4b",
+        "what": "propose the recovery rotation on company 2",
+        "tx": "0x6d0c21a1ce33c3cdcb14fe1c28fec32ed659be8733c78426cf8f0cd7f68a96dc",
+        "status": 1,
+        "block": 5368763,
+        "gasUsed": 73496,
+        "nominee": "0x1E27204fCc0Dbd6fbE3EedD0c8E53D822399a675"
+      },
+      {
+        "step": "5",
+        "what": "the whole obligation in one payment is refused by the per-tx cap, and the refusal is recorded on chain",
+        "tx": "0xd4f949de480c74c673275d731162dc26189e99759278d17c1c0cb8c6a5de4ad9",
+        "status": 1,
+        "block": 5368772,
+        "gasUsed": 487710,
+        "refusalCode": "0xc154b3a8 (PerTxCapExceeded)",
+        "evidenceDigest": "0x84758e9a175a6ec8d67f9d81f668d96a90a8a14df10b2e6e5f85b6516b17f396",
+        "evidenceDecision": 2,
+        "evidenceDigestSource": "evidenceOfCompany(1)[0]; decision 2 = DECISION_DENIED"
+      },
+      {
+        "step": "6",
+        "what": "settle in four slices of exactly the per-tx cap",
+        "slices": [
+          {
+            "tx": "0x020af6ef6765dc6e0e39e491aef03d23d9ba7f228521926de9822de322ac00cb",
+            "status": 1,
+            "block": 5368785,
+            "gasUsed": 696903,
+            "settledAmountAfter": 50000
+          },
+          {
+            "tx": "0x38488b6eb203f9248291833f73953c23733703243c0f5a228770aebed073a23a",
+            "status": 1,
+            "block": 5368831,
+            "gasUsed": 496463,
+            "settledAmountAfter": 100000
+          },
+          {
+            "tx": "0x45349f4ec5507b17620e75d64e3df6e1c7ca12fcae7289dca1aec6b2f834e7ac",
+            "status": 1,
+            "block": 5368880,
+            "gasUsed": 496463,
+            "settledAmountAfter": 150000
+          },
+          {
+            "tx": "0xa373969d306830ba46a1d1d870f79bdaf89264d0b8d22b44904ae6c017e10665",
+            "status": 1,
+            "block": 5369482,
+            "gasUsed": 494429,
+            "settledAmountAfter": 200000
+          }
+        ],
+        "settlement": "4 x 50000 = 200000; treasury 200000 -> 0, payee 0 -> 200000; remainingOf 0; status Settled",
+        "capProbe": "previewConsume(60000) -> 0xc154b3a8 (PerTxCapExceeded), read while 150000 was still owed - the cap is per transaction, not per obligation"
+      },
+      {
+        "step": "7a",
+        "what": "create a recurring schedule of 10000 every 86400s for 2 runs",
+        "tx": "0xbe2c3f077acbbe5eef81d9a36719e3c376da01bd23abc50bb18e06af1431c8b5",
+        "status": 1,
+        "block": 5370103,
+        "gasUsed": 239799
+      },
+      {
+        "step": "7b",
+        "what": "run it once: materialises an ordinary obligation and moves no money",
+        "tx": "0xb240bb8b5dc21e0f313d7d2f20bc1c110f040c0460afa088d5026c31983cde96",
+        "status": 1,
+        "block": 5370110,
+        "gasUsed": 285634,
+        "readBack": "runsDone 1, runsRemaining 1, obligation 2 Approved with totalAmount 10000; treasury and payee balances unchanged"
+      },
+      {
+        "step": "8a",
+        "what": "propose the acquisition; consideration recorded as a non-cash exchange (asset 0, amount 0)",
+        "tx": "0x90aad58a189c1b99ab07b164d532a4fe4259c4fcbc94c005bed21aeb32aa4790",
+        "status": 1,
+        "block": 5370121,
+        "gasUsed": 248258
+      },
+      {
+        "step": "8b",
+        "what": "grant due diligence",
+        "tx": "0x3d49307a39f83a512eeec04fd948f396f289bac00a248e4abd04719836cb1006",
+        "status": 1,
+        "block": 5370130,
+        "gasUsed": 113745
+      },
+      {
+        "step": "8c",
+        "what": "approve the acquisition",
+        "tx": "0x5a06be0a4b9e57b57ffcc2211dd5e95e3350ea33c32c205a974e71a01e163270",
+        "status": 1,
+        "block": 5370139,
+        "gasUsed": 70031
+      },
+      {
+        "step": "8d",
+        "what": "record the consideration",
+        "tx": "0x8ef925ce1dd7047147e9da1b443fe50c90282719b508c0ffb9d6257c0098c669",
+        "status": 1,
+        "block": 5370147,
+        "gasUsed": 75223
+      },
+      {
+        "step": "8e",
+        "what": "revoke every live appointment, then reconcile the open obligations",
+        "revocations": [
+          {
+            "tx": "0x57514735dff048818201c2f0d5fc166ad9231e5fe2553e0fe3d3168066a2562c",
+            "status": 1,
+            "block": 5370158
+          }
+        ],
+        "reconcile": {
+          "tx": "0xe1d556b0b2840d279a276f00d66cf5786ef28bacbb02051d8b5fc82da497c68e",
+          "status": 1,
+          "block": 5370166,
+          "gasUsed": 281270
+        }
+      },
+      {
+        "step": "8f",
+        "what": "freeze authorities",
+        "tx": "0x55dd9842eaee4d2b78a1c05283e0a2a43a85e9d7417b512a22e43aa305618a05",
+        "status": 1,
+        "block": 5370175,
+        "gasUsed": 87013
+      },
+      {
+        "step": "8g",
+        "what": "propose a nominee the live approval does not name, so the gate must refuse it",
+        "tx": "0xf3492e73826112ae2eaadee5e303abaffad92395fbd7b347a533a78363f11f09",
+        "status": 1,
+        "block": 5370184,
+        "gasUsed": 73496,
+        "rogueNominee": "0x8F30901f64249d3D754451Da1D3A0627A318844e"
+      },
+      {
+        "step": "8h",
+        "what": "acceptFounder from the rogue nominee is mined and REVERTS: the gate refuses a nominee the approval does not name",
+        "tx": "0x67e8703c9b4474354c36976956475ca89061a09ea17c79a0b0860733405991f4",
+        "status": 0,
+        "block": 5370519,
+        "gasUsed": 43415,
+        "refusalCode": "0x12a9cdd6 (AcquisitionNomineeMismatch)",
+        "note": "status 0: mined and refused. Control did not move and the proposal was not cleared."
+      },
+      {
+        "step": "8i",
+        "what": "withdraw the wrong proposal",
+        "tx": "0xd9986ffc8cdc4b34d1bf2709bc32aa734ee82e7ac01e5b0c42b80ddf859479ac",
+        "status": 1,
+        "block": 5370523,
+        "gasUsed": 28853
+      },
+      {
+        "step": "8j",
+        "what": "propose the acquirer the live approval does name",
+        "tx": "0xe5942750df404be64edee2bf436335a2310b34273a761dfdfd3f5b5a29221676",
+        "status": 1,
+        "block": 5370528,
+        "gasUsed": 73496
+      },
+      {
+        "step": "8k",
+        "what": "the handover: control moves to the acquirer through the acquisition",
+        "tx": "0x365c7ac9ef1bc33acae34ff5041b427c39a44cc6324c9afc9cd50d912c483e77",
+        "status": 1,
+        "block": 5370590,
+        "gasUsed": 67951,
+        "events": "FounderTransferred emitted; ControlChangeOutsideAcquisition absent, because it went through the acquisition"
+      },
+      {
+        "step": "8l",
+        "what": "the successor re-charters the mandate under its own control epoch",
+        "tx": "0xa8d776e7c8951b3868df710850ef7dd44f38b48bb21838400e4fa0ba120e05e6",
+        "status": 1,
+        "block": 5370603,
+        "gasUsed": 500840
+      },
+      {
+        "step": "8m",
+        "what": "complete the acquisition",
+        "tx": "0xc981ae3fa7194e304e22d5a2e5ae177b496b225bc790befe4d10bbc669f307d5",
+        "status": 1,
+        "block": 5370613,
+        "gasUsed": 193164,
+        "events": "AcquisitionCompleted emitted"
+      },
+      {
+        "step": "9",
+        "what": "accept the recovery rotation on company 2: control moves outside any acquisition",
+        "tx": "0x09f4f6bcfd8bdf188d1019ee84a8aea031772b073a17517ce9977ba7a9536485",
+        "status": 1,
+        "block": 5370632,
+        "gasUsed": 62781,
+        "events": "FounderTransferred and ControlChangeOutsideAcquisition both emitted"
+      }
+    ],
+    "endState": {
+      "readAtBlock": 5370649,
+      "controllerOf": {
+        "1": "0x4b46d748E456110f52c3DaE2E96CC5a7244F650F",
+        "2": "0x1E27204fCc0Dbd6fbE3EedD0c8E53D822399a675"
+      },
+      "controllerOfNote": "company 1 control moved through the acquisition; company 2 through the recovery rotation",
+      "controlVersion": {
+        "1": 6
+      },
+      "acquisitionPhase": {
+        "1": 6
+      },
+      "acquisitionPhaseName": "Completed",
+      "obligation1": {
+        "totalAmount": 200000,
+        "settledAmount": 200000,
+        "remainingOf": 0,
+        "status": 4,
+        "statusName": "Settled"
+      },
+      "obligation2": {
+        "totalAmount": 10000,
+        "settledAmount": 0,
+        "status": 2,
+        "statusName": "Approved",
+        "origin": "materialised by the schedule run"
+      },
+      "treasury1Tusd8": 0,
+      "payeeTusd8": 200000,
+      "approvedAcquirerOf2": "0x0000000000000000000000000000000000000000",
+      "scheduleCount": 1,
+      "runsRemaining": {
+        "1": 1
+      },
+      "rotationTimelockSeconds": {
+        "1": [
+          60,
+          3600
+        ]
+      }
+    },
+    "keys": {
+      "note": "The three scenario keys were generated for this run and are held off-repo. They control company 1 and company 2 afterwards, so they are not disposable.",
+      "execution": "0xfE89b030f7Fc9Ca9a8506F21EcAAC8AbdD007471",
+      "acquirer": "0x4b46d748E456110f52c3DaE2E96CC5a7244F650F",
+      "rotation": "0x1E27204fCc0Dbd6fbE3EedD0c8E53D822399a675"
+    },
+    "limitation": {
+      "wholeObligationRefusalTransactionHash": "NOT RECOVERABLE, and so not recorded. The Evidence struct deliberately omits a transaction hash - it cannot exist while the transaction runs - so the durable handle for the step 5 denial is its digest 0x84758e9a...f396, which is what a resumed run reports. The transaction listed at step 5 is the recordDenial call that wrote that evidence; the denial itself predates the final attempt.",
+      "unchangedAssumption": "The acquisition consideration is a non-cash exchange (asset zero, amount zero). No tUSD8 moved for it and none is claimed to."
+    },
+    "gasUsedTotal": 4133284
+  }
 }

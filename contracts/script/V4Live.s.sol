@@ -978,6 +978,7 @@ contract V4Live is Script {
     }
 
     function _preflight() internal {
+        _checkRecordPath();
         _step("0. preflight: the deployment, the companies and the budget");
         require(registry.companyCount() >= 2, "the deployment has fewer than two companies");
         _num("companyCount", registry.companyCount());
@@ -1109,6 +1110,35 @@ contract V4Live is Script {
     ///      including `block.timestamp`, so no assertion rests on this script's own bookkeeping.
     function _refresh() internal {
         vm.createSelectFork(rpcUrl);
+    }
+
+    /// @dev Where the record goes when V4_RECORD_PATH is unset. Repo-relative and inside the
+    ///      `../deployments` path the foundry.toml grants, so a default run can actually write it.
+    function defaultRecordPath() internal view returns (string memory) {
+        return string.concat("../deployments/v4-live-record-", vm.toString(block.chainid), ".md");
+    }
+
+    /// @dev Proves the record path is writable *before* the run spends anything. `vm.writeFile`
+    ///      refuses any path outside foundry.toml's fs_permissions, and discovering that after a
+    ///      completed run loses the record of a run that cost real gas — so it is checked up front,
+    ///      with the two things that actually fix it named in the failure.
+    function _checkRecordPath() internal {
+        if (!(block.chainid == 44_005 || vm.envOr("V4_WRITE_RECORD", false))) return;
+        string memory path = vm.envOr("V4_RECORD_PATH", defaultRecordPath());
+        // A zero-length write, which truncates an existing record; the run rewrites it in full.
+        (bool ok,) = address(vm).call(abi.encodeWithSignature("writeFile(string,string)", path, ""));
+        require(
+            ok,
+            string.concat(
+                "the record path is not writable: ",
+                path,
+                ". foundry only allows ./out and ../deployments (fs_permissions in foundry.toml); "
+                "unset V4_RECORD_PATH to use ",
+                defaultRecordPath(),
+                ", or set it under ../deployments"
+            )
+        );
+        console2.log("record path    ", path);
     }
 
     /// @dev Reads a call's raw return, for the pre-send baselines below.
@@ -1496,9 +1526,7 @@ contract V4Live is Script {
         _num("company 2 controlVersion", registry.controlVersion(company2));
 
         if (block.chainid == 44_005 || vm.envOr("V4_WRITE_RECORD", false)) {
-            string memory path = vm.envOr(
-                "V4_RECORD_PATH", string.concat("../deployments/v4-live-record-", vm.toString(block.chainid), ".md")
-            );
+            string memory path = vm.envOr("V4_RECORD_PATH", defaultRecordPath());
             vm.writeFile(
                 path,
                 string.concat(
