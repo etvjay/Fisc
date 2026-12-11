@@ -858,7 +858,7 @@ sdk/                       TypeScript — typed client and the MCP surface an ex
   src/mcp/                 four read tools and one write: propose_obligation
   scripts/sync-abi.mjs     regenerate the ABIs; --check fails on drift
 web/
-  index.html               the landing page: live figures and artifact cards, no key
+  index.html               the landing page: the claim, its limits, the refusal from both sides
   console.html             the console shell: sidebar, seven routes, both themes of chrome
   js/                      keccak, ABI coder, config, chain reads, API adapter, formatting
   js/screens/              one file per screen: overview, people, treasury, obligations,
