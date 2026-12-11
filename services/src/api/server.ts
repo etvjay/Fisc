@@ -24,7 +24,9 @@ import {
   scopeApprovals,
   scopeCompany,
   scopeDenials,
+  scopeGovernanceVersions,
   scopeObligations,
+  scopeSchedules,
   scopeParticipants,
   scopeTreasury,
   ScopeError,
@@ -96,6 +98,8 @@ export const ENDPOINTS = [
   'GET /companies/:id/participants',
   'GET /companies/:id/denials',
   'GET /companies/:id/acquisitions',
+  'GET /companies/:id/schedules',
+  'GET /companies/:id/governance',
   'GET /settlements/:digest/evidence',
   'POST /companies/:id/run',
 ] as const;
@@ -198,7 +202,7 @@ export function createApiServer(options: ApiOptions): Server {
           return;
         }
 
-        const known: readonly Section[] = ['agents', 'treasury', 'obligations', 'approvals', 'participants', 'denials', 'acquisitions', 'activity'];
+        const known: readonly Section[] = ['agents', 'treasury', 'obligations', 'approvals', 'participants', 'denials', 'acquisitions', 'schedules', 'governance', 'activity'];
         if (!(known as readonly string[]).includes(section)) {
           writeJson(res, 404, { error: 'not_found', path, paths: ENDPOINTS });
           return;
@@ -278,6 +282,31 @@ export function createApiServer(options: ApiOptions): Server {
               acquisitions: model.acquisitions(companyId),
               provenance: await model.provenance(),
               access: access(caller),
+            });
+            return;
+          }
+          case 'schedules': {
+            if (!(await model.company(companyId))) return notFound(res, `company ${companyId}`);
+            const scoped = scopeSchedules(caller, model.schedules(companyId));
+            writeJson(res, 200, {
+              companyId,
+              schedules: scoped.value,
+              provenance: await model.provenance(),
+              access: access(caller, scoped.redacted),
+            });
+            return;
+          }
+          case 'governance': {
+            const company = await model.company(companyId);
+            if (!company) return notFound(res, `company ${companyId}`);
+            const versions = model.governanceVersions(companyId);
+            const scoped = scopeGovernanceVersions(caller, versions);
+            writeJson(res, 200, {
+              companyId,
+              version: versions.length === 0 ? null : versions[versions.length - 1]!.version,
+              versions: scoped.value,
+              provenance: await model.provenance(),
+              access: access(caller, scoped.redacted),
             });
             return;
           }

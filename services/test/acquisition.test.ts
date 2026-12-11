@@ -136,7 +136,12 @@ test('the registered acquisition signatures reproduce the topic0s computed from 
     assert.equal(toEventSelector(definition.abi).toLowerCase(), topic, `${name} topic0 drifted`);
     assert.equal(definition.contract, 'AcquisitionManager', `${name} must attribute to the manager`);
   }
-  assert.equal(V4_EVENT_DEFINITIONS.length, Object.keys(TOPICS).length);
+  // The v4 table also carries the schedule and governance-version events its source declares;
+  // this assertion is about the manager's set, which is the one this file builds fixtures for.
+  assert.equal(
+    V4_EVENT_DEFINITIONS.filter((definition) => definition.contract === 'AcquisitionManager').length,
+    Object.keys(TOPICS).length,
+  );
 });
 
 test('a range carrying a full acquisition decodes with zero unrecognised events and projects it', async () => {

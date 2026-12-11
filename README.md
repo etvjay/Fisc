@@ -589,7 +589,7 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
 
 ## What is not shown
 
-- **No audit and no formal verification.** What exists is 285 contract tests, 182 runtime tests, 142 service tests, 82 SDK tests, 14 invariants over a stateful fuzz
+- **No audit and no formal verification.** What exists is 285 contract tests, 182 runtime tests, 150 service tests, 82 SDK tests, 14 invariants over a stateful fuzz
   campaign, and an internal adversarial review that found and fixed four real defects. None of that is
   an audit, and nothing here is production software. It is a testnet prototype on test tokens.
 - **A contract can hold the company, but the EIP-1271 path is only tested against mocks.**
@@ -624,10 +624,9 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
   [`docs/ROADMAP.md`](docs/ROADMAP.md).
 - **The indexer is a projection, not the authority.** `services/` folds `PaymentSettled`, the denial
   records and the acquisition lifecycle into SQLite behind an authenticated API, labels every cached
-  number with the block it is current to, and re-reads balances from the chain. It does not fold
-  schedule events or governance-version events yet: a clean index of the v4 chain to block 5371548
-  reports **91 events, 6 unrecognised** — `ScheduleCreated`, `ScheduleRan` and `GovernanceVersionBumped`.
-  Chain state remains the source of truth.
+  number with the block it is current to, and re-reads balances from the chain. It folds the recurring
+  schedules, each run's obligation and the governance-version bumps as well: a clean index of the v4
+  chain to block 5371550 reports **97 events, 0 unrecognised**. Chain state remains the source of truth.
 - **Fee-on-transfer and blacklist tokens are untested.** A fee-on-transfer token would deliver less
   than the obligation amount while the counter charges the full amount — conservative, never a cap
   breach, but the recipient would be short.
@@ -730,7 +729,7 @@ cd cfo-runtime && pnpm demo
 # built. There is no CI on this repository: this block is the check.
 cd sdk && pnpm install && FISC_ABI_REQUIRE_BUILD=1 pnpm verify
 
-# The services: indexer, API and evidence store. 142 tests.
+# The services: indexer, API and evidence store. 150 tests.
 cd services && pnpm install && pnpm test
 
 # The spec-shaped scenario on a local Shanghai chain, in tUSD8 (100 → 15 → 85, refuse 30, revoke, refuse).

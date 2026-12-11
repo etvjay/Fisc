@@ -7,6 +7,8 @@ import type {
   TreasuryView,
   ActivityView,
   DenialView,
+  ScheduleView,
+  GovernanceVersionView,
 } from './readmodel.ts';
 
 /**
@@ -76,6 +78,7 @@ const COMPANY_OPERATING_FIELDS = [
   'executionModule',
   'manifestVersion',
   'controlVersion',
+  'governanceVersion',
   'createdTx',
 ] as const;
 
@@ -122,6 +125,50 @@ export function scopeObligations(caller: Caller, rows: readonly ObligationView[]
   const own = ownRows(caller, rows, (row) => row.beneficiary);
   if (own === null) return { value: [...rows], redacted: [] };
   return { value: own, redacted: [] };
+}
+
+const SCHEDULE_INVESTOR_FIELDS = [
+  'scheduleId',
+  'companyId',
+  'asset',
+  'amount',
+  'category',
+  'intervalSeconds',
+  'startAt',
+  'endAt',
+  'maxRuns',
+  'runCount',
+  'lastRanAt',
+  'status',
+  'createdAt',
+  'createdBlock',
+  'transactionHash',
+  'updatedBlock',
+  'runs',
+] as const;
+
+/**
+ * A schedule pays a named beneficiary, so it is scoped exactly like an obligation: an investor
+ * sees the series without who it pays, and a worker or counterparty sees only their own.
+ */
+export function scopeSchedules(caller: Caller, rows: readonly ScheduleView[]): Scoped<ScheduleView[]> {
+  if (caller.role === 'investor') {
+    return restrictAll(rows, SCHEDULE_INVESTOR_FIELDS);
+  }
+  const own = ownRows(caller, rows, (row) => row.beneficiary);
+  if (own === null) return { value: [...rows], redacted: [] };
+  return { value: own, redacted: [] };
+}
+
+/**
+ * A governance version names the mutator that advanced it, which is a module address rather
+ * than a person, so no role is given a partial record. The route's role gate is the control.
+ */
+export function scopeGovernanceVersions(
+  caller: Caller,
+  rows: readonly GovernanceVersionView[],
+): Scoped<GovernanceVersionView[]> {
+  return { value: [...rows], redacted: [] };
 }
 
 export function scopeApprovals(caller: Caller, rows: readonly ApprovalView[]): Scoped<ApprovalView[]> {

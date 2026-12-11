@@ -692,6 +692,108 @@ export function applyEvent(context: ProjectContext, event: DecodedLog, blockTime
       break;
     }
 
+    // v4 standing payment instructions and the governance rule-set version. A schedule is a
+    // series: the creation row holds the instruction, and each run is its own row naming the
+    // obligation the contract materialised for it.
+    case 'ScheduleCreated': {
+      const companyId = text(event, 'companyId');
+      // The creator is not in the log. `createSchedule` requires msg.sender to be the company's
+      // controller, so the controller row the projection holds for this company is the creator —
+      // and when the company is outside the window the honest answer is null.
+      const controller = one<{ controller: string }>(
+        db,
+        'SELECT controller FROM companies WHERE company_id = ?',
+        companyId,
+      );
+      db.prepare(
+        `INSERT INTO schedules(schedule_id, company_id, beneficiary, asset, amount, category,
+                               interval_seconds, start_at, end_at, max_runs, status,
+                               created_by, created_block, created_tx, block_hash)
+         VALUES(?,?,?,?,?,?,?,?,?,?,'active',?,?,?,?)
+         ON CONFLICT(schedule_id) DO UPDATE SET
+           company_id = excluded.company_id, beneficiary = excluded.beneficiary,
+           asset = excluded.asset, amount = excluded.amount,
+           category = COALESCE(excluded.category, schedules.category),
+           interval_seconds = excluded.interval_seconds, start_at = excluded.start_at,
+           end_at = excluded.end_at, max_runs = excluded.max_runs, status = 'active',
+           status_block = NULL,
+           created_by = COALESCE(excluded.created_by, schedules.created_by),
+           created_block = excluded.created_block, created_tx = excluded.created_tx,
+           block_hash = excluded.block_hash`,
+      ).run(
+        text(event, 'scheduleId'),
+        companyId,
+        text(event, 'beneficiary'),
+        text(event, 'asset'),
+        text(event, 'amount'),
+        optionalText(event, 'category'),
+        text(event, 'interval'),
+        Number(text(event, 'start')),
+        Number(text(event, 'end')),
+        Number(text(event, 'maxRuns')),
+        controller?.controller ?? null,
+        block,
+        tx,
+        hash,
+      );
+      break;
+    }
+
+    case 'ScheduleRan': {
+      const scheduleId = text(event, 'scheduleId');
+      const companyId = text(event, 'companyId');
+      const obligationId = text(event, 'obligationId');
+      const runIndex = Number(text(event, 'runIndex'));
+      db.prepare(
+        `INSERT INTO schedule_runs(schedule_id, run_index, company_id, obligation_id,
+                                   block_number, tx_hash, block_hash, log_index, ran_at)
+         VALUES(?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(schedule_id, run_index) DO UPDATE SET
+           obligation_id = excluded.obligation_id, block_number = excluded.block_number,
+           tx_hash = excluded.tx_hash, block_hash = excluded.block_hash,
+           log_index = excluded.log_index, ran_at = excluded.ran_at`,
+      ).run(scheduleId, runIndex, companyId, obligationId, block, tx, hash, event.logIndex,
+        blockTimestamp === 0 ? null : blockTimestamp);
+      // `runSchedule` writes the run obligation with the schedule's own category and creator,
+      // and emits `ObligationProposed` for it, so those columns are null on the obligation row.
+      // Filling them from the schedule records what the contract did, and COALESCE keeps any
+      // value the obligation already carries.
+      db.prepare(
+        `UPDATE obligations SET
+           category = COALESCE(category, (SELECT category FROM schedules WHERE schedule_id = ?)),
+           created_by = COALESCE(created_by, (SELECT created_by FROM schedules WHERE schedule_id = ?))
+         WHERE obligation_id = ?`,
+      ).run(scheduleId, scheduleId, obligationId);
+      break;
+    }
+
+    case 'ScheduleCancelled':
+    case 'ScheduleCompleted': {
+      const status = event.name === 'ScheduleCancelled' ? 'cancelled' : 'completed';
+      db.prepare(
+        `UPDATE schedules SET status = ?, status_block = ?, block_hash = ? WHERE schedule_id = ?`,
+      ).run(status, block, hash, text(event, 'scheduleId'));
+      break;
+    }
+
+    case 'GovernanceVersionBumped': {
+      db.prepare(
+        `INSERT INTO governance_versions(company_id, version, by, block_number, tx_hash, block_hash)
+         VALUES(?,?,?,?,?,?) ON CONFLICT(company_id, version) DO UPDATE SET
+           by = COALESCE(excluded.by, governance_versions.by),
+           block_number = excluded.block_number, tx_hash = excluded.tx_hash,
+           block_hash = excluded.block_hash`,
+      ).run(
+        text(event, 'companyId'),
+        text(event, 'version'),
+        optionalText(event, 'by'),
+        block,
+        tx,
+        hash,
+      );
+      break;
+    }
+
     default:
       break;
   }
@@ -747,6 +849,14 @@ export function rewind(db: Db, fromBlock: number): void {
     'DELETE FROM spend_counters WHERE block_number >= ?',
     'DELETE FROM acquisitions WHERE block_number >= ?',
     'DELETE FROM acquisition_grants WHERE block_number >= ?',
+    // A schedule survives a rewind above its creation: only the runs in the rewound window go,
+    // and a terminal status set there falls back to active because that is the only state it
+    // could have come from. A stored run counter would have stayed too high here, which is why
+    // the run count is read from `schedule_runs` rather than stored.
+    'DELETE FROM schedules WHERE created_block >= ?',
+    "UPDATE schedules SET status = 'active', status_block = NULL WHERE status_block IS NOT NULL AND status_block >= ?",
+    'DELETE FROM schedule_runs WHERE block_number >= ?',
+    'DELETE FROM governance_versions WHERE block_number >= ?',
     'DELETE FROM chain_events WHERE block_number >= ?',
     'DELETE FROM indexed_blocks WHERE number >= ?',
   ];
