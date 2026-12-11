@@ -97,6 +97,50 @@ Every figure is a read. Nothing on any screen is a constant in the code.
 **Provenance is printed on every screen** — block number, chain time, and whether the Company API or
 the chain answered. A number without its provenance is a claim, so it is not printed without it.
 
+## The wallet layer (self-serve onboarding)
+
+`web/wallet/` is a second, bundled app: wagmi + RainbowKit, built to one IIFE file the console loads
+with a script tag. It is **additive**. Remove `dist/wallet.js` and the console is exactly the read-only
+page above; the sidebar says there is no signer and every screen still reads.
+
+| Slot | What it does |
+|---|---|
+| Sidebar panel | Connect / disconnect, the connected address and tQDAY balance, the chain, and a wrong-network state that names both chains and offers `wallet_addEthereumChain` when the wallet does not know QDay Aevum yet |
+| `#/create` | Name → `CompanyFactory.createCompany(name, controller)` from the connected signer → the `CompanyCreated` event is decoded out of the receipt, `companyName(tokenId)` and `ownerOf(tokenId)` are read back from the NFT, and the page hands off to the new company's screen |
+| Company overview | A founder-controls card after the identity block: treasury address with copy, the exact funding state, and appoint-an-agent — execution key → if the address has no `AgentIdentity`, register it first → `appoint` → appointment status read back from `AppointmentRegistry` |
+
+```bash
+cd web/wallet && npm ci && npm run build      # writes web/dist/wallet.js + web/dist/wallet.css
+python3 -m http.server 8080 --directory web   # then open http://localhost:8080/
+```
+
+QDay Aevum is chain `44005`, name **QDay Aevum**, native currency **tQDAY**, explorer from
+`contracts/script/config/chain.json` (`https://explorer-test.qday.info`). WalletConnect needs a project
+id, and a project id is a credential: set `window.FISC_WALLETCONNECT_PROJECT_ID` before the bundle loads
+to enable mobile wallets. Without it the modal offers the wallets the browser already has, and the
+bundle contains no credential of any kind.
+
+The identity token is soulbound on purpose. `CompanyNFT` reverts every transfer with
+`CompanyNFTTransferDisabled`, so no screen in this console offers to send it; the identity card says so
+in words.
+
+**tUSD8 has no public mint.** Supply is fixed at 3,227,400 and `mint` reverts for anyone but a minter
+(`FiatToken: caller is not a minter`), and there is no faucet. A new company's treasury is therefore
+empty and the console says so, with the address to receive a transfer — it never implies a visitor can
+fund themselves.
+
+Checks (Chromium on `PATH`, as for the render check):
+
+```bash
+node web/tools/wallet-check.mjs --shots=/tmp/wallet-shots   # four wallet states + contrast, 19 assertions
+node web/tools/onboard.mjs --key=~/.capy/work/onboarding.key --name="Kestrel Works" --json
+```
+
+`wallet-check.mjs` drives the built bundle with a provider the harness controls, and measures WCAG 2.1
+contrast from computed styles of every text run in the wallet layer. `onboard.mjs` creates a real
+company through the form with a key the browser never sees: `window.ethereum` is answered by a loopback
+bridge that signs in Node.
+
 ## The render check
 
 ```bash
@@ -156,9 +200,11 @@ contract's own numbers — `PerTxCapExceeded(2000000, 1000000)`, not "the cap wa
 
 ## What it does not do
 
-- **It does not sign, and it holds no key.** There is no `window.ethereum`, no wallet connect, no seed
-  phrase. The revoke control on screen 02 is disabled and says so on screen: a control that looked live
-  but could not act would be the dishonesty the rest of the page is built against.
+- **The read-only console does not sign, and it holds no key.** With no wallet connected — and with no
+  wallet installed — nothing above changes: there is no `window.ethereum` call on any read path, no seed
+  phrase, and every screen renders. The revoke control on screen 02 is disabled and says so on screen: a
+  control that looked live but could not act would be the dishonesty the rest of the page is built
+  against. Signing lives in the additive wallet layer below and is never required to read.
 - **It does not show an approval queue.** In this build an approval is an EIP-712 payload signed
   offchain; the only onchain trace is the transaction that carried it. Screen 05 decodes the recorded
   attempts and says plainly that approvals never submitted are not knowable from the chain.

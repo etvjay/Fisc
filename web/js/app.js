@@ -64,6 +64,11 @@
     el.setAttribute('aria-busy', 'false');
     el.innerHTML = screen.render(state, { attempts: attemptsPromise }) + NEXT_STEPS[name];
     screen.mount && screen.mount(el, state);
+    // The wallet bundle is additive: it listens for this and fills its own slot once the screen exists.
+    // A page served without the bundle simply never dispatches a listener.
+    document.dispatchEvent(new CustomEvent('fisc:rendered', {
+      detail: { screen: name, companyId: state.company.companyId }
+    }));
   }
 
   function wireCopy(root) {

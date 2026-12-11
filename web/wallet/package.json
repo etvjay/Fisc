@@ -1,0 +1,23 @@
+{
+  "name": "@fisc/wallet",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "The write side of the Fisc console: connect a wallet, create a company, appoint an agent. Built to one static bundle; the read-only console beside it does not depend on it.",
+  "scripts": {
+    "build": "vite build",
+    "check": "echo 'no typecheck: plain JSX, the checks drive the bundle'"
+  },
+  "dependencies": {
+    "@rainbow-me/rainbowkit": "^2.2.0",
+    "@tanstack/react-query": "^5.62.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "viem": "^2.21.0",
+    "wagmi": "^2.14.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^5.4.0"
+  }
+}
