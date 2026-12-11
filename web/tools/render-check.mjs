@@ -616,7 +616,7 @@ async function main() {
     try {
       await readFile(join(WEB_ROOT, 'dist', 'wallet.js'));
     } catch {
-      failures.push('wallet: web/dist/wallet.js is missing — build it with `cd web/wallet && npm ci && npm run build`');
+      failures.push('wallet: web/dist/wallet.js is missing — build it with `cd web/wallet && pnpm install --frozen-lockfile && pnpm build`');
     }
     if (!failures.some((f) => f.startsWith('wallet: web/dist'))) {
       const target = await openTarget(session, base);

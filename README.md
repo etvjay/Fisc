@@ -26,10 +26,14 @@ The fastest way to judge this project needs no keys, no wallet and no network:
 
 ```bash
 git clone https://github.com/etvjay/Fisc.git && cd Fisc
+pnpm install --frozen-lockfile               # one lockfile at the root covers every JS package
 ./contracts/script/test.sh                   # 285 tests, 29 suites, 14 invariants, then the SDK ABI check
-(cd cfo-runtime && pnpm install && pnpm verify)   # 182 tests, 52 suites
+(cd cfo-runtime && pnpm verify)              # 182 tests, 52 suites
 (cd cfo-runtime && pnpm demo)                # the whole Northstar scenario, offline
 ```
+
+The five JavaScript packages (`services`, `sdk`, `cfo-runtime`, `web/tools`, `web/wallet`) are pnpm
+workspace members declared in `pnpm-workspace.yaml`; `contracts` is Foundry and not one of them.
 
 `pnpm demo` runs the runtime end to end with no model key and no chain access: it builds the context
 from a recorded chain snapshot, produces payment intents, runs them through the deterministic policy
