@@ -45,7 +45,7 @@ To check the live deployment instead of a local one, read it from the chain:
 ```bash
 export PATH="$HOME/.foundry/bin:$PATH"
 R=https://rpc-test.qday.info
-cast call 0x00f84DBC83D072f1E2B9BBe5d46A0Cadb2bbB177 "companyCount()(uint256)" --rpc-url $R      # 5 companies
+cast call 0x00f84DBC83D072f1E2B9BBe5d46A0Cadb2bbB177 "companyCount()(uint256)" --rpc-url $R      # 6 companies
 cast call 0x9217a8d8bfeB9f9Cc6959BA9CDce28366B1e4f0f "remainingOf(uint256)(uint256)" 1 --rpc-url $R # 0 — obligation 1 settled
 cast call 0x00f84DBC83D072f1E2B9BBe5d46A0Cadb2bbB177 "controllerOf(uint256)(address)" 1 --rpc-url $R # 0x4b46…650F — the acquirer
 cast call 0x2AeBf540dC88cb348840910fc3CEeE34CE08F3dD "acquisition()(address)" --rpc-url $R         # 0x7363…7B75 — the manager governance consults
@@ -121,7 +121,8 @@ the v4 set at chain 44005:
 - **Contract controllers** (`AuthoritySignature`, EIP-1271). A company's authority can sit in a
   contract rather than one hot key: if the controller has code, it is asked `isValidSignature` for
   the magic value, and the verifier is chosen from the authority — never from the signature, with no
-  fallback between the two paths.
+  fallback between the two paths. Company 6 is owned that way by a live 2-of-3 multisig; see the last
+  bullet of [What is not shown](#what-is-not-shown) for what that does and does not prove.
 - **Timelocked founder rotation** (`FounderGovernance`). A lost founder key is survivable without a
   backdoor: a proposal matures after two days, the nominee accepts within seven, and accepting bumps
   the control epoch so every approval the previous founder signed goes stale.
@@ -361,7 +362,7 @@ denial, not the hash.
 | `controllerOf(1)` | `0x4b46d748E456110f52c3DaE2E96CC5a7244F650F` — the acquirer |
 | `controllerOf(2)` | `0x1E27204fCc0Dbd6fbE3EedD0c8E53D822399a675` — the recovery nominee |
 | `scheduleCount()` / `obligationOf(2)` | `1` / 10000 total, `Approved`, materialised by the schedule run |
-| `companyCount()` | `5` |
+| `companyCount()` | `6` |
 
 **The rotation timelock was shortened for this run.** Both companies run a 60-second maturity with a
 3600-second window, against the 2-day default (`DEFAULT_PROPOSE_DELAY` = 172800 s). It is not a skipped
@@ -378,6 +379,14 @@ self-serve onboarding form that is not on `main` yet. Each reads status `1` (`Cr
 treasury and execution module, and every one of those treasuries holds `0` tUSD8: `tUSD8` has a fixed
 minter, so a newly created company cannot be funded by its owner — only by a transfer from a wallet that
 already holds some.
+
+Company 6, **Kestrel Vault Co**, is the contract-controller proof. It was created with a purpose-built
+2-of-3 multisig as its controller, appointed its agent and issued its mandate through that multisig's
+own threshold path, settled one 0.05 tUSD8 payment whose approval was validated by EIP-1271, refused
+the same approval when only one owner had signed (**mined, status 0**, `InvalidApprovalSignature()`),
+and then rotated control to an EOA to show the multisig can hand the company back. The addresses, the
+three signers, and every transaction and block are in the record's `contractController` key; the
+argument it supports is the last bullet of [What is not shown](#what-is-not-shown).
 
 v3 stays the previous record with its scenario intact, and v1 and v2 stay as earlier exhibits.
 Machine-readable in [`deployments/aevum-testnet-v4.json`](deployments/aevum-testnet-v4.json).
@@ -644,14 +653,40 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
 - **No audit and no formal verification.** What exists is 299 contract tests, 182 runtime tests, 150 service tests, 82 SDK tests, 14 invariants over a stateful fuzz
   campaign, and an internal adversarial review that found and fixed four real defects. None of that is
   an audit, and nothing here is production software. It is a testnet prototype on test tokens.
-- **A contract can hold the company, but the EIP-1271 path is only tested against mocks.**
+- **A contract can hold the company, but the controller is a purpose-built 2-of-3, not a Safe.**
   `AuthoritySignature` chooses the verifier from the *authority*, never from the signature: an address
   with code is asked `isValidSignature(bytes32,bytes)` and read for the `0x1626ba7e` magic value, an
   address without code must produce a 65-byte ECDSA signature, and neither path falls back to the
-  other. So a Safe can be the controller. Twelve tests cover that in
-  `contracts/test/ContractController.t.sol` — a 65-byte blob offered to a contract authority, a wrong
-  magic value, a dirty one, a reverting authority, an address with no code. There is no real Safe
-  pointed at a deployed company yet.
+  other. **That path is no longer mock-only.** Company 6 is owned from birth by
+  [`ThresholdController`](contracts/src/test/ThresholdController.sol), a 2-of-3 multisig at
+  [`0x9747…2B83`](https://explorer-test.qday.info/address/0x97476AfDdc9d791B3F51f8838922Bc2FFF722B83),
+  and its one payment was settled with the approval validated by `AuthoritySignature` calling
+  `ThresholdController.isValidSignature`: [tx
+  `0x93c4…28ae`](https://explorer-test.qday.info/tx/0x93c4476d966482036d6c980d64e968f1b173cc5980764a1c0cca77a7e03828ae),
+  block 5372052, status 1, owners 1 and 3 signing a Conditional 0.05 tUSD8 approval. The same approval
+  signed by **one** owner was broadcast and mined, status 0, reverting `InvalidApprovalSignature()`
+  (`0xad60149e`), [tx
+  `0x4d2c…ef74`](https://explorer-test.qday.info/tx/0x4d2c18ff4e6f889dbeab5b3eb9ec27396ed9eba8a7a1bcec5deb25432668ef74).
+  Because `appoint`, `issue/revise` and `approve` all gate on `msg.sender == controllerOf(companyId)`,
+  a validator-only controller could never appoint an agent or issue a mandate, so this one also
+  executes those calls through a 2-of-3 `execute(target,value,data,nonce,signature)` with its own
+  domain, address and chain id — the deviation from "answers EIP-1271 and nothing else" that the
+  claim requires. It executed four controller calls that way, then rotated control out: it shortened
+  its own timelock to 60 s, proposed a successor founder, and that key accepted.
+  `controllerOf(6)` read `0x9747…2B83` before the rotation and `0xe7d6…8299` after, so the escape
+  hatch works and the multisig is not a trap.
+
+  The honest remainder: this controller is about 120 lines written for this demonstration. It is not
+  a Safe, it has not been audited, and it does not remove a failure mode so much as move it. One
+  stolen owner key is survivable at 2 of 3; the contract itself becomes the company's single point of
+  failure, and if it breaks — a bug in a threshold check, a bad upgrade-free deploy — controller
+  functions are unreachable and founder rotation cannot rescue the company, because the founder *is*
+  the broken contract. Production should put an audited Safe at that address instead; nothing in the
+  system would notice the difference, because `AuthoritySignature` asks the authority, not the code
+  behind it. The original mock coverage is still in
+  `contracts/test/ContractController.t.sol` (a 65-byte blob offered to a contract authority, a wrong
+  magic value, a dirty one, a reverting authority, an address with no code); the real-controller tests
+  are nine more in `contracts/test/ThresholdController.t.sol`.
 - **Rotation is a timelock, not a recovery switch.** `FounderGovernance.proposeFounder` must come from
   the sitting founder; the proposal matures after 2 days (`DEFAULT_PROPOSE_DELAY`), the nominee must
   `acceptFounder` within 7 days of maturity (`DEFAULT_PROPOSAL_WINDOW`), and the founder can cancel in
