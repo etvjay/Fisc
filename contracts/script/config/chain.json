@@ -45,6 +45,37 @@
       "evmVersion": "shanghai",
       "_comment": "v3 deployment profile: same chain as aevm-testnet, deployed by the v3 controller because the key for the v2 deployer is not on the deploy machine for the v1 controller.",
       "gasPriceWei": 1000000000
+    },
+    "v4-anvil": {
+      "chainId": 31337,
+      "rpcUrl": "http://127.0.0.1:8546",
+      "explorerUrl": "",
+      "nativeSymbol": "ETH",
+      "nativeDecimals": 18,
+      "tusd8": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+      "tusd8Decimals": 6,
+      "deployerKeyEnv": "ANVIL_PRIVATE_KEY",
+      "legacyTransactions": true,
+      "maxLogBlockRange": 100000,
+      "evmVersion": "shanghai",
+      "gasPriceWei": 1000000000,
+      "_comment": "v4 rehearsal profile: a throwaway anvil on 8546, deploying a fresh v4 set with V4Provision."
+    },
+    "v4-aevm": {
+      "chainId": 44005,
+      "rpcUrl": "https://rpc-test.qday.info",
+      "explorerUrl": "https://explorer-test.qday.info",
+      "nativeSymbol": "tQDAY",
+      "nativeDecimals": 18,
+      "tusd8": "0x456569838f1d43009A91ebA4263147Afd7233483",
+      "tusd8Decimals": 6,
+      "deployerKeyEnv": "DEPLOYER_PRIVATE_KEY",
+      "deployerAddress": "0xA7e2a4303BcA63eb1eD4098Ee2B1F0953b252051",
+      "legacyTransactions": true,
+      "maxLogBlockRange": 1000,
+      "evmVersion": "shanghai",
+      "gasPriceWei": 1000000000,
+      "_comment": "v4 live profile: the same chain and deployer key as aevm-testnet, used by DeployV3 for the twelve-module set and by V4Live for the scenario."
     }
   }
 }
