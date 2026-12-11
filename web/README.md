@@ -6,7 +6,7 @@ Both read and compute; neither signs.
 | Page | What it is |
 |---|---|
 | `index.html` | The landing page. A hero, three live figures from the chain, and six artifact cards — a decoded refusal, a settlement digest, the mandate caps, the execution key, the kill switch, the acquisition state — each naming the read that produced it. |
-| `console.html` | The six MVP screens of the Programmable Company OS. |
+| `console.html` | The seven MVP screens of the Programmable Company OS. |
 
 Both pages share `css/tokens.css`; the console adds `css/console.css` and the landing page
 `css/landing.css`. The design is light: page `#F1F1EF`, white cards, one dark closing card, and a
@@ -70,7 +70,7 @@ the page follows. The console it links to opens on the company the page just des
 
 Committed to another origin: GitHub Pages, Netlify, an S3 bucket — anything that serves files.
 
-## The six screens
+## The seven screens
 
 | # | Screen | What it answers |
 |---|---|---|
@@ -78,8 +78,9 @@ Committed to another origin: GitHub Pages, Netlify, an S3 bucket — anything th
 | 02 | People and agents | Participants and their instruments (v3: the registered participant entity, its role, status and consent reference), the CFO appointment, mandate status and limits, the revoke control and what it would do |
 | 03 | Treasury | Balance, asset, settled totals, cap headroom for the current UTC window as the contract computes it |
 | 04 | Obligations | Beneficiary, asset, amount, created, due date where the deployment models one, approval status, settlement status, on v2+ the contract's own authority class and payee history, and why an unpaid one has not settled |
-| 05 | Approvals | The exact bound tuple — recipient, asset, amount, obligation, mandate version, control version, nonce, expiry — the recipient-allowlist outcome where the mandate has one, and the policy outcome |
-| 06 | Activity and evidence | The merged event timeline with tx hashes, and per settlement the onchain record beside the context it commits to |
+| 05 | Recurring schedules | The standing instructions the company has issued — beneficiary, asset, amount, interval, next run from `nextRunAt`, runs left from `runsRemaining`, status, and the obligation each run materialised |
+| 06 | Approvals | The exact bound tuple — recipient, asset, amount, obligation, mandate version, control version, nonce, expiry — the recipient-allowlist outcome where the mandate has one, and the policy outcome |
+| 07 | Activity and evidence | The merged event timeline with tx hashes, and per settlement the onchain record beside the context it commits to |
 
 ## What each screen reads from chain
 
@@ -91,8 +92,9 @@ Every figure is a read. Nothing on any screen is a constant in the code.
 | 02 | `AgentIdentity.{agentCount,operatorOf}`, `AppointmentRegistry.appointmentOf` (v3: `currentAppointmentId` then `appointmentOf(id)`), `ParticipantRegistry.{participantsOf,participantOf}` where the manifest names it, mandate and obligation reads |
 | 03 | `ERC20.balanceOf`, `MandateRegistry.{mandateOf,spendOf,headroom}`, `PaymentSettled` events |
 | 04 | `ObligationManager.{obligationCount,obligationOf}`, mandate plus `headroom` for the derived reason; on v2 `MandateRegistry.authorityClass`, `ExecutionModule.paidCount` and `MandateRegistry.previewConsume` |
-| 05 | `eth_getTransactionByHash` + `eth_getTransactionReceipt` per recorded attempt, calldata decoded to the approval tuple, `eth_call` replay at `block − 1` for a refusal's reason, `approvalDigest` for the digest |
-| 06 | the whole event log over the deployment window, in 900-block chunks, plus the obligation each settlement names and, on v2, `EvidenceRegistry.evidenceOf(digest)` for each settlement and each denial |
+| 05 | `ObligationManager.{scheduleCount,scheduleOf,runsRemaining,nextRunAt}` per schedule, plus the `ScheduleRan` event that names the obligation each run materialised. On v1–v3 `scheduleCount()` reverts, and the screen says the deployment predates schedules rather than that the company has none |
+| 06 | `eth_getTransactionByHash` + `eth_getTransactionReceipt` per recorded attempt, calldata decoded to the approval tuple, `eth_call` replay at `block − 1` for a refusal's reason, `approvalDigest` for the digest |
+| 07 | the whole event log over the deployment window, in 900-block chunks, plus the obligation each settlement names and, on v2, `EvidenceRegistry.evidenceOf(digest)` for each settlement and each denial |
 
 **Provenance is printed on every screen** — block number, chain time, and whether the Company API or
 the chain answered. A number without its provenance is a claim, so it is not printed without it.
@@ -151,7 +153,7 @@ node web/tools/render-check.mjs --only=v3 --dump=/tmp/dump --shots=/tmp/shots
 
 It serves this directory, drives headless Chromium over the DevTools protocol (no dependency: Node's
 own WebSocket and a Chromium already on the machine), opens every deployment for both the live and the
-exhibit company, visits all six screens, and fails on: a console error or uncaught exception; the text
+exhibit company, visits all seven screens, and fails on: a console error or uncaught exception; the text
 `NaN` or `undefined`; or a bare six-or-more-digit integer beside `tUSD8` — the units bug, where a
 base-unit figure would be read as if it were whole tokens. Revert arguments are exempt only when the
 same line labels them base units.
@@ -174,7 +176,7 @@ console reads the chain and says so. The API is a cache, never the authority.
 ```
 web/
   index.html            the landing page
-  console.html          the console shell: sidebar, six routes
+  console.html          the console shell: sidebar, seven routes
   css/tokens.css        colour, type, space and motion tokens, shared by both pages
   css/landing.css       the landing page's sections
   css/console.css       the console's components (cards, tables, pills, notes, skeletons)
