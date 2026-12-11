@@ -19,7 +19,9 @@ can withdraw the agent's authority in one transaction. The words are defined in
 
 If you want to read the live chain rather than a local run, the commands are in the README under
 **Start here**, and they are read-only `cast call`s against `https://rpc-test.qday.info`. The live set
-is v4: twelve modules, six companies, one completed acquisition and one recovery rotation.
+is v4: twelve modules and companies 1–6, one completed acquisition and one recovery rotation. The
+factory's `companyCount()` reads eight, because companies 7 and 8 were created later in `tFISC`: 7 is a
+halted first attempt and 8 is the spec-scale run. Company 7 is a limitation, not part of the record.
 
 ## What each command proves, and what it does not
 
@@ -28,7 +30,7 @@ is v4: twelve modules, six companies, one completed acquisition and one recovery
 | `forge test` | Every enforcement rule holds under unit, fuzz and invariant testing; a broken rule fails a named test | That the deployed bytecode is the tested bytecode — see the note below |
 | `pnpm verify` | The policy engine denies every intent that disagrees with chain state; a hijacked or injected model cannot reach a payment | That the model is trustworthy. The design does not depend on it |
 | `pnpm demo` | The whole loop runs offline and deterministically: context → intents → policy → allow/deny with reasons | Anything about the live chain |
-| `cast call` reads in the README | The deployment is real and in the state described: six companies, obligation 1 fully settled in four slices, company 1's controller the acquirer that completed the acquisition | That a payment would succeed. A successful `eth_call` of a settlement is a prediction, not a settlement |
+| `cast call` reads in the README | The deployment is real and in the state described: eight companies on the factory — 1–6 the v4 record, 7 a halted attempt, 8 the spec-scale run — obligation 1 fully settled in four slices, company 1's controller the acquirer that completed the acquisition | That a payment would succeed. A successful `eth_call` of a settlement is a prediction, not a settlement |
 | The evidence table in the README | Specific transactions happened, with those senders, at those blocks, with those gas costs | That the business reason behind them was sound. A settlement is not proof an invoice was honest |
 
 ## What is skipped, and why

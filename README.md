@@ -64,7 +64,7 @@ To check the live deployment instead of a local one, read it from the chain:
 ```bash
 export PATH="$HOME/.foundry/bin:$PATH"
 R=https://rpc-test.qday.info
-cast call 0x00f84DBC83D072f1E2B9BBe5d46A0Cadb2bbB177 "companyCount()(uint256)" --rpc-url $R      # 6 companies
+cast call 0x00f84DBC83D072f1E2B9BBe5d46A0Cadb2bbB177 "companyCount()(uint256)" --rpc-url $R      # 8: 1–6 the v4 record, 7 halted, 8 the spec run
 cast call 0x9217a8d8bfeB9f9Cc6959BA9CDce28366B1e4f0f "remainingOf(uint256)(uint256)" 1 --rpc-url $R # 0 — obligation 1 settled
 cast call 0x00f84DBC83D072f1E2B9BBe5d46A0Cadb2bbB177 "controllerOf(uint256)(address)" 1 --rpc-url $R # 0x4b46…650F — the acquirer
 cast call 0x2AeBf540dC88cb348840910fc3CEeE34CE08F3dD "acquisition()(address)" --rpc-url $R         # 0x7363…7B75 — the manager governance consults
@@ -322,9 +322,17 @@ back from the chain after the deploy.
 | `CompanyFactory` | [`0x7C62…3Da8`](https://explorer-test.qday.info/address/0x7C625782C3e722594CFE22Aade17DEbD94273Da8) | Deploys the shared registries once; creates a company atomically |
 | `AcquisitionManager` | [`0x7363…7B75`](https://explorer-test.qday.info/address/0x736314CbbfDfaE89869Fdf8837992835fb4b7B75) | Propose → approve → due diligence → complete; makes `acceptFounder` conditional |
 
-Six companies exist on it. Company 1 "Northstar Labs" and company 2 "Orbit Metals" are the scenario's
-two companies; the factory created each one's own treasury and execution module. Companies 3–5 were
-created through the console's create-company form, described below.
+The factory now holds eight companies, and two different counts are in play. Companies 1–6 are the v4
+reference record this document describes — the one the scenario, the manifest and the console's examples
+all point at. Company 1 "Northstar Labs" and company 2 "Orbit Metals" are the scenario's two companies;
+the factory created each one's own treasury and execution module. Companies 3–5 were created through the
+console's create-company form, described below, and company 6 through the EIP-1271 work, owned from birth
+by a 2-of-3 contract controller. Companies 7 and 8 came after, both on this same factory and both in
+`tFISC`: company 7 is a halted first attempt whose 100 tFISC is stranded by a permanent revocation, and
+company 8 is the spec-scale run that succeeded — 85 tFISC in its treasury, 15 with the payee and one
+settled obligation ([`deployments/aevum-testnet-spec-44005.json`](deployments/aevum-testnet-spec-44005.json)).
+Company 7 is a limitation, not part of the record; it is under
+[What is not shown](#what-is-not-shown).
 
 | Company | Treasury | Execution module |
 |---|---|---|
@@ -381,7 +389,7 @@ denial, not the hash.
 | `controllerOf(1)` | `0x4b46d748E456110f52c3DaE2E96CC5a7244F650F` — the acquirer |
 | `controllerOf(2)` | `0x1E27204fCc0Dbd6fbE3EedD0c8E53D822399a675` — the recovery nominee |
 | `scheduleCount()` / `obligationOf(2)` | `1` / 10000 total, `Approved`, materialised by the schedule run |
-| `companyCount()` | `6` |
+| `companyCount()` | `6` at block 5370649; `8` now — companies 7 and 8 were created later |
 
 **The rotation timelock was shortened for this run.** Both companies run a 60-second maturity with a
 3600-second window, against the 2-day default (`DEFAULT_PROPOSE_DELAY` = 172800 s). It is not a skipped
@@ -672,6 +680,15 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
 
 ## What is not shown
 
+- **Company 7 on the live factory is halted, and 100 tFISC in it can never move.** It was the first
+  attempt at the spec-scale run: the driver lost the node at the settle step, treated the failed send as
+  a completed step, and went on to revoke the mandate — and revocation latches the company halted for
+  good. `isHalted(7)` reads `true`, mandate 4 reads status `Revoked`, and its treasury
+  [`0x1809…3D07`](https://explorer-test.qday.info/address/0x1809Cb8B194ED1c5B62c49DF3De7EF71E9b23D07)
+  holds exactly `100 tFISC` that no mandate can ever spend. So `companyCount()` reads eight while one of
+  those companies demonstrates nothing except that the driver bug was real. The run that counts is
+  company 8. The bug is fixed: a payment that must succeed is now fatal when it does not, and every send
+  retries behind an ambiguity guard.
 - **No audit and no formal verification.** What exists is 308 contract tests, 182 runtime tests, 150 service tests, 82 SDK tests, 14 invariants over a stateful fuzz
   campaign, and an internal adversarial review that found and fixed four real defects. None of that is
   an audit, and nothing here is production software. It is a testnet prototype on test tokens.
@@ -745,9 +762,11 @@ is in [`docs/README.md`](docs/README.md#the-injection-case-recorded-both-ways).
   number with the block it is current to, and re-reads balances from the chain. It folds the recurring
   schedules, each run's obligation and the governance-version bumps as well. Indexed to the end of
   the recorded run (block 5370632), the v4 chain gives **97 events, 0 unrecognised**. A fresh index
-  today runs to the chain head and gives a larger count — **128 events, 0 unrecognised, 0 rewinds** at
-  block 5373444 on 2026-12-11 — because the chain kept moving after the record was written. The
-  invariant that holds either way is **0 unrecognised**. Chain state remains the source of truth.
+  runs to whatever the chain head is when it starts, so its count only grows with chain activity and
+  the number is a reading, not a target: on 2026-12-11 it read **172 events, 0 unrecognised, 0 rewinds**
+  at block 5378803. Quote the block with the count, because the count moves and the block says when it
+  was true. The invariant that does not move, whichever block is read, is **0 unrecognised**. Chain
+  state remains the source of truth.
 - **Fee-on-transfer and blocklist tokens are refused, not settled around.** `CompanyTreasury.execute`
   measures both sides of the transfer: the recipient must gain the amount the module charged the
   mandate, and the treasury must lose no more than it. A token that takes a fee out of the amount in
