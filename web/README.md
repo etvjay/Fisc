@@ -188,7 +188,8 @@ node web/tools/render-check.mjs --only=v3 --dump=/tmp/dump --shots=/tmp/shots
 
 It serves this directory, drives headless Chromium over the DevTools protocol (no dependency: Node's
 own WebSocket and a Chromium already on the machine), opens every deployment for both the live and the
-exhibit company, visits all seven screens, and fails on: a console error or uncaught exception; the text
+exhibit company, visits all seven screens, then loads the landing page for v4, v1 and v3 through the
+same checks, and fails on: a console error or uncaught exception; the text
 `NaN` or `undefined`; or a bare six-or-more-digit integer beside `tUSD8` — the units bug, where a
 base-unit figure would be read as if it were whole tokens. Revert arguments are exempt only when the
 same line labels them base units.
