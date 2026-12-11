@@ -44,7 +44,7 @@ intending it.
 
 | Part | State | Evidence |
 |---|---|---|
-| Contracts (`contracts/src/`, `contracts/test/`, `contracts/script/`) | **Working and tested.** 285 tests across 29 suites, plus 14 invariants over a stateful fuzz campaign. | `forge test` output in [Testing](#testing) |
+| Contracts (`contracts/src/`, `contracts/test/`, `contracts/script/`) | **Working and tested.** 299 tests across 31 suites, plus 14 invariants over a stateful fuzz campaign. | `forge test` output in [Testing](#testing) |
 | Northstar scenario, local chain | **Runs end to end.** Treasury 100 tUSD8 → settles 15 → 85, refuses 30 on the per-tx cap, refuses again after revocation. | [Reproduce](#reproduce) |
 | Live Aevum deployment | **Deployed, verified, and exercised.** Nine contracts on Aevum testnet 44005, every one `is_verified: true` with `solc 0.8.24`. A real 1.0 tUSD8 settlement, a real revocation, and **two real refusals** are onchain: `MandateRevoked(1)` and a 2.0 tUSD8 payment refused against the 1.0 tUSD8 cap, which the revert prints in base units as `PerTxCapExceeded(2000000, 1000000)`. Both were sent by the appointed execution key with a valid controller signature — see [the precise reading](#read-the-refusals-precisely). Two earlier hashes are withdrawn as cap evidence because they reverted at the caller check; that is explained in the same section and must not be confused with the live refusals. | [Deployed addresses](#deployed-addresses) |
 | AI CFO runtime (LLM → policy engine → executor) | **Built and tested** (182 tests, 52 suites). In `cfo-runtime/`. | Component status below |
@@ -59,7 +59,7 @@ The submission is three packages, all in this repository.
 
 | Package | Contains | State |
 |---|---|---|
-| `contracts/` | Identity, treasury, appointment, mandate, obligation, settlement | **Tested and deployed.** 285 Forge tests, 29 suites, 14 invariants; twelve verified modules on Aevum testnet 44005 as the v4 set. |
+| `contracts/` | Identity, treasury, appointment, mandate, obligation, settlement | **Tested and deployed.** 299 Forge tests, 31 suites, 14 invariants; twelve verified modules on Aevum testnet 44005 as the v4 set. |
 | `cfo-runtime/` | Context builder → LLM intent → **deterministic policy engine** → executor, plus a local HTTP server | **Runs standalone.** Verified on 2026-12-10: `pnpm verify` → **182 tests, 182 pass, 0 fail**, 52 suites; `pnpm demo` reproduces the transcript quoted below with no network, no model key and no chain access. |
 | `web/` | Six-screen console: company overview, people and agents, treasury, obligations, approvals, activity and evidence | **Built and committed.** Reads the live chain over JSON-RPC in the browser, on either deployment: `?deployment=v2` reads the v2 set (governance, authority classes, participation, evidence registry) and the default reads v1; `?company=1` shows the revoked exhibit on both. It never holds a key and never signs. See `web/README.md`. |
 
@@ -685,9 +685,14 @@ Stated plainly, because a submission that hides these is not a submission a judg
   correlated id (`companyId`, `obligationId`, `requestId`, `mandateId`, `mandateVersion`, `agentId`,
   `controlVersion`, `nonce`, `approvalDigest`), so the projection can be rebuilt from logs alone and
   chain state stays the source of truth.
-- **Fee-on-transfer and blacklist behaviour is untested.** `tUSD8` is a plain FiatToken-style token;
-  a fee-on-transfer token would deliver less than the obligation amount while the counter charges the
-  full amount — conservative, never a cap breach, but the recipient would be short.
+- **Fee-on-transfer and blocklist behaviour is refused, not settled around.** `tUSD8` is a plain
+  FiatToken-style token, but `CompanyTreasury.execute` no longer assumes a transfer delivered what it
+  was asked to. It measures the recipient's balance delta and the treasury's own, so a token that
+  charges a fee out of the amount in flight reverts `TransferShortfall(asset, recipient, requested,
+  received)` instead of settling an obligation the payee did not receive, and a token that charges the
+  fee to the sender reverts `TransferOverdraw(asset, requested, debited)` instead of spending more
+  than the caps counted. Both reverts unwind the whole settlement: no cap charged, nothing marked
+  settled. A blocklisted address makes the token revert, which ends the settlement the same way.
 - **No independent audit, no formal verification.** What exists is the Foundry suite, 14 invariants
   over a stateful fuzz campaign, and an internal adversarial review that found and fixed four real defects
   (including a revocation that `revise()` could undo). The details are in
@@ -707,36 +712,38 @@ Stated plainly, because a submission that hides these is not a submission a judg
 
 ```
 $ forge test
-Ran 17 tests for test/AcceptanceSpec.t.sol:AcceptanceSpecTest
-Ran 31 tests for test/AcceptanceTest.t.sol:AcceptanceTest
-Ran 23 tests for test/Acquisition.t.sol:AcquisitionTest
-Ran  8 tests for test/AuditFindings.t.sol:AuditFindingsTest
-Ran 12 tests for test/AuthorityClasses.t.sol:AuthorityClassesTest
-Ran  3 tests for test/CapFuzz.t.sol:CapFuzzTest
+Ran 3 tests for test/Meta.t.sol:MetaTest
+Ran 8 tests for test/AuditFindings.t.sol:AuditFindingsTest
 Ran 12 tests for test/ContractController.t.sol:ContractControllerTest
-Ran  4 tests for test/DeployV3.t.sol:SystemBootstrapResumeTest
-Ran  6 tests for test/Evidence.t.sol:EvidenceTest
-Ran  8 tests for test/Governance.t.sol:GovernanceTest
-Ran  2 tests for test/InterfacesDoc.t.sol:InterfacesDocTest
-Ran  4 tests for test/invariants/Invariants.t.sol:InvariantsTest
-Ran  6 tests for test/LimitAccounting.t.sol:LimitAccountingTest
-Ran  3 tests for test/Meta.t.sol:MetaTest
+Ran 12 tests for test/AuthorityClasses.t.sol:AuthorityClassesTest
+Ran 17 tests for test/AcceptanceSpec.t.sol:AcceptanceSpecTest
+Ran 3 tests for test/Blocklist.t.sol:BlocklistTest
+Ran 4 tests for test/DeployV3.t.sol:SystemBootstrapResumeTest
 Ran 34 tests for test/Modules.t.sol:ModulesTest
-Ran  4 tests for test/invariants/MultiAsset.t.sol:MultiAssetInvariantsTest
-Ran 16 tests for test/MultiAssetMandate.t.sol:MultiAssetMandateTest
-Ran 10 tests for test/PartialSettlement.t.sol:PartialSettlementTest
-Ran  7 tests for test/Participation.t.sol:ParticipationTest
-Ran 15 tests for test/RecurringObligations.t.sol:RecurringObligationsTest
-Ran  1 test  for test/Reentrancy.t.sol:ReentrancyTest
+Ran 6 tests for test/Evidence.t.sol:EvidenceTest
+Ran 11 tests for test/FeeOnTransfer.t.sol:FeeOnTransferTest
+Ran 31 tests for test/AcceptanceTest.t.sol:AcceptanceTest
+Ran 8 tests for test/Governance.t.sol:GovernanceTest
+Ran 23 tests for test/Acquisition.t.sol:AcquisitionTest
 Ran 12 tests for test/RotationTimelock.t.sol:RotationTimelockTest
-Ran  2 tests for test/invariants/Schedule.t.sol:ScheduleInvariantsTest
-Ran  3 tests for test/invariants/SettlementDepth.t.sol:SettlementDepthInvariantsTest
-Ran  5 tests for test/TimeLib.t.sol:TimeLibTest
+Ran 2 tests for test/InterfacesDoc.t.sol:InterfacesDocTest
+Ran 3 tests for test/CapFuzz.t.sol:CapFuzzTest
 Ran 13 tests for test/V3Surface.t.sol:V3SurfaceTest
-Ran  9 tests for test/V4LiveRevertParse.t.sol:V4LiveRevertParseTest
-Ran  4 tests for test/V4LiveRpcParams.t.sol:V4LiveRpcParamsTest
+Ran 9 tests for test/V4LiveRevertParse.t.sol:V4LiveRevertParseTest
+Ran 4 tests for test/V4LiveRpcParams.t.sol:V4LiveRpcParamsTest
 Ran 11 tests for test/Versions.t.sol:VersionsTest
-Ran 29 test suites in 69.79s (69.66s CPU time): 285 tests passed, 0 failed, 0 skipped (285 total tests)
+Ran 10 tests for test/PartialSettlement.t.sol:PartialSettlementTest
+Ran 7 tests for test/Participation.t.sol:ParticipationTest
+Ran 15 tests for test/RecurringObligations.t.sol:RecurringObligationsTest
+Ran 1 test for test/Reentrancy.t.sol:ReentrancyTest
+Ran 4 tests for test/invariants/MultiAsset.t.sol:MultiAssetInvariantsTest
+Ran 16 tests for test/MultiAssetMandate.t.sol:MultiAssetMandateTest
+Ran 5 tests for test/TimeLib.t.sol:TimeLibTest
+Ran 6 tests for test/LimitAccounting.t.sol:LimitAccountingTest
+Ran 2 tests for test/invariants/Schedule.t.sol:ScheduleInvariantsTest
+Ran 4 tests for test/invariants/Invariants.t.sol:InvariantsTest
+Ran 3 tests for test/invariants/SettlementDepth.t.sol:SettlementDepthInvariantsTest
+Ran 31 test suites in 12.33s (34.89s CPU time): 299 tests passed, 0 failed, 0 skipped (299 total tests)
 ```
 
 | Suite | What it pins down |
@@ -747,6 +754,8 @@ Ran 29 test suites in 69.79s (69.66s CPU time): 285 tests passed, 0 failed, 0 sk
 | `AuditFindings` | Regression tests for each defect found in review |
 | `Modules` | Registry and lifecycle guards |
 | `Reentrancy` | A malicious ERC-20 re-entering settlement mid-transfer |
+| `FeeOnTransfer` | A 1%-fee token: the settlement reverts `TransferShortfall` rather than settle an obligation the payee did not receive, and `TransferOverdraw` when the fee is charged to the sender |
+| `Blocklist` | A blocklisting token: a blocked sender or recipient makes the whole settlement revert, charging no cap and consuming no nonce |
 | `Meta` | The EIP-712 typehash and domain are frozen; drift breaks a test, not a signature |
 | `TimeLib` | UTC day and calendar-month arithmetic against a real calendar |
 
@@ -790,8 +799,11 @@ reads as proof.
 3. **A governance topology that shares the seat.** `FounderGovernance` is the single-founder topology
    behind `ICompanyGovernance`: one controller, no board, no vote, no threshold. Rotation timelocks the
    move — 2 days to mature, 7 days to accept — but it moves the one seat rather than sharing it.
-4. **Fee-on-transfer and blacklist accounting.** A token that delivers less than the amount asked for
-   currently leaves the recipient short while the counter charges the full amount.
+4. **Rebasing tokens.** A fee-on-transfer token is now refused rather than settled around
+   (`TransferShortfall` / `TransferOverdraw`), and a blocklist or pause makes the settlement revert.
+   The guard measures a balance delta, so a token that rewrites balances during the transfer itself —
+   a rebasing token — could satisfy it while delivering short: the delta would include the rebase.
+   Nothing here has been tested against one.
 5. **An independent audit** before anyone points this at money that matters.
 
 ---

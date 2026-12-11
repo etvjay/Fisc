@@ -348,6 +348,13 @@ The treasury, the NFT, the factory's atomicity, the obligation state machine, th
 with no rescue path: that is what makes revocation mean something, and it is the property company 1 on
 the live chain demonstrates.
 
+`CompanyTreasury.execute` measures both balance deltas around its `safeTransfer` and adds two errors,
+so a token that does not deliver what it was asked to cannot settle an obligation:
+`TransferShortfall(address asset, address recipient, uint256 requested, uint256 received)` when the
+payee gains less than the amount the mandate was charged, and
+`TransferOverdraw(address asset, uint256 requested, uint256 debited)` when this treasury loses more.
+Both revert the whole settlement. The event surface is unchanged.
+
 ## 8. The offchain contract
 
 `docs/API.md` (written by the offchain thread) must expose, at minimum:

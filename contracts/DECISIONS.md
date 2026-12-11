@@ -240,3 +240,33 @@ approval signed a moment before cannot silently become payable in a new asset.
 
 **Guard.** `consume` reads caps only from `assetPolicyOf`; `_createMandate` is the only writer of the
 primary's policy, and the two invariants above fail if a counter or a coverage check drifts.
+
+## D13 — A settlement is refused when the token delivers short, not settled for what arrived
+
+**Why.** `executePayment` charges the mandate and marks the obligation for `approval.amount`, then
+transfers. For a plain ERC-20 those are the same number. For a fee-on-transfer token the transfer
+succeeds while the payee receives less, so the obligation reaches `Settled` with the beneficiary still
+owed part of it — the company's records say a debt is discharged that is not. The alternative, settling
+for what arrived, was rejected on the same ground: a company that owes X and delivers X-minus-fee has
+not settled its obligation, and recording the smaller number would put a number into the ledger that
+neither party agreed to. It would also make `markSettled` mean "partly paid" without changing the
+event's shape, which every offchain reader treats as a completed slice.
+
+**Evidence.** Before the guard, `test_fee_on_transfer_pins_the_documented_shortfall` and
+`test_fee_on_transfer_pins_the_shortfall_on_a_partial_slice` passed against `main`: the obligation
+settled for the full amount, the mandate was charged in full, and the recipient held 9.9 of 10. After
+it, `test_fee_on_transfer_settlement_reverts_instead_of_delivering_short`,
+`test_a_short_delivery_charges_no_cap_and_settles_nothing`,
+`test_a_partial_slice_under_a_fee_token_is_refused` and
+`test_a_sender_side_fee_is_refused_because_the_treasury_would_overpay` pin the refusal. The blocklist
+half was already safe and is pinned rather than changed: `test_blocked_recipient_reverts_the_whole_settlement`.
+
+**Cost to reverse.** Local, and cheap in the other direction: allow a tolerated fee by comparing
+against `amount - tolerance` in `CompanyTreasury.execute`. Nothing outside the treasury reads the
+balance.
+
+**Guard.** `CompanyTreasury` measures both deltas around the `safeTransfer` — the recipient's gain and
+its own loss — and reverts `TransferShortfall` or `TransferOverdraw` respectively. The revert is what
+makes the refusal safe rather than approximate: it unwinds the cap charge, the nonce and any evidence
+in the same transaction. `checkPayment` stays a view and cannot predict it, which
+`test_a_token_level_shortfall_cannot_be_recorded_as_a_denial` pins as a known boundary.
