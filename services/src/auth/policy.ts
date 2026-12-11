@@ -30,6 +30,8 @@ export const SECTIONS = [
   'participants',
   'denials',
   'acquisitions',
+  'schedules',
+  'governance',
   'activity',
   'evidence',
   'run',
@@ -49,6 +51,12 @@ export const ACCESS: Record<Section, readonly Role[]> = {
   // A change of control is material to an investor but names a counterparty, so it stays with
   // the roles that already see counterparties rather than being redacted into half a deal.
   acquisitions: ['controller', 'ops', 'auditor'],
+  // A schedule pays someone, so it follows obligations: every role that may read a payment may
+  // read the series, redacted by scope.ts rather than refused here.
+  schedules: ['controller', 'ops', 'auditor', 'investor', 'counterparty', 'worker'],
+  // Which rule set a company is governed by is a governance fact, not a payment record. It is
+  // material to an investor and to nobody outside the company.
+  governance: ['controller', 'ops', 'auditor', 'investor'],
   activity: ['controller', 'ops', 'auditor'],
   evidence: ['controller', 'auditor'],
   run: ['controller', 'ops'],

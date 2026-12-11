@@ -73,6 +73,11 @@ export class ReadModel {
       'SELECT version FROM control_versions WHERE company_id = ? ORDER BY CAST(version AS INTEGER) DESC LIMIT 1',
       companyId,
     );
+    const governanceVersion = one<{ version: string }>(
+      this.db,
+      'SELECT version FROM governance_versions WHERE company_id = ? ORDER BY CAST(version AS INTEGER) DESC LIMIT 1',
+      companyId,
+    );
     return {
       companyId: row.company_id,
       tokenId: row.token_id,
@@ -83,6 +88,7 @@ export class ReadModel {
       executionModule: row.execution_module,
       manifestVersion: row.manifest_version,
       controlVersion: controlVersion?.version ?? null,
+      governanceVersion: governanceVersion?.version ?? null,
       createdAt: this.clock.at(row.created_block),
       createdBlock: row.created_block,
       createdTx: row.created_tx,
@@ -102,6 +108,7 @@ export class ReadModel {
       executionModule: row.execution_module,
       manifestVersion: row.manifest_version,
       controlVersion: null,
+      governanceVersion: null,
       createdAt: this.clock.at(row.created_block),
       createdBlock: row.created_block,
       createdTx: row.created_tx,
@@ -169,6 +176,79 @@ export class ReadModel {
       updatedBlock: row.block_number,
       transactionHash: row.tx_hash,
     };
+  }
+
+  /**
+   * v4 standing payment instructions for a company, oldest first, each with the runs the
+   * manager materialised. `runCount` counts those runs rather than a stored counter, so it
+   * cannot claim a run a rewind removed. An index that starts after a run undercounts, which
+   * is why `createdBlock` and `createdAt` travel with the row.
+   */
+  schedules(companyId: string): ScheduleView[] {
+    const rows = all<ScheduleRow>(
+      this.db,
+      'SELECT * FROM schedules WHERE company_id = ? ORDER BY created_block, CAST(schedule_id AS INTEGER)',
+      companyId,
+    );
+    return rows.map((row) => this.scheduleView(row));
+  }
+
+  private scheduleView(row: ScheduleRow): ScheduleView {
+    const runs = all<ScheduleRunRow>(
+      this.db,
+      'SELECT * FROM schedule_runs WHERE schedule_id = ? ORDER BY run_index',
+      row.schedule_id,
+    );
+    const lastRun = runs.length === 0 ? null : runs[runs.length - 1]!;
+    const last = lastRun?.ran_at ?? null;
+    const updatedBlock = row.status_block ?? lastRun?.block_number ?? row.created_block;
+    return {
+      scheduleId: row.schedule_id,
+      companyId: row.company_id,
+      beneficiary: row.beneficiary,
+      asset: row.asset,
+      amount: row.amount,
+      category: row.category,
+      intervalSeconds: Number(row.interval_seconds),
+      startAt: rfc3339(row.start_at),
+      endAt: rfc3339(row.end_at),
+      maxRuns: row.max_runs,
+      runCount: runs.length,
+      lastRanAt: last === null ? null : rfc3339(last),
+      status: row.status,
+      createdBy: row.created_by,
+      createdAt: this.clock.at(row.created_block),
+      createdBlock: row.created_block,
+      transactionHash: row.created_tx,
+      updatedBlock,
+      runs: runs.map((run) => ({
+        runIndex: run.run_index,
+        obligationId: run.obligation_id,
+        ranAt: run.ran_at === null ? null : rfc3339(run.ran_at),
+        blockNumber: run.block_number,
+        transactionHash: run.tx_hash,
+      })),
+    };
+  }
+
+  /**
+   * The governance rule-set versions a company has been through, oldest first. A version is
+   * an epoch, not a counter to quote: it moves when the rules move — a rotation timelock, a
+   * controller topology — and `by` is the control mutator that advanced it.
+   */
+  governanceVersions(companyId: string): GovernanceVersionView[] {
+    const rows = all<GovernanceVersionRow>(
+      this.db,
+      'SELECT * FROM governance_versions WHERE company_id = ? ORDER BY CAST(version AS INTEGER), block_number',
+      companyId,
+    );
+    return rows.map((row) => ({
+      version: row.version,
+      by: row.by,
+      blockNumber: row.block_number,
+      at: this.clock.at(row.block_number),
+      transactionHash: row.tx_hash,
+    }));
   }
 
   /**
@@ -630,6 +710,8 @@ export interface CompanyView {
   readonly executionModule: string | null;
   readonly manifestVersion: number;
   readonly controlVersion: string | null;
+  /** The governance rule-set epoch: what a rotation-timelock change moves, not who may spend. */
+  readonly governanceVersion: string | null;
   readonly createdAt: string;
   readonly createdBlock: number;
   readonly createdTx: string;
@@ -671,6 +753,52 @@ export interface AcquisitionView {
     readonly status: string;
   }[];
   readonly updatedBlock: number;
+  readonly transactionHash: string;
+}
+
+/**
+ * One standing payment instruction as `ObligationManager`'s events describe it.
+ *
+ * `startAt`/`endAt` are the window a run may be materialised in, `maxRuns` the contract's cap
+ * and `runCount` the runs the projection saw. `lastRanAt` is the newest of those runs, not the
+ * contract's `endAt`: a schedule can be live and have never run, and the two facts differ.
+ * Amounts stay base units — the asset is whatever token the schedule pays in.
+ */
+export interface ScheduleView {
+  readonly scheduleId: string;
+  readonly companyId: string;
+  readonly beneficiary: string;
+  readonly asset: string;
+  readonly amount: string;
+  readonly category: string | null;
+  readonly intervalSeconds: number;
+  readonly startAt: string;
+  readonly endAt: string;
+  readonly maxRuns: number;
+  readonly runCount: number;
+  readonly lastRanAt: string | null;
+  readonly status: string;
+  /** Null when the company's creation row is outside the index window. See the projection note. */
+  readonly createdBy: string | null;
+  readonly createdAt: string | null;
+  readonly createdBlock: number;
+  readonly transactionHash: string;
+  readonly updatedBlock: number;
+  readonly runs: readonly {
+    readonly runIndex: number;
+    readonly obligationId: string;
+    readonly ranAt: string | null;
+    readonly blockNumber: number;
+    readonly transactionHash: string;
+  }[];
+}
+
+/** One governance rule-set epoch and the control mutator that advanced it. */
+export interface GovernanceVersionView {
+  readonly version: string;
+  readonly by: string | null;
+  readonly blockNumber: number;
+  readonly at: string | null;
   readonly transactionHash: string;
 }
 
@@ -850,6 +978,42 @@ interface AcquisitionGrantRow {
   readonly scope: string;
   readonly expires_at: number | null;
   readonly status: string;
+}
+
+interface ScheduleRow {
+  readonly schedule_id: string;
+  readonly company_id: string;
+  readonly beneficiary: string;
+  readonly asset: string;
+  readonly amount: string;
+  readonly category: string | null;
+  readonly interval_seconds: string;
+  readonly start_at: number;
+  readonly end_at: number;
+  readonly max_runs: number;
+  readonly status: string;
+  readonly status_block: number | null;
+  readonly created_by: string | null;
+  readonly created_block: number;
+  readonly created_tx: string;
+}
+
+interface ScheduleRunRow {
+  readonly schedule_id: string;
+  readonly run_index: number;
+  readonly company_id: string;
+  readonly obligation_id: string;
+  readonly block_number: number;
+  readonly tx_hash: string;
+  readonly ran_at: number | null;
+}
+
+interface GovernanceVersionRow {
+  readonly company_id: string;
+  readonly version: string;
+  readonly by: string | null;
+  readonly block_number: number;
+  readonly tx_hash: string;
 }
 
 interface ParticipantRow {

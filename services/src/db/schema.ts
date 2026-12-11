@@ -15,7 +15,7 @@
  * exactly the rows it invalidated and no others.
  */
 
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 export const DDL = `
 PRAGMA journal_mode = WAL;
@@ -329,6 +329,61 @@ CREATE TABLE IF NOT EXISTS acquisition_grants (
   PRIMARY KEY (proposal_id, grantee, scope)
 );
 CREATE INDEX IF NOT EXISTS acquisition_grants_company ON acquisition_grants(company_id, proposal_id);
+
+-- v4 standing payment instructions. One row per ScheduleCreated; run history is separate
+-- because a schedule is a series and each run is its own record. created_by is NOT in the
+-- ScheduleCreated log: createSchedule is controller-only on chain, so the creator is the
+-- company's controller at this block, which the projection already holds. It is null when
+-- that row is not in the window, rather than guessed.
+CREATE TABLE IF NOT EXISTS schedules (
+  schedule_id      TEXT PRIMARY KEY,
+  company_id       TEXT NOT NULL,
+  beneficiary      TEXT NOT NULL,
+  asset            TEXT NOT NULL,
+  amount           TEXT NOT NULL,
+  category         TEXT,
+  interval_seconds TEXT NOT NULL,
+  start_at         INTEGER NOT NULL,
+  end_at           INTEGER NOT NULL,
+  max_runs         INTEGER NOT NULL,
+  status           TEXT NOT NULL DEFAULT 'active',
+  status_block     INTEGER,
+  created_by       TEXT,
+  created_block    INTEGER NOT NULL,
+  created_tx       TEXT NOT NULL,
+  block_hash       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS schedules_company ON schedules(company_id, created_block);
+
+-- One row per ScheduleRan: the run index the contract assigned and the obligation it
+-- materialised. The run count a reader sees is COUNT(*) here, not a stored counter, so a
+-- rewind that deletes runs cannot leave a count claiming runs that no longer exist.
+CREATE TABLE IF NOT EXISTS schedule_runs (
+  schedule_id   TEXT NOT NULL,
+  run_index     INTEGER NOT NULL,
+  company_id    TEXT NOT NULL,
+  obligation_id TEXT NOT NULL,
+  block_number  INTEGER NOT NULL,
+  tx_hash       TEXT NOT NULL,
+  block_hash    TEXT NOT NULL,
+  log_index     INTEGER NOT NULL,
+  ran_at        INTEGER,
+  PRIMARY KEY (schedule_id, run_index)
+);
+CREATE INDEX IF NOT EXISTS schedule_runs_company ON schedule_runs(company_id, block_number);
+
+-- One row per GovernanceVersionBumped. A version is a rule-set epoch, not a counter to
+-- quote: it moves when the rotation timelock or controller topology changes, and by is the
+-- control mutator that advanced it, which is the governance module rather than the EOA.
+CREATE TABLE IF NOT EXISTS governance_versions (
+  company_id   TEXT NOT NULL,
+  version      TEXT NOT NULL,
+  by           TEXT,
+  block_number INTEGER NOT NULL,
+  tx_hash      TEXT NOT NULL,
+  block_hash   TEXT NOT NULL,
+  PRIMARY KEY (company_id, version)
+);
 
 -- Offchain evidence context, stored by the evidence service and keyed by settlement digest.
 -- The onchain Evidence record is the authority for the commitment; this is the document

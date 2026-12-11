@@ -71,11 +71,15 @@ function migrate(db: Db, from: number): boolean {
     `);
     return true;
   }
-  if (from === 6) {
-    // Schema 7 adds the v4 acquisition projection. The tables are created by DDL on open, so
-    // the migration only has to record the version: an existing v4 index keeps every row it
-    // already had and gains empty acquisition tables until the next backfill fills them.
+  if (from === 6 || from === 7) {
+    // Schema 7 adds the v4 acquisition projection, schema 8 the schedule and governance-version
+    // projections. The tables are created by DDL on open, so the version is all that needs
+    // recording — but a cursor written by the older build cannot be trusted to have folded
+    // events that build could not name. Dropping it makes the next `pnpm index` re-read from the
+    // deployment block and rebuild every projection in place, which is why this file opens and
+    // repairs itself instead of silently serving tables that will never fill.
     db.prepare('UPDATE meta SET value = ? WHERE key = ?').run(String(SCHEMA_VERSION), 'schema_version');
+    db.prepare('DELETE FROM meta WHERE key = ?').run('cursor');
     return true;
   }
   return false;

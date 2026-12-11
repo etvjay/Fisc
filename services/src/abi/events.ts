@@ -122,7 +122,14 @@ export const V3_EVENTS = parseAbi([
   'event RotationTimelockSet(uint256 indexed companyId, uint64 proposeDelay, uint64 proposalWindow, uint64 governanceVersion)',
 ]);
 
-/** v4 — `contracts/src/AcquisitionManager.sol`, the change-of-control module. */
+/**
+ * v4 — the change-of-control module plus the events v4 added to the modules that already
+ * existed. `AcquisitionManager` is new; the schedule set and `GovernanceVersionBumped` are
+ * emitted by `ObligationManager` and `CompanyRegistry` as compiled for v4. They had never
+ * appeared on this chain before the v4 scenario ran, which is why the event table did not
+ * carry them: a signature that no log has produced yet is still a signature the deployed
+ * source declares, and leaving it out makes the indexer report its own gap as a chain fact.
+ */
 export const V4_EVENTS = parseAbi([
   'event AcquisitionProposed(uint256 indexed proposalId, uint256 indexed companyId, address indexed proposer, address acquirer, address considerationAsset, uint256 considerationAmount, bytes32 termsHash, uint64 expiresAt)',
   'event AcquisitionApproved(uint256 indexed proposalId, uint256 indexed companyId, address indexed approver, uint256 approvalEpoch)',
@@ -135,6 +142,17 @@ export const V4_EVENTS = parseAbi([
   'event AcquisitionCompleted(uint256 indexed proposalId, uint256 indexed companyId, address indexed previousController, address acquirer, uint256 approvalEpoch, uint256 transferEpoch, bytes32 reconciliationHash)',
   'event DueDiligenceGranted(uint256 indexed proposalId, uint256 indexed companyId, address indexed grantee, bytes32 scope, uint64 expiresAt)',
   'event DueDiligenceRevoked(uint256 indexed proposalId, uint256 indexed companyId, address indexed grantee, bytes32 scope)',
+  // ObligationManager: standing payment instructions. `beneficiary` is the payee of every run,
+  // `start`/`end` bound the window a run may be materialised in, and `maxRuns` caps the series
+  // independently of that window. `ScheduleCreated` carries no creator — see the projection.
+  'event ScheduleCreated(uint256 indexed scheduleId, uint256 indexed companyId, address indexed beneficiary, address asset, uint256 amount, bytes32 category, uint64 interval, uint64 start, uint64 end, uint32 maxRuns)',
+  'event ScheduleRan(uint256 indexed scheduleId, uint256 indexed companyId, uint256 indexed obligationId, uint32 runIndex)',
+  'event ScheduleCancelled(uint256 indexed scheduleId, uint256 indexed companyId, uint32 runsDone)',
+  'event ScheduleCompleted(uint256 indexed scheduleId, uint256 indexed companyId, uint32 runsDone)',
+  // CompanyRegistry: the rules version, which is what a shortened rotation timelock bumps.
+  // Separate from `ControlVersionBumped` on purpose — a rule change does not move authority,
+  // so it must not stale approvals.
+  'event GovernanceVersionBumped(uint256 indexed companyId, uint64 version, address indexed by)',
 ]);
 
 const V4_LAYOUT: readonly [string, readonly string[]][] = [
@@ -154,6 +172,11 @@ const V4_LAYOUT: readonly [string, readonly string[]][] = [
       'DueDiligenceRevoked',
     ],
   ],
+  [
+    'ObligationManager',
+    ['ScheduleCreated', 'ScheduleRan', 'ScheduleCancelled', 'ScheduleCompleted'],
+  ],
+  ['CompanyRegistry', ['GovernanceVersionBumped']],
 ];
 
 export const V4_EVENT_DEFINITIONS: readonly EventDefinition[] = V4_LAYOUT.flatMap(([contract, names]) =>

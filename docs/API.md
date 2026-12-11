@@ -2,7 +2,7 @@
 
 The read surface over the Fisc financial indexer, plus one command that proposes a payment.
 
-Eight endpoints and `/health`, per `docs/INTERFACES.md` section 8. Read-only except
+Fourteen endpoints and `/health`, per `docs/INTERFACES.md` section 8. Read-only except
 `POST /companies/:id/run`, which does not decide anything: it forwards to the CFO runtime, which
 proposes; the policy engine and the contract decide.
 
@@ -202,6 +202,7 @@ revoked exhibit:
   "executionModule": "0xBe87768E818EF642A615150FD2f5D6F64b2a3f2e",
   "manifestVersion": 2,
   "controlVersion": "4",
+  "governanceVersion": null,
   "createdAt": "2026-12-10T14:38:14Z",
   "createdBlock": 5354230,
   "createdTx": "0xd302e2e5c4fc51f727808729b34bd838f131aa7ee6e65fe7001ed305fe337a8f",
@@ -221,6 +222,13 @@ revoked exhibit:
 revocation or founder rotation, and every signed approval names the epoch it was signed under.
 Do not cache it and quote it later. It is `"4"` for company 1 because the revocation bumped it.
 `governance` is `null` on v1, which has no governance module — v2 adds one.
+
+`governanceVersion` is the other epoch, and the difference matters: `controlVersion` is **who may
+spend**, `governanceVersion` is **what the rules are**. A rotation-timelock or controller-topology
+change bumps the second and leaves the first alone, so approvals signed under the old rules are not
+staled for a reason that does not affect them. `null` means the deployment has not emitted a
+`GovernanceVersionBumped` — v1 to v3 never do. The history, with the mutator that caused each bump,
+is at `GET /companies/:id/governance`.
 
 ---
 
@@ -535,6 +543,121 @@ stored, not derived, so a caller that does not know that list can still ask whet
 `termsHash`, `scope`, `rotationHash` and the rest are `bytes32` commitments returned as hex, never
 decoded to words. Nothing here decides anything: the manager is the authority on a phase, and this
 endpoint is the projection that says what it recorded.
+
+## `GET /companies/:id/schedules`
+
+v4 standing payment instructions, folded from `ObligationManager`'s `ScheduleCreated` and
+`ScheduleRan`. Real response for company 1 on the live v4 run: one daily schedule, one of its two
+runs materialised so far.
+
+```json
+{
+  "companyId": "1",
+  "schedules": [
+    {
+      "scheduleId": "1",
+      "companyId": "1",
+      "beneficiary": "0x8f9c6d9a5761fB8B637283b69f64B02C66604F15",
+      "asset": "0x456569838f1d43009A91ebA4263147Afd7233483",
+      "amount": "10000",
+      "category": "0x210dd8c74582aa49bb3c7a07e9fecbc2ea55ca32f206d82cd467c5fbccf15ce8",
+      "intervalSeconds": 86400,
+      "startAt": "2026-12-10T23:42:26Z",
+      "endAt": "2027-01-09T23:42:26Z",
+      "maxRuns": 2,
+      "runCount": 1,
+      "lastRanAt": "2026-12-10T23:43:05Z",
+      "status": "active",
+      "createdBy": "0xA7e2a4303BcA63eb1eD4098Ee2B1F0953b252051",
+      "createdAt": "2026-12-10T23:42:56Z",
+      "createdBlock": 5370103,
+      "transactionHash": "0xbe2c3f077acbbe5eef81d9a36719e3c376da01bd23abc50bb18e06af1431c8b5",
+      "updatedBlock": 5370110,
+      "runs": [
+        {
+          "runIndex": 1,
+          "obligationId": "2",
+          "ranAt": "2026-12-10T23:43:05Z",
+          "blockNumber": 5370110,
+          "transactionHash": "0xb240bb8b5dc21e0f313d7d2f20bc1c110f040c0460afa088d5026c31983cde96"
+        }
+      ]
+    }
+  ],
+  "provenance": { "source": "projection" },
+  "access": {
+    "authenticated": true,
+    "keyId": "k_1a2b3c4d",
+    "keyLabel": "Acme audit",
+    "role": "auditor",
+    "companyScope": ["1", "2"],
+    "redacted": []
+  }
+}
+```
+
+`startAt` and `endAt` are the window a run may be materialised in, both times on the contract's own
+clock; neither is a due date. `maxRuns` is the cap the controller authorised and `runCount` is how
+many runs the projection has seen, so `runCount == maxRuns` is the same condition the contract calls
+Completed. `lastRanAt` is the newest run's block time, `null` on a schedule that has never run, which
+is not the same fact as `endAt`.
+
+`runs[].obligationId` is the obligation the run created, readable at `GET /companies/:id/obligations`
+like any other; a run creates an approved obligation and moves no money on its own. A run is
+permissionless, so a keeper can materialise it, and the payment still has to pass the same mandate and
+cap gates as a one-off. `status` is `active`, `cancelled` or `completed`.
+
+`createdBy` is **derived, not read**: `ScheduleCreated` carries no sender, and `createSchedule` is
+controller-only, so the creator is the company's controller at `createdBlock` — the value the
+projection holds. It is `null` when that company's creation is outside the index window, rather than
+guessed from a transaction sender that an EIP-1271 controller reached through a relayer would not
+match. `runCount` is counted from the run rows, not stored, so a reorg rewind cannot leave a count
+claiming runs that no longer exist; an index that starts after a run undercounts, which is why
+`createdBlock` travels with the row.
+
+## `GET /companies/:id/governance`
+
+The governance rule-set versions a company has been through, oldest first, with the control mutator
+that advanced each one. `version` is the latest, `null` when none has been recorded. Company 1 on the
+live v4 run, where the rotation timelock was shortened and the version moved twice:
+
+```json
+{
+  "companyId": "1",
+  "version": "3",
+  "versions": [
+    {
+      "version": "2",
+      "by": "0x2AeBf540dC88cb348840910fc3CEeE34CE08F3dD",
+      "blockNumber": 5368756,
+      "at": "2026-12-10T23:18:08Z",
+      "transactionHash": "0x2c70ecb5f58591c99834d55eb5bb5d22c64ff8e61174d01cd6035c911269c194"
+    },
+    {
+      "version": "3",
+      "by": "0x2AeBf540dC88cb348840910fc3CEeE34CE08F3dD",
+      "blockNumber": 5370590,
+      "at": "2026-12-10T23:51:35Z",
+      "transactionHash": "0x365c7ac9ef1bc33acae34ff5041b427c39a44cc6324c9afc9cd50d912c483e77"
+    }
+  ],
+  "provenance": { "source": "projection" },
+  "access": {
+    "authenticated": true,
+    "keyId": "k_1a2b3c4d",
+    "keyLabel": "Acme audit",
+    "role": "auditor",
+    "companyScope": ["1", "2"],
+    "redacted": []
+  }
+}
+```
+
+`by` is the **control mutator** that called `bumpGovernanceVersion`, which on this deployment is the
+governance module — not the EOA that relayed the transaction. `transactionHash` is the way to the
+sender when that distinction matters. A version is an epoch: it says which rule set was in force, so
+it belongs beside the `RotationTimelockSet` that caused it, and it is deliberately not the same number
+as `controlVersion`.
 
 ## `GET /companies/:id/denials`
 
