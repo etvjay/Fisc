@@ -16,7 +16,7 @@ it, rather than describing a video that does not exist.
 | Contracts | `contracts/` from this repo, Foundry installed | **Yes** |
 | Local chain | `anvil` on `:8545` | **Yes** |
 | AI CFO runtime | `cfo-runtime/` in this repo; `node --experimental-strip-types src/cli.ts demo` runs | **Yes** — 182 tests, 52 suites green, transcript reproduced 2026-12-10 |
-| Operator console | `web/index.html`, served by any static server | **Yes** — recorded in [docs/fisc-demo.mp4](fisc-demo.mp4) |
+| Operator console | `web/console.html` (and the landing page at `web/index.html`), served by any static server | **Yes** — recorded in [docs/fisc-demo.mp4](fisc-demo.mp4) |
 | Live Aevum | funded deployer; `./script/live-northstar.sh` completed | **Yes** — nine verified contracts, ten transactions, both refusals onchain |
 
 Verify the two beats that are shootable today before recording, so nothing surprises you on camera:

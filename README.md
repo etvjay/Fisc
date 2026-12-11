@@ -14,7 +14,8 @@ only what survives both gates.
 
 **Chain:** QDay Aevum testnet, `44005`
 **Settling in:** `tUSD8`, 6 decimals, [`0x4565…3483`](https://explorer-test.qday.info/address/0x456569838f1d43009A91ebA4263147Afd7233483)
-**Console:** [`web/`](web/index.html) — six screens reading the live chain in your browser, no build, no key
+**Landing page:** [`web/`](web/index.html) — live figures and a decoded refusal read from the chain, no build, no key
+**Console:** [`web/console.html`](web/console.html) — six screens reading the same chain
 **Video:** [`docs/fisc-demo.mp4`](docs/fisc-demo.mp4) — 19 s, the live console against Aevum testnet
 **Full write-up:** [`docs/README.md`](docs/README.md)
 

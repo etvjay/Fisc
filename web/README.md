@@ -1,7 +1,16 @@
-# Fisc — company console
+# Fisc — landing page and company console
 
-The six MVP screens of the Programmable Company OS, as one static app. **No build step, no
-dependencies, no key in the browser.** The console reads and computes; it never signs.
+Two static pages over the same read layer. **No build step, no dependencies, no key in the browser.**
+Both read and compute; neither signs.
+
+| Page | What it is |
+|---|---|
+| `index.html` | The landing page. A hero, three live figures from the chain, and six artifact cards — a decoded refusal, a settlement digest, the mandate caps, the execution key, the kill switch, the acquisition state — each naming the read that produced it. |
+| `console.html` | The six MVP screens of the Programmable Company OS. |
+
+Both pages share `css/tokens.css`; the console adds `css/console.css` and the landing page
+`css/landing.css`. The design is light: page `#F1F1EF`, white cards, one dark closing card, and a
+measured contrast floor enforced by the render check.
 
 It reads QDay Aevum testnet (chain `44005`) over JSON-RPC from one of four live deployments:
 
@@ -43,13 +52,20 @@ Any static file server:
 
 ```bash
 python3 -m http.server 8080 --directory web
-# http://localhost:8080/                      → v4, company 1 "Northstar Labs"
-# http://localhost:8080/?company=2            → v4, company 2 "Orbit Metals"
-# http://localhost:8080/?deployment=v3        → v3, company 2 (active mandate)
-# http://localhost:8080/?deployment=v3&company=1 → v3, company 1 (the revocation exhibit)
-# http://localhost:8080/?deployment=v2        → v2, company 2
-# http://localhost:8080/?deployment=v1        → v1, company 2
+# http://localhost:8080/                      → the landing page (v1, company 2: the recorded refusal)
+# http://localhost:8080/console.html          → the console, v4, company 1 "Northstar Labs"
+# http://localhost:8080/console.html?company=2         → v4, company 2 "Orbit Metals"
+# http://localhost:8080/console.html?deployment=v3     → v3, company 2 (active mandate)
+# http://localhost:8080/console.html?deployment=v3&company=1 → v3, company 1 (the revocation exhibit)
+# http://localhost:8080/console.html?deployment=v2     → v2, company 2
+# http://localhost:8080/console.html?deployment=v1     → v1, company 2
+# http://localhost:8080/?deployment=v1&company=1 → the landing page for the revoked exhibit
 ```
+
+The landing page defaults to the v1 record, company 2, because that is where an over-cap payment was
+actually sent and actually reverted. `?deployment=` and `?company=` override it, and every figure on
+the page follows. The console it links to opens on the company the page just described.
+
 
 Committed to another origin: GitHub Pages, Netlify, an S3 bucket — anything that serves files.
 
@@ -111,7 +127,12 @@ console reads the chain and says so. The API is a cache, never the authority.
 
 ```
 web/
-  index.html            shell: sidebar, six routes, all styles (no CSS file, no framework)
+  index.html            the landing page
+  console.html          the console shell: sidebar, six routes
+  css/tokens.css        colour, type, space and motion tokens, shared by both pages
+  css/landing.css       the landing page's sections
+  css/console.css       the console's components (cards, tables, pills, notes, skeletons)
+  js/landing.js         the landing page's live figures and artifact cards
   js/keccak.js          keccak256 — so selectors and event topics are derived, never pasted
   js/abi.js             the small ABI coder the shapes here need
   js/config.js          both deployments' addresses and candidate hashes; no balances, counts or statuses
@@ -160,7 +181,16 @@ Rendered headlessly with Chromium at 1440 px and 390 px, on both companies, with
 
 - zero page errors, zero console errors, no failed requests beyond the favicon;
 - no horizontal page overflow and no overlapping cards at either width;
-- no clipped table cell, no text below 10.5 px, body-text contrast 6.7:1;
+- no clipped table cell, no text below 11 px; CLS 0.0000 on the console (the skeleton's card boxes and
+  the rendered card boxes are the same rectangles), down from 0.0002 / 1 shift;
+- **contrast measured from the rendered DOM, not the palette.** `node web/tools/render-check.mjs
+  --pairs` walks every text node in both pages, composites its colour onto the opaque background
+  behind it (a `data-contrast-bg` declaration covers the two gradient surfaces), and fails below
+  4.5:1 for body text or 3:1 at 24px+ / 19px bold. The check runs on every deployment and company,
+  and on both landing visits. Worst pairs shipped: display grey `#8A8A8A` 3.05:1 on `#F1F1EF` at
+  34px (floor 3:1), hero body `#F2F7F7` 4.75:1 on the gradient's lightest stop, `#666666` 5.08:1 on
+  `#F1F1EF` and 5.74:1 on white, body grey `#5A5A5A` 6.10:1. The dark console this replaced failed
+  it in 8 pairs, the worst 3.00:1 (`--dim` on `--panel-2`) at 11px;
 - the console's figures cross-checked against independent `viem` reads of the same contracts: 44
   values over both deployments and both companies, all matching (name, balance, halted flag, control
   epoch, mandate status, per-transaction cap, daily headroom, obligation amounts and statuses);

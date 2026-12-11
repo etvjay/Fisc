@@ -62,7 +62,10 @@
     html += '<div class="card" id="acquisition">';
 
     if (a.status === 'loading') {
-      html += U.empty('Reading the acquisition record…');
+      html += '<p class="sk-line h1" aria-hidden="true"></p>' +
+        '<p class="sk-line lede" aria-hidden="true"></p>' +
+        '<p class="sk-line w70" aria-hidden="true"></p>' +
+        '<p class="skeleton" style="margin-top:16px">Reading the acquisition record…</p>';
       return html + '</div>';
     }
     if (a.status === 'no-manager') {
