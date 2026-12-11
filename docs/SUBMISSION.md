@@ -1,8 +1,17 @@
-# Submission checklist — Aevum Builder Challenge #1
+# Submission checklist — Programmable Company OS with an AI CFO
 
-The challenge asks for one complete stablecoin payment flow on Aevum Testnet. This file maps each
-requirement and each judging criterion to the artefact that satisfies it, and states plainly which
-ones are not satisfied yet.
+Fisc is a Programmable Company OS: a company that exists onchain as a soulbound identity carrying a
+permanent id and a manifest of the contracts that are the company, run by an AI CFO that pays what the
+company owes inside a mandate it cannot widen. The challenge asks for one complete stablecoin payment
+flow on Aevum Testnet, and that flow is the proof this submission rests on — the agent settles a real
+obligation, an over-cap payment is refused by the contract, and revoking the mandate stops the agent
+for good.
+
+The OS is deployed around that flow on Aevum 44005, not only described: governance and governed
+acquisition, recurring schedules, partial settlement, multi-asset mandates, participant and
+participation registries, an evidence registry, EIP-1271 controllers and timelocked founder rotation.
+This file maps each requirement and each judging criterion to the artefact that satisfies it, and
+states plainly which ones are not satisfied yet.
 
 Every row marked **done** has a command, a test name, or a transaction you can run yourself. Rows
 marked **pending** say what fills them and who must act.
