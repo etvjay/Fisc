@@ -1,7 +1,6 @@
 /* The landing page. Light neutral page, white cards, one dark closing card.
  *
- * Nothing here animates on its own. Hover/focus changes are colour and border only, and the
- * reduced-motion rule in tokens.css makes even those instant.
+ * The Charter presentation and its progressive motion are layered in charter-landing.css.
  */
 
 .site-head {

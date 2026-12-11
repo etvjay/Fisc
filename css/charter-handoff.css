@@ -1,0 +1,6 @@
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+
+  ::view-transition-group(root),
+  ::view-transition-group(charter-handoff) { animation-duration: 240ms; }
+}
