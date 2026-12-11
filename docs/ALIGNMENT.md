@@ -4,7 +4,7 @@ Six brief documents, every normative statement checked against the code in this 
 states are distinguished throughout:
 
 - **Deployed** — implemented and running on the live set. Since 2026-12-10 that is **v4**: twelve
-  modules, five companies, one completed acquisition and one recovery rotation. Addresses, scenario and
+  modules, six companies, one completed acquisition and one recovery rotation. Addresses, scenario and
   transaction hashes in [`deployments/aevum-testnet-v4.json`](../deployments/aevum-testnet-v4.json).
 - **Deployed (earlier sets)** — implemented in v1, v2 or v3, all of which stay live on Aevum as
   recorded exhibits. Where a statement depends on the difference, it names the set.
@@ -138,7 +138,7 @@ lifecycle (`Draft`, `AwaitingApproval`, `Ready`, `Submitted`, `Confirmed`, `Fina
 `Unknown`) exists only as runtime return values, not as a modelled object. The console does not label a
 submitted payment as settled, which is the requirement that matters.
 
-**Sections 9 and 12.** The API's company-scoped routes and the six MVP screens are deployed.
+**Sections 9 and 12.** The API's company-scoped routes and the seven console screens are deployed.
 **Section 11, evidence format** is a subset: ids, decision, authority class, context hash, policy
 version, actor and storage reference are recorded; the reconciliation outcome is not.
 **Section 13, testing** covers unit, integration, fuzz and invariant. Operational tests — load, failover
@@ -150,8 +150,8 @@ All thirteen MVP capabilities are deployed, including the one this project initi
 "the policy engine and governance process determine whether an action is autonomous, conditional, or
 requires human approval".
 
-All seven MVP success criteria hold. The five MVP experience areas — company overview, people and
-agents, obligations, approvals, evidence and activity — are the console's screens.
+All seven MVP success criteria hold. The MVP experience areas — company overview, people and
+agents, treasury, obligations, schedules, approvals, evidence and activity — are the console's screens.
 
 The deliberately-excluded list is respected exactly: no tokenised equity, no automated profit
 determination, no revenue participation calculation, no acquisition marketplace, no arbitrary agent

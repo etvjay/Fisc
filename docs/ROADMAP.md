@@ -55,14 +55,14 @@ In the order the design brief puts them. Each line names why it is not here.
 | **Scoped read access** | Auditors, investors and workers see a slice, not the whole company | Everything onchain is public. There is no permissioned read layer, and worker identity is a bare address. |
 | **SDK, API, MCP** | Typed interfaces for external agents to read and submit requests | **Built** in `sdk/` and specified in `docs/SDK.md`: a typed client over the deployed ABIs, and an MCP server with four read tools and exactly one write (propose an obligation). There is no settlement tool, by design and by test. |
 | **Profit and revenue participation calculation** | Adapters that compute a distribution from accounting sources | **Partly built.** The calculation exists and is integer-exact (`services/src/participation/`), but its revenue and profit figures are supplied by the caller and committed by the record hash rather than reconciled against an accounting system. |
-| **Six-screen console** | Overview, people and agents, treasury, obligations, approvals, activity | **Built.** `web/` reads the live chain, runs the policy check client-side, holds no key, and needs no build. |
+| **Seven-screen console** | Overview, people and agents, treasury, obligations, schedules, approvals, activity | **Built.** `web/` reads the live chain, runs the policy check client-side, and needs no build. The wallet layer adds a create-company form; reads work without a wallet. |
 | **Fee-on-transfer and blocklist safe accounting** | Correct settlement against tokens that move less than asked | Built and tested. `CompanyTreasury.execute` measures the recipient's delta and the treasury's own, reverting `TransferShortfall` when the payee would receive less than the obligation and `TransferOverdraw` when the treasury would lose more than the caps charged; either revert unwinds the whole settlement. A blocklisted address makes the token revert, with the same effect. Rebasing tokens remain unhandled. |
 | **An independent audit** | Before anyone points this at money that matters | Not done. Tests and an internal review are not an audit. |
 
 ## v4 shipped, and what it proved
 
 The live set since 2026-12-10 is v4: twelve modules including `AcquisitionManager`, deployed in 20
-transactions at block 5365480 and exercised the same night. Addresses and hashes in
+transactions across blocks 5365480–5365481 and exercised the same night. Addresses and hashes in
 [`deployments/aevum-testnet-v4.json`](../deployments/aevum-testnet-v4.json).
 
 What the run established, each with a receipt:
@@ -75,12 +75,13 @@ What the run established, each with a receipt:
   closed the proposal at phase `Completed`.
 - **Recovery rotation.** Company 2 rotated its controller without an approved acquisition, and the
   rotation is marked `ControlChangeOutsideAcquisition`.
-- **Onboarding, partially.** Three companies (all named Kestrel Works) were created through a
-  self-serve form that is not on `main` yet. Their treasuries hold nothing: `tUSD8` has no public mint.
+- **Onboarding.** Three companies (all named Kestrel Works) were created through the console's own
+  create-company form on `main`: wallet connect, mint the soulbound identity, deploy the treasury and
+  module, write the manifest. They are still empty because `tUSD8` has no public mint, so funding is a
+  transfer from a wallet that already holds the token, not a step the owner can complete.
 
-The indexer folds settlement and acquisition events; it does not yet fold schedules or governance
-version bumps, so a clean index of the chain reports 6 unrecognised of 91 events. That is a gap in the
-projection, not in the contracts.
+The indexer folds settlement, acquisition, schedule and governance-version events; a clean index of the
+recorded v4 run is 97 events with zero unrecognised.
 
 ## v3 shipped
 
@@ -106,9 +107,9 @@ broadcast log can report a failure for a transaction that mines minutes later.
 
 ## The next three, in order
 
-1. **Self-serve onboarding, end to end.** The form exists on a branch and companies 3–5 were created
-   with it, but it cannot finish the job: there is no create-and-appoint in one flow, and no way to fund
-   the new treasury, because `tUSD8` has no public mint. Funding is a deployer-side transfer.
+1. **Funding a new company.** The create-company form and agent appointment are on `main`; what is
+   missing is a way for a new company's owner to fund its treasury, because `tUSD8` has no public mint.
+   Funding is a transfer from a wallet that already holds the token.
 2. **A consideration rail.** `recordConsideration` records an asset, an amount, an escrowed flag and a
    hash of the funding reference; nothing moves the money. An escrow contract is the missing half.
 3. **A governance topology that shares the seat.** `FounderGovernance` implements the single-founder
