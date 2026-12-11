@@ -4,8 +4,11 @@ Six brief documents, every normative statement checked against the code in this 
 states are distinguished throughout:
 
 - **Deployed** — implemented and running on the live set. Since 2026-12-10 that is **v4**: twelve
-  modules, six companies, one completed acquisition and one recovery rotation. Addresses, scenario and
-  transaction hashes in [`deployments/aevum-testnet-v4.json`](../deployments/aevum-testnet-v4.json).
+  modules and companies 1–6, one completed acquisition and one recovery rotation. The same factory has
+  since created companies 7 and 8 in `tFISC`: 7 is a halted first attempt and 8 is the spec-scale run.
+  Addresses, scenario and transaction hashes in
+  [`deployments/aevum-testnet-v4.json`](../deployments/aevum-testnet-v4.json) and
+  [`deployments/aevum-testnet-spec-44005.json`](../deployments/aevum-testnet-spec-44005.json).
 - **Deployed (earlier sets)** — implemented in v1, v2 or v3, all of which stay live on Aevum as
   recorded exhibits. Where a statement depends on the difference, it names the set.
 - **Absent** — not implemented anywhere.
