@@ -262,22 +262,23 @@ onboarding-form artefacts described below.
 ### What the v4 run did
 
 The scenario ran against this set on 2026-12-10 in 26 recorded steps across blocks 5368612–5370632,
-consuming 4,133,284 gas. Every value below is from
+consuming 6,505,714 gas across 28 transactions (the sum of the per-step `gasUsed` in
+`scenario.steps`, which anyone can recompute from the file). Every value below is from
 [`deployments/aevum-testnet-v4.json`](deployments/aevum-testnet-v4.json) → `scenario`, which was
 written from receipts and `cast` reads, not from the script's log. The end state was re-read at block
 5370649.
 
-| What happened | Transaction | Status | Block |
-|---|---|:--:|--:|
-| The whole 0.20 obligation in one payment is refused by the per-tx cap; the refusal is written as evidence | [`0xd4f949de…4ad9`](https://explorer-test.qday.info/tx/0xd4f949de480c74c673275d731162dc26189e99759278d17c1c0cb8c6a5de4ad9) | 1 | 5368772 |
-| Slice 1 — 0.05, `settledAmount` 50000 | [`0x020af6ef…00cb`](https://explorer-test.qday.info/tx/0x020af6ef6765dc6e0e39e491aef03d23d9ba7f228521926de9822de322ac00cb) | 1 | 5368785 |
-| Slice 2 — 0.05, `settledAmount` 100000 | [`0x38488b6e…a23a`](https://explorer-test.qday.info/tx/0x38488b6eb203f9248291833f73953c23733703243c0f5a228770aebed073a23a) | 1 | 5368831 |
-| Slice 3 — 0.05, `settledAmount` 150000 | [`0x45349f4e…e7ac`](https://explorer-test.qday.info/tx/0x45349f4ec5507b17620e75d64e3df6e1c7ca12fcae7289dca1aec6b2f834e7ac) | 1 | 5368880 |
-| Slice 4 — 0.05, `settledAmount` 200000, `remainingOf` 0 | [`0xa373969d…0665`](https://explorer-test.qday.info/tx/0xa373969d306830ba46a1d1d870f79bdaf89264d0b8d22b44904ae6c017e10665) | 1 | 5369482 |
-| **A nominee the approval does not name tries `acceptFounder`** | [`0x67e8703c…91f4`](https://explorer-test.qday.info/tx/0x67e8703c9b4474354c36976956475ca89061a09ea17c79a0b0860733405991f4) | **0** | 5370519 |
-| The named acquirer accepts; control moves, with `ControlChangeOutsideAcquisition` absent | [`0x365c7ac9…3e77`](https://explorer-test.qday.info/tx/0x365c7ac9ef1bc33acae34ff5041b427c39a44cc6324c9afc9cd50d912c483e77) | 1 | 5370590 |
-| `complete()` closes the acquisition | [`0xc981ae3f…07d5`](https://explorer-test.qday.info/tx/0xc981ae3fa7194e304e22d5a2e5ae177b496b225bc790befe4d10bbc669f307d5) | 1 | 5370613 |
-| Company 2 rotates its controller as a recovery | [`0x09f4f6bc…6485`](https://explorer-test.qday.info/tx/0x09f4f6bcfd8bdf188d1019ee84a8aea031772b073a17517ce9977ba7a9536485) | 1 | 5370632 |
+| What happened | Transaction | Status | Block | Gas |
+|---|---|:--:|--:|--:|
+| The whole 0.20 obligation in one payment is refused by the per-tx cap; the refusal is written as evidence | [`0xd4f949de…4ad9`](https://explorer-test.qday.info/tx/0xd4f949de480c74c673275d731162dc26189e99759278d17c1c0cb8c6a5de4ad9) | 1 | 5368772 | 487,710 |
+| Slice 1 — 0.05, `settledAmount` 50000 | [`0x020af6ef…00cb`](https://explorer-test.qday.info/tx/0x020af6ef6765dc6e0e39e491aef03d23d9ba7f228521926de9822de322ac00cb) | 1 | 5368785 | 696,903 |
+| Slice 2 — 0.05, `settledAmount` 100000 | [`0x38488b6e…a23a`](https://explorer-test.qday.info/tx/0x38488b6eb203f9248291833f73953c23733703243c0f5a228770aebed073a23a) | 1 | 5368831 | 496,463 |
+| Slice 3 — 0.05, `settledAmount` 150000 | [`0x45349f4e…e7ac`](https://explorer-test.qday.info/tx/0x45349f4ec5507b17620e75d64e3df6e1c7ca12fcae7289dca1aec6b2f834e7ac) | 1 | 5368880 | 496,463 |
+| Slice 4 — 0.05, `settledAmount` 200000, `remainingOf` 0 | [`0xa373969d…0665`](https://explorer-test.qday.info/tx/0xa373969d306830ba46a1d1d870f79bdaf89264d0b8d22b44904ae6c017e10665) | 1 | 5369482 | 494,429 |
+| **A nominee the approval does not name tries `acceptFounder`** | [`0x67e8703c…91f4`](https://explorer-test.qday.info/tx/0x67e8703c9b4474354c36976956475ca89061a09ea17c79a0b0860733405991f4) | **0** | 5370519 | 43,415 |
+| The named acquirer accepts; control moves, with `ControlChangeOutsideAcquisition` absent | [`0x365c7ac9…3e77`](https://explorer-test.qday.info/tx/0x365c7ac9ef1bc33acae34ff5041b427c39a44cc6324c9afc9cd50d912c483e77) | 1 | 5370590 | 67,951 |
+| `complete()` closes the acquisition | [`0xc981ae3f…07d5`](https://explorer-test.qday.info/tx/0xc981ae3fa7194e304e22d5a2e5ae177b496b225bc790befe4d10bbc669f307d5) | 1 | 5370613 | 193,164 |
+| Company 2 rotates its controller as a recovery | [`0x09f4f6bc…6485`](https://explorer-test.qday.info/tx/0x09f4f6bcfd8bdf188d1019ee84a8aea031772b073a17517ce9977ba7a9536485) | 1 | 5370632 | 62,781 |
 
 Two of those rows need saying out loud.
 
